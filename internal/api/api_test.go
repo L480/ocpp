@@ -39,6 +39,9 @@ func (f *fakeWB) ApplyRecommended(context.Context, string) ([]ocpp.KeyResult, er
 }
 func (f *fakeWB) SyncList(context.Context, string) (string, error) { return "in sync", nil }
 func (f *fakeWB) NotifyCardsChanged(bool)                          {}
+func (f *fakeWB) StartByHook(context.Context, string, int, int64) (string, error) {
+	return store.HookStarted, nil
+}
 
 type env struct {
 	t   *testing.T

@@ -96,6 +96,14 @@ action:
 
 (The ntfy body was validated against every event type here. The Home Assistant snippet is the standard webhook trigger and was not run against a Home Assistant.)
 
+## Start hooks are the other direction
+
+Webhook channels are **outgoing**: Plugkeeper calls your system when something happens. A [start hook](api.md#start-hooks) is **incoming**: your system calls Plugkeeper to start a charge, with its own token (*Charger → Start hooks*).
+
+```sh
+curl -X POST -H 'Authorization: Bearer <token>' https://plugkeeper.example.org/hooks/start/3
+```
+
 ## API and metrics
 
 `/api/v1/notifications/channels`, `/api/v1/notifications/deliveries`, `/api/v1/events`: see [api.md](api.md).

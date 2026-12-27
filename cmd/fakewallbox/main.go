@@ -2,7 +2,8 @@
 //
 //	fakewallbox -server ws://127.0.0.1:8887 -id WB1 -control 127.0.0.1:18090
 //
-// Control port: /plug?uid=  /unplug  /tap?uid=  /offline  /online  /state
+// Control port: /plug?uid=  /unplug  /tap?uid=  /offline  /online  /refuse-start?on=1|0  /state
+// (/refuse-start: RemoteStartTransaction answers Rejected and starts nothing)
 package main
 
 import (
@@ -52,6 +53,7 @@ type wb struct {
 	status   string
 	plugged  bool
 	pending  string // card accepted before the car was plugged in
+	refuse   bool   // RemoteStartTransaction answers Rejected
 	sess     *session
 	meter    int64
 	offset   time.Duration // accelerated time drift while charging
@@ -367,6 +369,12 @@ func (w *wb) handle(action string, p json.RawMessage) any {
 		w.mu.Unlock()
 		return map[string]string{"status": "Accepted"}
 	case "RemoteStartTransaction":
+		w.mu.Lock()
+		refuse := w.refuse
+		w.mu.Unlock()
+		if refuse {
+			return map[string]string{"status": "Rejected"}
+		}
 		go w.startWith(fmt.Sprint(m["idTag"]))
 		return map[string]string{"status": "Accepted"}
 	case "RemoteStopTransaction":
@@ -664,6 +672,12 @@ func (w *wb) control(addr string) {
 		case w.kickConn <- struct{}{}:
 		default:
 		}
+		reply(rw, w.state())
+	})
+	mux.HandleFunc("/refuse-start", func(rw http.ResponseWriter, r *http.Request) {
+		w.mu.Lock()
+		w.refuse = r.URL.Query().Get("on") == "1"
+		w.mu.Unlock()
 		reply(rw, w.state())
 	})
 	mux.HandleFunc("/state", func(rw http.ResponseWriter, r *http.Request) { reply(rw, w.state()) })

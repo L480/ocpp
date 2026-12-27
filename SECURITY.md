@@ -13,6 +13,7 @@ or publish the port only on `127.0.0.1` / your LAN. The first request that gets 
 * **Webhook channels can call any `http`/`https` address the container can reach, including your LAN.** That is deliberate (Home Assistant, ntfy and friends live there), so only give the UI to people you would also give that to.
   Redirects are not followed, the response is never stored or shown, and the URL is not logged.
 * Webhook header values and signing secrets are stored in the SQLite database in clear text (they are needed to send). They are never returned by the API or written to logs, but anyone who can read `/data` can read them. SMTP credentials come from the environment and are never stored.
+* A **start hook** has its own token (stored only as a hash) and can only start one card on one connector; failed tokens are limited per hook. A reverse proxy may expose just `/hooks/` to the system that calls it. Whoever holds the token starts a charge on that card.
 * The **charger port** (`:8887`) speaks WebSocket only, with optional HTTP Basic (OCPP security profile 1) and no TLS. Keep it on your LAN, never forward it to the internet. Cards are only identified by number, which is not a secret.
 
 ## Built-in hardening

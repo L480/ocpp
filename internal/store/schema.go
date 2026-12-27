@@ -6,7 +6,7 @@ import (
 )
 
 // migrations are applied in order; the applied count lives in PRAGMA user_version.
-var migrations = []string{schemaV1}
+var migrations = []string{schemaV1, schemaV2}
 
 func migrate(db *sql.DB) error {
 	var v int
@@ -310,4 +310,19 @@ CREATE UNIQUE INDEX deliveries_scheduled_uq ON deliveries(person_id,period) WHER
 CREATE INDEX deliveries_due ON deliveries(state,next_attempt_at);
 CREATE INDEX deliveries_channel ON deliveries(channel_id,id);
 CREATE TABLE delivery_stats(key TEXT PRIMARY KEY, n INTEGER NOT NULL DEFAULT 0);
+`
+
+const schemaV2 = `
+CREATE TABLE start_hooks(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+  cp_id TEXT NOT NULL REFERENCES charge_points(id),
+  connector_id INTEGER NOT NULL CHECK(connector_id>0),
+  card_id INTEGER NOT NULL REFERENCES cards(id),
+  token_hash BLOB NOT NULL,
+  enabled INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL,
+  last_used_at TEXT,
+  last_result TEXT NOT NULL DEFAULT '');
+CREATE INDEX start_hooks_cp ON start_hooks(cp_id);
 `

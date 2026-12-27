@@ -2,7 +2,7 @@
 
 python3 e2e.py http://127.0.0.1:18080 --control http://127.0.0.1:18090 [--smtp http://127.0.0.1:2580] [--shots DIR]
 """
-import argparse, hashlib, hmac, json, sys, threading, time, urllib.request
+import argparse, hashlib, hmac, json, sys, threading, time, urllib.error, urllib.request
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from playwright.sync_api import sync_playwright, expect
 
@@ -17,6 +17,7 @@ args = ap.parse_args()
 BASE = args.base.rstrip("/")
 failures = []
 CUR = {}
+LAST_HOOK_START = [0.0]
 
 
 def http(method, url, body=None):
@@ -28,6 +29,16 @@ def http(method, url, body=None):
 
 def api(method, path, body=None):
     return http(method, BASE + "/api/v1" + path, body)
+
+
+def hook_call(hook_id, token=None):
+    """POST /hooks/start/<id>; returns (status, JSON body)."""
+    req = urllib.request.Request(f"{BASE}/hooks/start/{hook_id}", method="POST", data=b"", headers={"Authorization": f"Bearer {token}"} if token else {})
+    try:
+        with urllib.request.urlopen(req, timeout=15) as r:
+            return r.status, json.loads(r.read())
+    except urllib.error.HTTPError as e:
+        return e.code, json.loads(e.read())
 
 
 def wb(path):
@@ -569,6 +580,115 @@ def run(pw, kind, tag, vp):
         x = api("GET", f"/sessions/{a}")
         assert x["meter_stop_wh"] == 205000 and not x["reported"], x
 
+    @step(f"{kind}: start hook starts a charge once, every refusal is answered, the token is shown once")
+    def start_hook():
+        import re
+        cards = {c["uid"]: c["id"] for c in api("GET", "/cards")}
+        server_status = lambda: (api("GET", "/charge-points")[0]["connectors"] or [{}])[0].get("status")
+        made = []
+        time.sleep(max(0, 61 - (time.time() - LAST_HOOK_START[0])))  # an earlier start is remembered for 60 s
+        try:
+            go("charger")
+            pg.get_by_test_id("hooks-WB1").get_by_test_id("hook-add").click()
+            pg.get_by_test_id("hook-name").fill(f"Car {tag}")
+            pg.get_by_test_id("hook-card").select_option(label=f"{name} · Blue fob")
+            pg.get_by_test_id("dlg-ok").click()
+            curl = pg.get_by_test_id("hook-curl")
+            expect(curl).to_contain_text("/hooks/start/")
+            m = re.search(r"Bearer (\S+)' \S+/hooks/start/(\d+)", curl.inner_text())
+            token, hid = m.group(1), int(m.group(2))
+            made.append(hid)
+            assert token not in json.dumps(api("GET", "/start-hooks")), "token in the hook list"
+            sw = pg.evaluate("document.documentElement.scrollWidth")
+            assert sw <= vp["width"], f"token dialog: scrollWidth {sw} > {vp['width']}"
+            shot("start-hook-token")
+            pg.get_by_test_id("hook-copy").click()
+            expect(pg.get_by_text(re.compile("Copied|Press Ctrl\\+C to copy")).first).to_be_visible()
+            pg.get_by_test_id("dlg-ok").click()
+            expect(pg.get_by_test_id("dialog")).to_have_count(0)
+            row = pg.get_by_test_id("hooks-WB1").get_by_test_id("hook-row").filter(has_text=f"Car {tag}")
+            expect(row).to_contain_text("never called")
+            other = api("POST", "/start-hooks", {"name": f"Bike {tag}", "charge_point": "WB1", "card_id": cards[uid2]})
+            made.append(other["id"])
+
+            # unauthenticated calls look the same
+            bodies = {json.dumps(hook_call(i, t)) for i, t in [(hid, "wrong"), (hid, None), (999999, token)]}
+            assert bodies == {'[401, {"result": "unauthorized"}]'}, bodies
+
+            # nothing plugged in
+            assert hook_call(hid, token) == (409, {"result": "not_plugged_in"})
+            # a car without a card; the charger refuses the command
+            wb("/plug")
+            until(lambda: server_status() == "Preparing", "Preparing on the server")
+            wb("/refuse-start?on=1")
+            assert hook_call(hid, token) == (409, {"result": "rejected"})
+            wb("/refuse-start?on=0")
+            assert not wb("/state")["charging"]
+            # a blocked card
+            api("PATCH", f"/cards/{cards[uid]}", {"status": "blocked"})
+            assert hook_call(hid, token) == (409, {"result": "card_refused"})
+            api("PATCH", f"/cards/{cards[uid]}", {"status": "active"})
+            # offline, and nothing starts after the charger is back
+            wb("/offline")
+            until(lambda: not api("GET", "/charge-points")[0]["online"], "charger offline")
+            assert hook_call(hid, token) == (503, {"result": "offline"})
+            wb("/online")
+            until(lambda: api("GET", "/charge-points")[0]["online"], "charger online")
+            time.sleep(3)
+            assert not wb("/state")["charging"], "a refused call started a charge later"
+            # a finished session with the cable still in counts as not plugged in
+            until(lambda: server_status() == "Preparing", "Preparing again")
+            api("POST", "/charge-points/WB1/start", {"connector": 1, "card_id": cards[uid]})
+            until(lambda: wb("/state")["charging"], "start from the UI")
+            time.sleep(7)  # past the provisional power-loss stop
+            sid = until(lambda: [x for x in sessions_of(uid)["items"] if x["state"] == "active"], "running session")[0]["id"]
+            api("POST", "/charge-points/WB1/stop", {"session_id": sid})
+            until(lambda: not wb("/state")["charging"], "stopped")
+            until(lambda: server_status() == "Finishing" and not [x for x in sessions_of(uid)["items"] if x["state"] == "active"], "Finishing and the session closed")
+            got = hook_call(hid, token)
+            assert got == (409, {"result": "not_plugged_in"}), got
+
+            # plug in again: the hook starts it once
+            wb("/unplug")
+            wb("/plug")
+            until(lambda: server_status() == "Preparing", "Preparing after replug")
+            known = {x["id"] for x in sessions_of(uid)["items"]}
+            assert hook_call(hid, token) == (200, {"result": "started"})
+            LAST_HOOK_START[0] = time.time()
+            x = until(lambda: [y for y in sessions_of(uid)["items"] if y["id"] not in known and y["state"] == "active"], "session of the hook")[0]
+            assert x["card_label"] == "Blue fob" and x["person_name"] == name, x
+            assert hook_call(hid, token) == (200, {"result": "already_started"})
+            other_token = api("POST", f"/start-hooks/{other['id']}/rotate")["token"]
+            assert hook_call(other["id"], other_token) == (409, {"result": "busy"})
+            assert len([y for y in sessions_of(uid)["items"] if y["id"] not in known]) == 1
+            time.sleep(7)
+            api("POST", "/charge-points/WB1/stop", {"session_id": x["id"]})
+            until(lambda: not wb("/state")["charging"], "stopped by the test")
+
+            # the row shows the last result; a reload shows no token
+            go("charger")
+            expect(pg.get_by_test_id("hooks-WB1").get_by_test_id("hook-row").filter(has_text=f"Car {tag}")).to_contain_text("already started")
+            expect(pg.get_by_test_id("hooks-WB1").get_by_test_id("hook-row").filter(has_text=f"Bike {tag}")).to_contain_text("busy")
+            sw = pg.evaluate("document.documentElement.scrollWidth")
+            assert sw <= vp["width"], f"hook rows: scrollWidth {sw} > {vp['width']}"
+            assert token not in pg.content() and other_token not in pg.content(), "token on the page"
+            shot("start-hook")
+            # a new token replaces the old one at once
+            pg.get_by_test_id("hooks-WB1").get_by_test_id("hook-row").filter(has_text=f"Car {tag}").get_by_test_id("hook-rotate").click()
+            pg.get_by_test_id("dlg-ok").click()
+            new = re.search(r"Bearer (\S+)'", pg.get_by_test_id("hook-curl").inner_text()).group(1)
+            pg.get_by_test_id("dlg-ok").click()
+            assert new != token and hook_call(hid, token)[0] == 401
+        finally:
+            wb("/refuse-start?on=0")
+            wb("/online")
+            wb("/unplug")
+            for i in made:
+                try:
+                    api("DELETE", f"/start-hooks/{i}")
+                except Exception:
+                    pass
+
     @step(f"{kind}: the charger page shows a usable server URL")
     def server_url():
         go("charger")
@@ -602,6 +722,7 @@ def run(pw, kind, tag, vp):
     price_inherit()
     use_reported()
     clear_and_save()
+    start_hook()
     server_url()
     pages()
     shot("overview")

@@ -71,8 +71,8 @@ export async function act(fn, okMsg, onError) {
 }
 
 // A dialog stays open until its request worked: submit() runs on the OK button, a failure shows inside the dialog and the
-// input stays. Resolves true after success, false on cancel.
-export function dialog(title, body, okText, submit = async () => {}, danger = false) {
+// input stays. Resolves true after success, false on cancel (noCancel leaves the button out; Escape still cancels).
+export function dialog(title, body, okText, submit = async () => {}, danger = false, noCancel = false) {
   return new Promise((resolve) => {
     const d = h('dialog', { class: 'dlg', 'data-testid': 'dialog' });
     const err = h('p', { class: 'err', role: 'alert', hidden: true, 'data-testid': 'dlg-error' });
@@ -82,7 +82,7 @@ export function dialog(title, body, okText, submit = async () => {}, danger = fa
       err.hidden = true;
       try { await submit(); close(true); } catch (e) { err.textContent = e.message; err.hidden = false; ok.disabled = false; }
     } });
-    d.append(h('h2', { text: title }), body, err, h('div', { class: 'row end' }, h('button', { class: 'btn', 'data-testid': 'dlg-cancel', onclick: () => close(false), text: 'Cancel' }), ok));
+    d.append(h('h2', { text: title }), body, err, h('div', { class: 'row end' }, noCancel ? null : h('button', { class: 'btn', 'data-testid': 'dlg-cancel', onclick: () => close(false), text: 'Cancel' }), ok));
     d.addEventListener('cancel', () => { d.remove(); resolve(false); });
     document.body.append(d);
     d.showModal();

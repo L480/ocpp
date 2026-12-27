@@ -24,6 +24,7 @@ A host name without a dot (`plugkeeper`, a container or LAN short name) and any 
 | `plugkeeper_sessions_late_energy` | | Billed sessions whose energy differs from what the statement billed (energy arrived after billing) |
 | `plugkeeper_unattributed_energy_wh_total` | `charge_point` | Energy detected without a session (meter gaps) |
 | `plugkeeper_rejected_cards_total` | | Presentations of rejected cards |
+| `plugkeeper_start_hook_calls_total` | `result` (`started`, `already_started`, `busy`, `not_plugged_in`, `card_refused`, `rejected`, `offline`, `error`) | Authenticated [start hook](api.md#start-hooks) calls; failed tokens are not counted |
 | `plugkeeper_mails_total` | `kind` (`scheduled`, `manual`, `test`), `result` (`sent`, `failed`) | Mails that ended for good. A mail that failed and succeeds on *Retry* counts once in each |
 | `plugkeeper_mail_send_errors_total` | | Every failed attempt, temporary ones included |
 | `plugkeeper_mails_unresolved` | `state` (`pending`, `failed`, `unknown`) | Statement mails that need attention; back to 0 after a successful retry or *Dismiss* |
