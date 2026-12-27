@@ -190,6 +190,18 @@ func (s *Store) DeleteCP(ctx context.Context, id string) error {
 		if _, err := tx.ExecContext(ctx, `DELETE FROM live WHERE cp_id=?`, id); err != nil {
 			return err
 		}
+		hooks, err := collect(func(r scanner) (h [2]any, err error) { err = r.Scan(&h[0], &h[1]); return })(tx.QueryContext(ctx, `SELECT id,name FROM start_hooks WHERE cp_id=?`, id))
+		if err != nil {
+			return err
+		}
+		for _, h := range hooks {
+			if _, err := tx.ExecContext(ctx, `DELETE FROM start_hooks WHERE id=?`, h[0]); err != nil {
+				return err
+			}
+			if err := audit(ctx, tx, s.Now(), "start_hook", h[0], "delete", map[string]any{"name": h[1], "reason": "charger deleted"}); err != nil {
+				return err
+			}
+		}
 		r, err := tx.ExecContext(ctx, `DELETE FROM charge_points WHERE id=?`, id)
 		if err != nil {
 			return err

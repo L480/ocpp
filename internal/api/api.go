@@ -33,6 +33,7 @@ type Wallbox interface {
 	ApplyRecommended(ctx context.Context, cp string) ([]ocpp.KeyResult, error)
 	SyncList(ctx context.Context, cp string) (string, error)
 	NotifyCardsChanged(blocked bool)
+	StartByHook(ctx context.Context, cp string, connector int, cardID int64) (string, error)
 }
 
 type Server struct {
@@ -43,6 +44,8 @@ type Server struct {
 	Static       fs.FS
 	AllowedHosts []string // hostnames accepted besides IP literals and localhost
 	Notify       *notify.Service
+
+	hookFails hookLimit
 }
 
 type created struct{ v any }
@@ -59,6 +62,7 @@ func (s *Server) Handler() http.Handler {
 		_, _ = w.Write([]byte("ok"))
 	})
 	mux.HandleFunc("GET /metrics", s.metrics)
+	mux.HandleFunc("POST /hooks/start/{id}", s.hookStart)
 	h := func(method, path string, f handler) { mux.HandleFunc(method+" /api/v1"+path, s.wrap(f)) }
 	h("GET", "/meta", s.meta)
 	h("GET", "/overview", s.overview)
@@ -101,6 +105,11 @@ func (s *Server) Handler() http.Handler {
 	}
 	h("GET", "/unknown-charge-points", s.unknownCPs)
 	h("DELETE", "/unknown-charge-points/{id}", s.dismissCP)
+	h("GET", "/start-hooks", s.hooks)
+	h("POST", "/start-hooks", s.createHook)
+	h("PATCH", "/start-hooks/{id}", s.patchHook)
+	h("DELETE", "/start-hooks/{id}", s.deleteHook)
+	h("POST", "/start-hooks/{id}/rotate", s.rotateHook)
 	h("GET", "/changes", s.changes)
 	s.notifyRoutes(h, mux)
 	var files http.Handler

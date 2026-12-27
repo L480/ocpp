@@ -1,6 +1,7 @@
 import { redraw, clear, h, get, post, patch, put, del, act, toast, dialog, confirmBox, field, chip, empty, dt, F } from './lib.js';
 import { chargerCard } from './overview.js';
 import { chargerURL } from './format.mjs';
+import { hooksCard } from './hooks.js';
 
 const ok = (s) => /^(in sync)$/.test(s) ? 'ok' : /^(pending|not supported)/.test(s) ? 'gray' : /^sent/.test(s) ? 'warn' : 'bad';
 
@@ -72,6 +73,7 @@ function section(cp, reload) {
           const t = h('select', {}, h('option', { value: 'soft', text: 'Soft (restart software)' }), h('option', { value: 'hard', text: 'Hard (power cycle)' }));
           if (await dialog('Reset charger', field('Type', t), 'Reset', async () => { await post(`/charge-points/${cp.id}/reset`, { type: t.value }); toast('Reset sent'); }, true)) drawLive();
         } }))),
+    hooksCard(cp),
     h('div', { class: 'card' }, h('h2', { text: 'Settings' }), cfg, h('button', { class: 'btn small', 'data-testid': 'cfg-show', text: 'Show settings', onclick: (e) => { e.target.remove(); settings(false); } })),
     h('div', { class: 'card' }, h('details', { ontoggle: async (e) => {
       if (!e.target.open) return;

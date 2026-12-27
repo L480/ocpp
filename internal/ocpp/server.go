@@ -27,11 +27,13 @@ type Server struct {
 	BootWait    time.Duration // default 15 s
 	PingTimeout time.Duration // default 10 s
 	CallTimeout time.Duration // default 30 s
+	HookHold    time.Duration // default 60 s: a second start hook call for the same connector sends nothing
 
 	mu      sync.Mutex
 	conns   map[string]*conn
 	stopped bool // set by Shutdown: a charger that connects now is turned away and tries again
 	wg      sync.WaitGroup
+	gates   map[connKey]*hookGate
 }
 
 func (s *Server) init() {
@@ -49,6 +51,9 @@ func (s *Server) init() {
 	}
 	if s.CallTimeout == 0 {
 		s.CallTimeout = 30 * time.Second
+	}
+	if s.HookHold == 0 {
+		s.HookHold = 60 * time.Second
 	}
 }
 

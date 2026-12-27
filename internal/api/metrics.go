@@ -157,6 +157,13 @@ func (s *Server) buildMetrics(r *http.Request) (string, error) {
 		e.add("plugkeeper_unattributed_energy_wh_total", "Energy that flowed without a session (detected meter gaps).", "counter", []string{"charge_point", c.ID}, gaps[c.ID])
 	}
 	e.add("plugkeeper_rejected_cards_total", "Presentations of rejected cards.", "counter", nil, s.St.RejectedCount(ctx))
+	calls, err := s.St.HookCalls(ctx)
+	if err != nil {
+		return "", err
+	}
+	for _, res := range store.HookResults {
+		e.add("plugkeeper_start_hook_calls_total", "Authenticated start hook calls by result.", "counter", []string{"result", res}, calls[res])
+	}
 	if s.Notify != nil {
 		if err := s.mailMetrics(ctx, &e); err != nil {
 			return "", err
