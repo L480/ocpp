@@ -1,0 +1,154 @@
+// Pure formatting and parsing helpers (no DOM), shared by the UI and the node tests.
+// Fixed, locale independent formats: 2026-12-27 14:05, 18.42 kWh, 6.33 €, 34.36 ct/kWh.
+
+const dec = (v, scale) => {
+  const neg = v < 0;
+  v = Math.abs(v);
+  const p = 10 ** scale;
+  const s = String(Math.floor(v / p)) + (scale ? '.' + String(v % p).padStart(scale, '0') : '');
+  return neg ? '-' + s : s;
+};
+
+export const kwh = (wh) => dec(Math.floor((wh + 5) / 10), 2);
+export const kwh3 = (wh) => dec(wh, 3);
+export const euro = (cents) => dec(cents, 2);
+export const ct = (e4) => dec(e4, 2);
+export const duration = (sec) => `${Math.floor(sec / 3600)}:${String(Math.floor((sec % 3600) / 60)).padStart(2, '0')}`;
+
+function parts(iso, tz) {
+  const f = new Intl.DateTimeFormat('en-GB', {
+    timeZone: tz, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit',
+    hour: '2-digit', minute: '2-digit', second: '2-digit', timeZoneName: 'longOffset',
+  });
+  const o = {};
+  for (const p of f.formatToParts(new Date(iso))) o[p.type] = p.value;
+  return o;
+}
+
+// 2026-12-27 14:05 in the given zone
+export function datetime(iso, tz) {
+  if (!iso) return '';
+  const p = parts(iso, tz);
+  return `${p.year}-${p.month}-${p.day} ${p.hour}:${p.minute}`;
+}
+
+export const dateOnly = (iso, tz) => datetime(iso, tz).slice(0, 10);
+
+// a card is valid until the end of this day: the stored instant is the exclusive start of the next one
+export const lastDay = (iso, tz) => dateOnly(new Date(Date.parse(iso) - 1).toISOString(), tz);
+
+// 2026-12-27T14:05:00+01:00 in the given zone (CSV)
+export function isoLocal(iso, tz) {
+  if (!iso) return '';
+  const p = parts(iso, tz);
+  let off = (p.timeZoneName || '').replace('GMT', '');
+  if (off === '') off = '+00:00';
+  return `${p.year}-${p.month}-${p.day}T${p.hour}:${p.minute}:${p.second}${off}`;
+}
+
+// "34,36" or "34.36" ct/kWh with up to 2 decimals -> price_e4, or null when invalid
+export function parsePriceCt(s) {
+  const m = /^\s*(\d{1,4})(?:[.,](\d{1,2}))?\s*(?:ct(?:\/kwh)?)?\s*$/i.exec(String(s));
+  if (!m) return null;
+  return Number(m[1]) * 100 + Number((m[2] || '').padEnd(2, '0') || 0);
+}
+
+// "12,5" kWh with up to 3 decimals -> Wh, or null
+export function parseKWh(s) {
+  const m = /^\s*(\d{1,7})(?:[.,](\d{1,3}))?\s*(?:kwh)?\s*$/i.exec(String(s));
+  if (!m) return null;
+  return Number(m[1]) * 1000 + Number((m[2] || '').padEnd(3, '0') || 0);
+}
+
+// "+1.20" / "−0.50": energy that changed after billing can go either way
+export const signedKwh = (wh) => (wh < 0 ? '\u2212' : '+') + kwh(Math.abs(wh));
+
+// keys of cur whose value differs from orig; forms send nothing else
+export function formDiff(orig, cur) {
+  const out = {};
+  for (const k of Object.keys(cur)) if (JSON.stringify(cur[k]) !== JSON.stringify(orig[k])) out[k] = cur[k];
+  return out;
+}
+
+export const isLocalMidnight = (iso, tz) => toLocalInput(iso, tz, true).endsWith('T00:00:00');
+
+export const reviewText = {
+  start_ts: 'start time implausible', stop_ts: 'end time implausible', estimated: 'end estimated, stop message missing',
+  pending: 'saved changes need confirmation', negative: 'meter reading decreased', 'lower-stop': 'end reading below a reading seen earlier', 'no-meter-start': 'start reading missing', 'no-meter-stop': 'end reading missing', 'late-energy': 'energy arrived after billing, check the end reading', relative: 'meter counted per session, converted', extended: 'energy after the end added', orphan: 'stop without a start', 'changed-after-review': 'values changed since you confirmed them', overlap: 'overlaps a neighbouring session (its end or a billed one)', implausible: 'more than 200 kWh in one session',
+};
+
+export const stopReason = {
+  Local: 'stopped at the charger', Remote: 'stopped remotely', EVDisconnected: 'car unplugged', EmergencyStop: 'emergency stop',
+  PowerLoss: 'power loss', HardReset: 'hard reset', SoftReset: 'soft reset', Reboot: 'reboot', DeAuthorized: 'card rejected',
+  UnlockCommand: 'connector unlocked', Other: 'other',
+};
+
+// value for <input type="datetime-local"> in the given zone; with seconds when asked (step="1" inputs)
+export function toLocalInput(iso, tz, seconds = false) {
+  if (!iso) return '';
+  const p = parts(iso, tz);
+  return `${p.year}-${p.month}-${p.day}T${p.hour}:${p.minute}` + (seconds ? ':' + p.second : '');
+}
+
+const offsetMs = (t, tz) => {
+  const p = parts(new Date(t).toISOString(), tz);
+  return Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute, +p.second) - Math.floor(t / 1000) * 1000;
+};
+
+// "2026-12-27T14:05" or "...:05:30" in the given zone -> UTC ISO string. A local time that happens twice (clocks going
+// back) is ambiguous: the offset of `original` (the instant the field showed before) decides, else the first one.
+export function fromLocalInput(local, tz, original) {
+  const m = /^(\d{4})-(\d\d)-(\d\d)T(\d\d):(\d\d)(?::(\d\d))?$/.exec(local);
+  if (!m) return null;
+  const naive = Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +(m[6] || 0));
+  const want = local;
+  const cands = [];
+  for (const o of new Set([offsetMs(naive - 86400000, tz), offsetMs(naive + 86400000, tz)])) {
+    const t = naive - o;
+    if (offsetMs(t, tz) === o && toLocalInput(new Date(t).toISOString(), tz, local.length > 16) === want) cands.push(t);
+  }
+  cands.sort((a, b) => a - b);
+  let t;
+  if (cands.length === 2 && original) {
+    const o0 = offsetMs(Date.parse(original), tz);
+    t = cands.find((c) => offsetMs(c, tz) === o0) ?? cands[0];
+  } else if (cands.length) {
+    t = cands[0];
+  } else { // inside the gap of the spring change: the clock jumps forward, so use the offset from before it
+    t = naive - offsetMs(naive - 86400000, tz);
+  }
+  return new Date(t).toISOString();
+}
+
+// The fields of a session edit the user really changed; everything else stays as the server has it.
+export function sessionPatch(x, f, tz) {
+  const b = {};
+  if ((f.person ? Number(f.person) : null) !== (x.person_id ?? null)) b.person_id = f.person ? Number(f.person) : null;
+  if (f.note !== x.note) b.note = f.note;
+  if (f.fix) {
+    const sec = (v) => (v && v.length === 16 ? v + ':00' : v); // browsers leave out zero seconds
+    const start = sec(f.start), stop = sec(f.stop);
+    const corrected = (k) => k in (x.reported || {}); // only a correction can be dropped by clearing its field
+    for (const [k, txt, now] of [['meter_start_wh', f.m0, x.meter_start_wh], ['meter_stop_wh', f.m1, x.meter_stop_wh]]) {
+      const v = txt === '' ? null : parseKWh(txt);
+      if (txt !== '' && v == null) { b.invalid = true; continue; }
+      if (v === null && now != null) { if (corrected(k)) b[k] = null; else b.required = true; continue; }
+      if (v !== (now ?? null) && !(v == null && now == null)) b[k] = v;
+    }
+    if (start !== toLocalInput(x.started_at, tz, true)) { if (start) b.started_at = fromLocalInput(start, tz, x.started_at) || undefined; else if (corrected('started_at')) b.started_at = ''; else b.required = true; }
+    if (stop !== toLocalInput(x.stopped_at, tz, true)) { if (stop) b.stopped_at = fromLocalInput(stop, tz, x.stopped_at) || undefined; else if (corrected('stopped_at')) b.stopped_at = ''; else b.required = true; }
+  }
+  return b;
+}
+
+export const priceSource = { card: 'card price', person: 'person price', default: 'default price', statement: 'frozen on the statement' };
+
+// The address to type into the charger: the browser's own host only if it is a private, non-loopback IP address;
+// behind a name or a proxy the server cannot know which address the charger reaches it on.
+export function chargerURL(hostname, port) {
+  const v4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(hostname);
+  const [a, b] = v4 ? [Number(v4[1]), Number(v4[2])] : [-1, -1];
+  const privateIP = v4 && v4.slice(1).every((n) => Number(n) <= 255) && (a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168));
+  return privateIP ? { url: `ws://${hostname}:${port}`, hint: '' }
+    : { url: `ws://<LAN address of this host>:${port}`, hint: 'Use the address of the machine this runs on in your network; this page was opened through another name.' };
+}

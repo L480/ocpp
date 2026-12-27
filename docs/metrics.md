@@ -1,0 +1,64 @@
+# Prometheus metrics
+
+`GET /metrics` on the UI port (`:8080`), text format. All series exist from the start (at 0), and the mail and notification
+counters are derived from the database, so they survive restarts.
+
+```yaml
+scrape_configs:
+  - job_name: plugkeeper
+    static_configs: [{ targets: ["plugkeeper:8080"] }]
+```
+
+A host name without a dot (`plugkeeper`, a container or LAN short name) and any IP address pass the host check; a name with a dot must be in `ALLOWED_HOSTS`.
+
+| Metric | Labels | Meaning |
+|---|---|---|
+| `plugkeeper_build_info` | `version` | Always 1 |
+| `plugkeeper_charge_point_connected` | `charge_point` | 1 while the charger has an open connection |
+| `plugkeeper_charge_point_last_seen_timestamp_seconds` | `charge_point` | Last message, ping answer or disconnect |
+| `plugkeeper_connector_status` | `charge_point`, `connector`, `status` | 1 for the current OCPP status |
+| `plugkeeper_connector_error` | `charge_point`, `connector`, `error_code` | 1 while an error is reported |
+| `plugkeeper_session_active`, `plugkeeper_session_power_watts`, `plugkeeper_session_energy_wh` | `charge_point`, `connector` | The running session |
+| `plugkeeper_energy_wh_total`, `plugkeeper_sessions_total` | `person` | Finished sessions that are not ignored, including estimated and confirmed ones (`person=""` is unassigned) |
+| `plugkeeper_sessions_needs_review` | | Unbilled, not ignored sessions with an open review (including `overlap`). Unassigned sessions and gaps are not counted here; the overview shows them separately |
+| `plugkeeper_sessions_late_energy` | | Billed sessions whose energy differs from what the statement billed (energy arrived after billing) |
+| `plugkeeper_unattributed_energy_wh_total` | `charge_point` | Energy detected without a session (meter gaps) |
+| `plugkeeper_rejected_cards_total` | | Presentations of rejected cards |
+| `plugkeeper_mails_total` | `kind` (`scheduled`, `manual`, `test`), `result` (`sent`, `failed`) | Mails that ended for good. A mail that failed and succeeds on *Retry* counts once in each |
+| `plugkeeper_mail_send_errors_total` | | Every failed attempt, temporary ones included |
+| `plugkeeper_mails_unresolved` | `state` (`pending`, `failed`, `unknown`) | Statement mails that need attention; back to 0 after a successful retry or *Dismiss* |
+| `plugkeeper_mail_last_success_timestamp_seconds` | | 0 = never |
+| `plugkeeper_mail_next_run_timestamp_seconds` | | Absent while the schedule is off |
+| `plugkeeper_mail_last_due_timestamp_seconds` | | Latest scheduled run time that has passed |
+| `plugkeeper_mail_last_completed_timestamp_seconds` | | Same time once that run has happened, else 0 |
+| `plugkeeper_mail_configured` | | 1 when SMTP is configured |
+| `plugkeeper_notifications_total` | `channel_type` (`email`, `webhook`), `result` | Notification deliveries that ended for good |
+| `plugkeeper_notifications_unresolved` | `channel_type` | Pending, failed or unknown deliveries |
+
+Channel names, URLs and people are never used as labels of mail or notification metrics.
+
+## Alert rules
+
+```yaml
+groups:
+  - name: plugkeeper
+    rules:
+      - alert: PlugkeeperChargerDisconnected
+        expr: plugkeeper_charge_point_connected == 0
+        for: 15m
+        labels: { severity: warning }
+        annotations:
+          summary: "Charger {{ $labels.charge_point }} has been disconnected for 15 minutes"
+      - alert: PlugkeeperMailNeedsAttention
+        expr: plugkeeper_mails_unresolved{state=~"failed|unknown"} > 0
+        labels: { severity: warning }
+        annotations:
+          summary: "A statement mail failed or is in an unknown state (open Billing → Mails)"
+      - alert: PlugkeeperScheduledMailRunOverdue
+        expr: (time() - plugkeeper_mail_last_due_timestamp_seconds > 3600) and (plugkeeper_mail_last_completed_timestamp_seconds < plugkeeper_mail_last_due_timestamp_seconds)
+        labels: { severity: warning }
+        annotations:
+          summary: "The scheduled statement run is more than an hour late"
+```
+
+The rules were checked with `promtool check rules`.

@@ -1,0 +1,102 @@
+# REST API
+
+JSON over HTTP under `/api/v1`, no authentication of its own (put it behind your reverse proxy, see [SECURITY.md](../SECURITY.md)).
+Everything the UI can do is available here. Errors are `{"error": "message"}` with a 4xx/5xx status. Times are RFC 3339 in UTC;
+`from`/`to` accept a date (`2026-11-01`, interpreted in the configured time zone, `to` includes the whole day) or an RFC 3339 time.
+
+## All sessions of a card in a period
+
+```sh
+curl 'http://127.0.0.1:8080/api/v1/sessions?card=04A1B2C3&from=2026-11-01&to=2026-11-30'
+```
+
+`card` is the card id or its UID. An unknown card is a `404`. The answer lists the sessions (newest first) plus totals for the whole filter:
+
+```json
+{
+  "items": [
+    {
+      "id": 62672759, "charge_point": "WB1", "uid": "04A1B2C3", "person_name": "Anna", "card_label": "Blue fob",
+      "started_at": "2026-11-26T20:28:00Z", "stopped_at": "2026-11-26T21:01:19Z",
+      "energy_wh": 6155, "duration_s": 1999, "state": "completed", "needs_review": false,
+      "price_e4": 2890, "amount_cents": 178, "billed": true, "statement_number": "2026-003"
+    }
+  ],
+  "totals": { "count": 2, "energy_wh": 18392, "amount_cents": 532, "no_price": 0, "review": 0, "duration_s": 5998 },
+  "limit": 100, "offset": 0
+}
+```
+
+(Fields shortened. `price_e4` is the price in 1/10000 € per kWh: 2890 = 28.90 ct/kWh.)
+
+## Sessions
+
+| | |
+|---|---|
+| `GET /sessions` | Filters: `card_uid` (exact UID), `card_id` (card id), `card` (UID first, else id; kept for old callers), `person` (id, or `none` for unassigned), `charge_point`, `from`, `to`, `state` (`active`, `completed`, `estimated`, `ignored`), `billed` (`true`/`false`), `review` (`true`/`false`), `limit` (max 1000), `offset` |
+| `GET /sessions/{id}` | One session with its meter readings and a `version`. `reported` lists the values a correction replaces (`started_at`, `stopped_at`, `meter_start_wh`, `meter_stop_wh`) as the charger reported them (`null`: nothing reported), `overlap_note` says which neighbour a hard `overlap` collides with |
+| `PATCH /sessions/{id}` | `version` (required, from the detail), `person_id`, `note`, `meter_start_wh`, `meter_stop_wh`, `started_at`, `stopped_at`, `reviewed: true` (confirm the values as they are, together with the fields sent). Only `reviewed: true` closes an open review. A plain save keeps it open even if the correction removes the last reason (`pending`). When no review is open, a time or meter edit confirms the new values. A correction cannot be negative (400). A value edit that yields `implausible` is saved but the review stays open, also with `reviewed: true`; confirming again without value changes closes it. Any finished session that is not on a statement can be corrected, also after its review was closed; a running one takes person and note. Confirming needs both meter readings and both times, in order (400 names what is missing), and no overlap with the next session. Sessions on a statement are read-only; cancelling the statement makes them correctable again |
+| `POST /sessions/{id}/ignore` | `{version}`. Take a finished session that is not on a statement out of the books ("not ours", no energy, not billed); works without complete data and also for sessions that need no review. Audited |
+| `POST /sessions/{id}/use-reported` | `{version}`. Drop the corrections of times and readings (person and note stay); confirms nothing, the review is as the reported values make it. Audited |
+| `POST /sessions/{id}/restore` | `{version}`. Take an ignored session back. `PATCH` and `ignore` on an ignored session answer 409 "Restore the session first" |
+
+`version` covers everything the page showed: the stored facts (start, every stop, every reading), the corrections, the owner, the next session's start where it limits this one, and the price with its source. If any of it changed since the detail was read, `PATCH` and `ignore` answer **409** ("The session has changed, please check it again"); the check runs inside the write transaction.
+
+`review_reasons` lists why a session needs review: `start_ts`, `stop_ts`, `estimated`, `negative`, `orphan`, `relative`, `extended`, `lower-stop`, `no-meter-start`, `no-meter-stop`, `late-energy`, `implausible` (more than 200 kWh in one session), `overlap` (the end is above the start of a later session that began at a higher reading, or the session starts below the frozen end of a billed session since the register last restarted; a confirmation cannot close it, cancel the statement or correct the numbers. Two sessions with the same start reading are an ordinary review). `changed-after-review` appears when facts changed after a review was confirmed. A session with missing or unordered values never has a closed review. `late_energy_wh` is the difference (can be negative) between what the statement billed and what the facts say now (kept for the case the statement is cancelled); `last_meter_wh` is the highest reading seen.
+
+Money is integer cents, energy integer Wh, prices integer 1/10000 €. `amount_cents = round_half_up(energy_wh × price_e4 / 100000)` per session.
+A session without a price has `amount_cents: null`. The price is the one valid when the session **started**, looked up card → person → default.
+
+## People, cards, prices
+
+| | |
+|---|---|
+| `GET /people`, `POST /people` | `{name, note, email, monthly_mail, monthly_limit_wh}` |
+| `PATCH /people/{id}` | Same fields plus `active`, `archived`. Archiving answers 409 while the person has unbilled or running sessions |
+| `GET /cards`, `POST /cards` | `{uid, label, person_id, valid_until, assign_earlier}`; `valid_until` as a date (`2026-01-31`) is valid through that whole local day, stored as the next local midnight; `assign_earlier` also gives the person the earlier unassigned sessions of this card |
+| `POST /cards/digital` | A card number for remote start from the UI (no physical card) |
+| `PATCH /cards/{id}` | `label`, `person_id`, `status` (`active`/`blocked`), `valid_until`, `archived` |
+| `GET /rejected-tags`, `DELETE /rejected-tags/{uid}` | Unknown cards that were presented |
+| `GET /prices?scope=default\|person\|card&ref=<id>` | Price history of a scope |
+| `POST /prices` | `{scope, ref_id, price_e4, valid_from, label}`. `price_e4: null` ends a person/card override. Add `?dry_run=1` to see which unbilled sessions would change |
+| `PATCH /prices/{id}`, `DELETE /prices/{id}` | Edit or remove an entry |
+
+Old prices stay in the history, so changing the electricity provider only affects sessions that start from the new `valid_from`.
+Sessions on a statement keep their price forever.
+
+## Statements
+
+| | |
+|---|---|
+| `GET /statements`, `GET /statements/{id}` | List, or one statement with its frozen lines |
+| `POST /statements/preview` | `{person_id, end_date}`: what `POST /statements` would take right now: it runs the same code and rolls it back. The `hash` covers the lines that are taken; `excluded_review` counts those left out |
+| `POST /statements` | Same body: bills all unbilled sessions up to and including `end_date` |
+| `POST /statements/{id}/paid`, `/unpaid`, `/cancel` | Cancelling frees the sessions again |
+| `POST /statements/{id}/mail` | Queue the statement mail to the person |
+
+`POST /statements` takes `{person_id, end_date, hash}`; with the hash of the preview it answers 409 only if the lines are not the ones of that preview. Sessions that need a review or have no price are left out and reported.
+
+## Chargers
+
+`GET/POST /charge-points`, `GET/PATCH/DELETE /charge-points/{id}`, `GET /charge-points/{id}/log`, and the commands
+`POST /charge-points/{id}/{start|stop|unlock|reset|availability|clear-cache|sync-list|trigger|apply-recommended}`;
+`GET/PUT /charge-points/{id}/config`. `GET /overview` is what the start page shows. `GET /changes` is a cheap change counter for polling.
+
+## Mail and notifications
+
+See [mail.md](mail.md) and [notifications.md](notifications.md).
+
+| | |
+|---|---|
+| `GET/PUT /mail/settings` | Schedule (`enabled`, `day` 1–28, `time` `HH:MM`) and `bcc` |
+| `GET /mail/dry-run` | What the next scheduled run would send |
+| `GET/PUT /mail/template`, `POST /mail/template/reset` | Subject and body (Jinja2) |
+| `POST /mail/preview`, `POST /mail/test` | Render with sample data, send a test mail |
+| `GET /mail/log`, `POST /mail/{id}/retry`, `POST /mail/{id}/dismiss` | Delivery log and its actions |
+| `GET/POST /notifications/channels`, `GET/PUT/DELETE /notifications/channels/{id}`, `POST …/{id}/test` | Channels. `persons` is `"all"` or a non-empty list of person ids; it is required on create, and absent on update keeps the stored filter (an empty list is 400, so an empty filter can only be stored with `"all"`); `cp_ids` absent keeps the stored filter. The type and the server (scheme, host, port) of a webhook cannot change after creation (400, create a new channel); deleting is permanent for the channel but its deliveries stay in the log |
+| `GET /notifications/deliveries`, `POST …/{id}/retry`, `POST …/{id}/dismiss` | Delivery log |
+| `GET /events?type=&from=&to=&limit=` | The event history |
+
+## Health and metrics
+
+`GET /healthz` (`ok`, or 503 when the database is unreachable) and `GET /metrics`, see [metrics.md](metrics.md). Both are also on the UI port only, never on the charger port.

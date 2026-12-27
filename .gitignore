@@ -1,0 +1,10 @@
+/plugkeeper
+/fakewallbox
+/data/
+.DS_Store
+.idea/
+.vscode/
+__pycache__/
+venv/
+/.bin/
+*.pid

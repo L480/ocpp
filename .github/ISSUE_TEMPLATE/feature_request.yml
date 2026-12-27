@@ -1,0 +1,22 @@
+name: Feature request
+description: Suggest a feature or improvement
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This project is small on purpose: one container, SQLite, OCPP 1.6J, cost statements per person.
+        Login, multi-tenancy and payment processing are out of scope.
+  - type: textarea
+    id: problem
+    attributes:
+      label: The problem
+      description: What can't you do today?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+    validations:
+      required: true

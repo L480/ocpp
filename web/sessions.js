@@ -1,0 +1,158 @@
+import { redraw, ui, h, get, post, patch, act, confirmBox, toast, field, chip, empty, kwh, eur, ctkwh, dt, qs, allSessions, download, app, F } from './lib.js';
+import { sessionsCSV, fileName } from './csv.mjs';
+import { powerChart } from './chart.js';
+
+const stateChip = (x) => (x.ignored ? chip('ignored', 'gray') : x.state === 'active' ? chip('running', 'ok') : x.state === 'estimated' ? chip('end estimated', 'warn') : null);
+
+export function sessionRow(x) {
+  return h('a', { class: 'item', href: '#/sessions/' + x.id, 'data-testid': 'session-row' },
+    h('span', { class: 't', text: `${dt(x.started_at)} · ${x.person_name || 'Unassigned'}` }),
+    h('span', { class: 'r num', text: kwh(x.energy_wh) }),
+    h('span', { class: 's' }, x.card_label || x.uid, F.duration(x.duration_s) + ' h', x.amount_cents != null ? eur(x.amount_cents) : 'no price',
+      stateChip(x), x.needs_review ? chip('review', 'warn') : null, x.statement_number ? chip(x.statement_number, 'gray') : null));
+}
+
+const FILTERS = ['person', 'card_uid', 'from', 'to', 'state', 'billed', 'review'];
+
+export async function list(root, query) {
+  const rt = Number(root.dataset.route);
+  const page = { poll: null };
+  const f = {};
+  for (const k of FILTERS) f[k] = query.get(k) || '';
+  await redraw(root, 'page', true, () => Promise.all([get('/people?archived=1'), get('/cards?archived=1'), get(`/sessions?${qs(f)}&limit=50&offset=0`)]), ([people, cards, first]) => {
+    const box = h('div', { class: 'card' });
+    const totalsEl = h('div', { class: 'totals', 'data-testid': 'totals' });
+    const listEl = h('div', { class: 'list', 'data-testid': 'session-list' });
+    const more = h('button', { class: 'btn', text: 'Load more', hidden: true });
+    let shown = 0;
+
+    const opt = (v, t) => h('option', { value: v, text: t });
+    const sel = (k, opts) => { const s = h('select', { 'data-testid': 'f-' + k, onchange: () => { f[k] = s.value; reload(); } }, opts); s.value = f[k]; return s; };
+    const inp = (k, type) => h('input', { type, value: f[k], 'data-testid': 'f-' + k, onchange: (e) => { f[k] = e.target.value; reload(); } });
+    const query_ = () => qs(f);
+
+    function fill(r, append) {
+      if (!append) { listEl.replaceChildren(); shown = 0; }
+      r.items.forEach((x) => listEl.append(sessionRow(x)));
+      shown += r.items.length;
+      if (!shown) listEl.append(empty('No sessions match.'));
+      more.hidden = shown >= r.totals.count;
+      totalsEl.replaceChildren(...[['Sessions', String(r.totals.count)], ['Energy', kwh(r.totals.energy_wh)], ['Amount', eur(r.totals.amount_cents)]].map(([l, v]) => h('div', {}, h('b', { text: v }), h('span', { text: l }))));
+    }
+    async function load(append, user) {
+      const t = ui.begin(user, 'list', rt);
+      let r;
+      try { r = await get(`/sessions?${query_()}&limit=50&offset=${append ? shown : 0}`); } catch (e) { ui.end(t); throw e; } // or the refreshes stay held back
+      ui.paint(t, () => fill(r, append));
+    }
+    function reload() {
+      history.replaceState(null, '', '#/sessions' + (query_() ? '?' + query_() : ''));
+      return load(false, true).catch((e) => toast(e.message, 'err'));
+    }
+    more.onclick = () => load(true, true).catch((e) => toast(e.message, 'err')); // the button stays usable
+
+    box.append(h('div', { class: 'form' },
+      field('Person', sel('person', [opt('', 'Everyone'), opt('none', 'Unassigned'), ...people.map((p) => opt(p.id, p.name))])),
+      field('Card', sel('card_uid', [opt('', 'All cards'), ...cards.map((c) => opt(c.uid, `${c.person_name} · ${c.label || c.uid}`))])),
+      field('From', inp('from', 'date')), field('To', inp('to', 'date')),
+      field('State', sel('state', [opt('', 'Any'), opt('active', 'Running'), opt('completed', 'Completed'), opt('estimated', 'End estimated'), opt('ignored', 'Ignored')])),
+      field('Billing', sel('billed', [opt('', 'Any'), opt('0', 'Not billed'), opt('1', 'Billed')])),
+      field('Review', sel('review', [opt('', 'Any'), opt('1', 'Needs review')]))));
+    box.append(totalsEl, h('div', { class: 'row' }, h('button', { class: 'btn small', 'data-testid': 'csv', onclick: async () => {
+      const r = await act(() => allSessions(query_()));
+      if (r) download(fileName('sessions', f.from, f.to), sessionsCSV(r.items, app.tz));
+    } }, 'Download CSV')));
+    fill(first, false);
+    page.poll = () => (shown <= 50 ? load(false, false) : null);
+    return [h('h1', { text: 'Sessions' }), box, h('div', { class: 'card' }, listEl, h('div', { class: 'row end' }, more))];
+  });
+  return page;
+}
+
+const REVIEW_LABEL = 'Save and mark as reviewed';
+
+const REPORTED = { started_at: 'start', stopped_at: 'end', meter_start_wh: 'meter start', meter_stop_wh: 'meter end' };
+function reportedText(k, v) {
+  const val = v == null ? 'nothing' : k.endsWith('_at') ? dt(v) : F.kwh3(v) + ' kWh';
+  return `${REPORTED[k]}: ${val}`;
+}
+
+export async function detail(root, id) {
+  let running = false;
+  const draw = (user) => redraw(root, 'page', user, async () => { const [x, people] = await Promise.all([get('/sessions/' + id), get('/people?archived=1')]); return { x, people }; }, ({ x, people }) => {
+    const fact = (k, v) => h('tr', {}, h('th', { text: k }), h('td', {}, v));
+    running = x.state === 'active';
+    const review = !running && x.needs_review && !x.ignored;
+    // an archived person stays selectable on their own sessions, or saving would unassign it
+    const personSel = h('select', { 'data-testid': 'e-person' }, h('option', { value: '', text: 'Unassigned' }), people.filter((p) => !p.archived_at || p.id === x.person_id).map((p) => h('option', { value: p.id, text: p.archived_at ? p.name + ' (archived)' : p.name })));
+    personSel.value = x.person_id || '';
+    const note = h('input', { value: x.note, maxlength: 500, 'data-testid': 'e-note' });
+    const startIn = h('input', { type: 'datetime-local', value: F.toLocalInput(x.started_at, app.tz, true), step: 1 });
+    const stopIn = h('input', { type: 'datetime-local', value: F.toLocalInput(x.stopped_at, app.tz, true), step: 1 });
+    const m0 = h('input', { value: x.meter_start_wh != null ? F.kwh3(x.meter_start_wh) : '', inputmode: 'decimal' });
+    const m1 = h('input', { value: x.meter_stop_wh != null ? F.kwh3(x.meter_stop_wh) : '', inputmode: 'decimal' });
+    const edits = () => F.sessionPatch(x, { person: personSel.value, note: note.value, fix: !running, m0: m0.value, m1: m1.value, start: startIn.value, stop: stopIn.value }, app.tz);
+    const onError = (e) => { if (e.status === 409) draw(true); }; // somebody else changed it: show the current state
+    const send = async (extra, ok) => {
+      const b = { ...edits(), ...extra, version: x.version };
+      if (b.invalid) { toast('Meter values need up to 3 decimals, e.g. 12345.678', 'err'); return; }
+      if (b.required) { toast('Start, end and meter values are required: only a corrected value can be cleared to use the reported one', 'err'); return; }
+      const r = await act(() => patch('/sessions/' + id, b), ok, onError);
+      if (!r) return;
+      // an edit that gives an implausible total is saved but stays open: say so right away
+      if (r.needs_review && (b.reviewed || Object.keys(b).some((k) => k !== 'version')) && (r.review_reasons || []).includes('implausible')) toast(`Saved, but ${kwh(r.energy_wh)} looks implausible. Confirm it once more if it is right.`, 'err');
+      draw(true);
+    };
+    const save = async () => {
+      if (!Object.keys(edits()).length) { toast('Nothing changed'); return; }
+      await send({}, 'Saved');
+    };
+    // one button for the review: it confirms the data as shown, or saves the edits and marks them reviewed
+    const confirmBtn = h('button', { class: 'btn primary', 'data-testid': 'e-confirm', text: 'Confirm as is', onclick: () => send({ reviewed: true }, 'Confirmed') });
+    const sync = () => { confirmBtn.textContent = Object.keys(edits()).length ? REVIEW_LABEL : 'Confirm as is'; };
+    const form = h('div', { class: 'form' }, field('Person', personSel), field('Note', note),
+      running ? null : [field('Start', startIn), field('End', stopIn), field('Meter start (kWh)', m0), field('Meter end (kWh)', m1)]);
+    form.addEventListener('input', sync);
+    form.addEventListener('change', sync);
+    const reasons = (x.review_reasons || []).map((c) => chip(F.reviewText[c] || c, 'warn'));
+    return [
+      h('p', {}, h('a', { href: '#/sessions', text: '← Sessions' })),
+      h('h1', { text: `Session ${dt(x.started_at)}` }),
+      h('div', { class: 'card' },
+        h('div', { class: 'row' }, stateChip(x), reasons, x.statement_number ? h('a', { class: 'chip gray', href: '#/billing/' + x.statement_id, text: 'Statement ' + x.statement_number }) : null),
+        h('table', {},
+          h('tbody', {},
+            fact('Person', x.person_name || 'Unassigned'), fact('Card', `${x.card_label || ''} ${x.uid}`.trim()),
+            fact('Charger', `${x.charge_point_name || x.charge_point} (connector ${x.connector})`),
+            fact('Start', dt(x.started_at)), fact('End', x.stopped_at ? dt(x.stopped_at) : 'running'), fact('Duration', F.duration(x.duration_s) + ' h'),
+            fact('Meter', `${x.meter_start_wh != null ? F.kwh3(x.meter_start_wh) : '?'} → ${x.meter_stop_wh != null ? F.kwh3(x.meter_stop_wh) : x.last_meter_wh != null ? F.kwh3(x.last_meter_wh) : '?'} kWh`),
+            fact('Energy', h('b', { 'data-testid': 'd-energy', text: kwh(x.energy_wh) })),
+            fact('Price', x.price_e4 != null ? h('span', { 'data-testid': 'd-price' }, ctkwh(x.price_e4), h('span', { class: 'sub', text: ' · ' + (F.priceSource[x.price_source] || x.price_source) })) : 'none set'),
+            fact('Amount', x.amount_cents != null ? h('b', { 'data-testid': 'd-amount', text: eur(x.amount_cents) }) : '–'),
+            x.last_meter_wh != null && x.meter_stop_wh != null && x.last_meter_wh > x.meter_stop_wh + 100 ? fact('Highest reading', h('span', { 'data-testid': 'd-highest', text: F.kwh3(x.last_meter_wh) + ' kWh' })) : null,
+            x.late_energy_wh ? fact('Energy after billing', h('span', { 'data-testid': 'd-late', text: `${F.signedKwh(x.late_energy_wh)} kWh since the statement; if you cancel it, check the end reading` })) : null,
+            ...Object.entries(x.reported || {}).map(([k, v]) => fact('Reported by the charger', h('span', { 'data-testid': 'd-reported-' + k, text: reportedText(k, v) }))),
+            x.stop_reason ? fact('Ended by', F.stopReason[x.stop_reason] || x.stop_reason) : null,
+            x.gap_before_wh ? fact('Gap before', `${kwh(x.gap_before_wh)} drawn since the previous session`) : null))),
+      powerChart(x.meter_values || [], app.tz) ? h('div', { class: 'card' }, h('h2', { text: 'Power' }), powerChart(x.meter_values, app.tz)) : null,
+      x.billed ? h('div', { class: 'card' }, h('p', { class: 'sub', text: 'This session is on a statement and cannot be changed. Cancel the statement first to edit it.' })) :
+        x.ignored ? h('div', { class: 'card' }, h('p', { class: 'sub', text: 'This session is ignored: it has no energy and is not billed. Restore it to edit or bill it.' }),
+          h('div', { class: 'row end' }, h('button', { class: 'btn primary', 'data-testid': 'e-restore', text: 'Restore', onclick: async () => {
+            if (await act(() => post(`/sessions/${id}/restore`, { version: x.version }), 'Restored', onError)) draw(true);
+          } }))) :
+        h('div', { class: 'card' }, h('h2', { text: review ? 'Review and correct' : 'Edit' }), x.overlap_note ? h('p', { class: 'err', 'data-testid': 'e-overlap', text: 'This session ' + x.overlap_note + '. Correct the readings or cancel the statement; a confirmation does not close it.' }) : null, form,
+          h('div', { class: 'row end' },
+            x.reported ? h('button', { class: 'btn', 'data-testid': 'e-reported', text: 'Use reported values', onclick: async () => {
+              if (await confirmBox('Use the reported values?', 'The corrected times and readings are dropped; person and note stay. Nothing is confirmed.', 'Use reported values', false, async () => { try { await post(`/sessions/${id}/use-reported`, { version: x.version }); } catch (e) { onError(e); throw e; } toast('Reported values restored'); })) draw(true);
+            } }) : null,
+            !running ? h('button', { class: 'btn', 'data-testid': 'e-ignore', text: 'Not ours, ignore', onclick: async () => {
+              if (await confirmBox('Ignore this session?', 'It is closed without any energy and is not billed. You can restore it later. The raw messages stay.', 'Ignore', false, async () => { try { await post(`/sessions/${id}/ignore`, { version: x.version }); } catch (e) { onError(e); throw e; } toast('Ignored'); })) draw(true);
+            } }) : null,
+            h('button', { class: review ? 'btn' : 'btn primary', 'data-testid': 'e-save', onclick: save, text: review ? 'Save without confirming' : 'Save' }), review ? confirmBtn : null)),
+      (x.changes || []).length ? h('div', { class: 'card' }, h('h2', { text: 'Changes' }), h('div', { class: 'list' }, x.changes.map((c) => h('div', { class: 'item' },
+        h('span', { class: 't', text: c.action }), h('span', { class: 'r sub', text: dt(c.ts) }), h('span', { class: 's', text: c.actor || '' }))))) : null,
+      (x.messages || []).length ? h('div', { class: 'card' }, h('details', {}, h('summary', { text: 'Raw OCPP messages' }), x.messages.map((m) => h('div', {}, h('div', { class: 'sub', text: `${dt(m.ts)} ${m.dir} ${m.action}` }), h('pre', { text: m.payload }))))) : null];
+  });
+  await draw(true);
+  return { poll: () => (running ? draw(false) : null) };
+}

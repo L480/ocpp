@@ -1,0 +1,38 @@
+name: Bug report
+description: Something does not work as documented
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please do not paste real names, card UIDs, passwords or addresses. Redact them first.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: What you expected, and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps to reproduce
+    validations:
+      required: true
+  - type: input
+    id: charger
+    attributes:
+      label: Charger (vendor, model, firmware)
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      placeholder: image tag, release, or commit
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant OCPP log or server log
+      description: Redact anything private.
+      render: shell

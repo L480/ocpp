@@ -1,0 +1,488 @@
+package store
+
+import (
+	"context"
+	"crypto/rand"
+	"database/sql"
+	"fmt"
+	"net/mail"
+	"regexp"
+	"strings"
+	"time"
+)
+
+type Person struct {
+	ID             int64      `json:"id"`
+	Name           string     `json:"name"`
+	Note           string     `json:"note"`
+	Active         bool       `json:"active"`
+	MonthlyLimitWh *int64     `json:"monthly_limit_wh"`
+	Email          string     `json:"email"`
+	MonthlyMail    bool       `json:"monthly_mail"`
+	ArchivedAt     *time.Time `json:"archived_at"`
+	CreatedAt      time.Time  `json:"created_at"`
+	PriceE4        *int64     `json:"price_e4"`
+}
+
+type Card struct {
+	ID         int64      `json:"id"`
+	UID        string     `json:"uid"`
+	Label      string     `json:"label"`
+	Kind       string     `json:"kind"`
+	PersonID   int64      `json:"person_id"`
+	PersonName string     `json:"person_name"`
+	Status     string     `json:"status"`
+	ValidUntil *time.Time `json:"valid_until"`
+	ArchivedAt *time.Time `json:"archived_at"`
+	CreatedAt  time.Time  `json:"created_at"`
+	PriceE4    *int64     `json:"price_e4"`
+}
+
+var dateRe = regexp.MustCompile(`^\d{4}-\d\d-\d\d$`)
+
+// ParseWhen accepts a local date (start or last second of that day) or an RFC3339 time.
+func ParseWhen(v string, loc *time.Location, endOfDay bool) (time.Time, error) {
+	v = strings.TrimSpace(v)
+	if dateRe.MatchString(v) {
+		d, err := time.ParseInLocation("2006-01-02", v, loc)
+		if err != nil {
+			return time.Time{}, Bad("Invalid date: %s", v)
+		}
+		if endOfDay {
+			return d.AddDate(0, 0, 1).Add(-time.Second).UTC(), nil
+		}
+		return d.UTC(), nil
+	}
+	t, err := time.Parse(time.RFC3339, v)
+	if err != nil {
+		return time.Time{}, Bad("Invalid date or time: %s", v)
+	}
+	return t.UTC(), nil
+}
+
+// ParseUntil is the end of a card's validity: a date means the whole day, so the instant stored is the exclusive start of the next one.
+func ParseUntil(v string, loc *time.Location) (time.Time, error) {
+	t, err := ParseWhen(v, loc, true)
+	if err == nil && dateRe.MatchString(strings.TrimSpace(v)) {
+		t = t.Add(time.Second)
+	}
+	return t, err
+}
+
+func (s *Store) ListPeople(ctx context.Context, archived bool) ([]Person, error) {
+	pb, err := s.PriceBook(ctx)
+	if err != nil {
+		return nil, err
+	}
+	q := `SELECT id,name,note,active,monthly_limit_wh,email,monthly_mail,archived_at,created_at FROM people`
+	if !archived {
+		q += ` WHERE archived_at IS NULL`
+	}
+	return collect(func(r scanner) (p Person, err error) {
+		var lim sql.NullInt64
+		var arch sql.NullString
+		var cr string
+		err = r.Scan(&p.ID, &p.Name, &p.Note, &p.Active, &lim, &p.Email, &p.MonthlyMail, &arch, &cr)
+		p.MonthlyLimitWh, p.ArchivedAt, p.CreatedAt = nullInt(lim), ptp(arch), pt(cr)
+		_, p.PriceE4 = pb.lookup("person", p.ID, s.Now())
+		return
+	})(s.r.QueryContext(ctx, q+` ORDER BY name`))
+}
+
+func nullInt(n sql.NullInt64) *int64 {
+	if !n.Valid {
+		return nil
+	}
+	return &n.Int64
+}
+
+// PersonIn is everything a new person is created with; it is validated completely before anything is written.
+type PersonIn struct {
+	Name           string `json:"name"`
+	Note           string `json:"note"`
+	MonthlyLimitWh *int64 `json:"monthly_limit_wh"`
+	Email          string `json:"email"`
+	MonthlyMail    bool   `json:"monthly_mail"`
+}
+
+func cleanEmail(e string) (string, error) {
+	e = strings.TrimSpace(e)
+	if a, err := mail.ParseAddress(e); e != "" && (err != nil || a.Address != e) {
+		return "", Bad("Invalid email address: %s", e)
+	}
+	return e, nil
+}
+
+func (s *Store) CreatePerson(ctx context.Context, in PersonIn) (int64, error) {
+	in.Name = strings.TrimSpace(in.Name)
+	var err error
+	if in.Email, err = cleanEmail(in.Email); err != nil {
+		return 0, err
+	}
+	switch {
+	case in.Name == "":
+		return 0, Bad("Name is required")
+	case in.MonthlyLimitWh != nil && *in.MonthlyLimitWh <= 0:
+		return 0, Bad("Monthly limit must be positive")
+	}
+	var id int64
+	err = s.tx(ctx, func(tx *sql.Tx) error {
+		r, err := tx.ExecContext(ctx, `INSERT INTO people(name,note,monthly_limit_wh,email,monthly_mail,created_at) VALUES(?,?,?,?,?,?)`,
+			in.Name, in.Note, in.MonthlyLimitWh, in.Email, in.MonthlyMail, ts(s.Now()))
+		if err != nil {
+			return err
+		}
+		id, _ = r.LastInsertId()
+		return audit(ctx, tx, s.Now(), "person", id, "create", in)
+	})
+	if isUnique(err) {
+		return 0, Conflict("A person named %q already exists", in.Name)
+	}
+	return id, err
+}
+
+type PersonPatch struct {
+	Name           *string    `json:"name"`
+	Note           *string    `json:"note"`
+	Active         *bool      `json:"active"`
+	MonthlyLimitWh Opt[int64] `json:"monthly_limit_wh"`
+	Email          *string    `json:"email"`
+	MonthlyMail    *bool      `json:"monthly_mail"`
+	Archived       *bool      `json:"archived"`
+}
+
+func (s *Store) UpdatePerson(ctx context.Context, id int64, p PersonPatch) error {
+	err := s.tx(ctx, func(tx *sql.Tx) error {
+		var n int
+		if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM people WHERE id=?`, id).Scan(&n); err != nil || n == 0 {
+			return notFound(sql.ErrNoRows)
+		}
+		r := &run{ctx: ctx, tx: tx}
+		set := func(col string, v any) { r.x(`UPDATE people SET `+col+`=? WHERE id=?`, v, id) }
+		if p.Name != nil {
+			if strings.TrimSpace(*p.Name) == "" {
+				return Bad("Name is required")
+			}
+			set("name", strings.TrimSpace(*p.Name))
+		}
+		if p.Note != nil {
+			set("note", *p.Note)
+		}
+		if p.Active != nil {
+			set("active", *p.Active)
+		}
+		if p.MonthlyLimitWh.Set {
+			if p.MonthlyLimitWh.V != nil && *p.MonthlyLimitWh.V <= 0 {
+				return Bad("Monthly limit must be positive")
+			}
+			set("monthly_limit_wh", p.MonthlyLimitWh.arg())
+		}
+		if p.Email != nil {
+			e, err := cleanEmail(*p.Email)
+			if err != nil {
+				return err
+			}
+			set("email", e)
+		}
+		if p.MonthlyMail != nil {
+			set("monthly_mail", *p.MonthlyMail)
+		}
+		if r.err != nil {
+			return r.err
+		}
+		if p.Archived != nil {
+			var v any
+			if *p.Archived {
+				var open int
+				var name string
+				_ = tx.QueryRowContext(ctx, `SELECT count(*),COALESCE(MAX(p.name),'') FROM sessions s JOIN people p ON p.id=s.person_id WHERE s.person_id=? AND s.ignored=0 AND (s.state='active' OR s.statement_id IS NULL)`, id).Scan(&open, &name)
+				if open > 0 {
+					return Conflict("%s still has %d unbilled or running sessions: bill them first", name, open)
+				}
+				v = ts(s.Now())
+			}
+			set("archived_at", v)
+			if r.err != nil {
+				return r.err
+			}
+			// the cards of an archived person are nobody's; they belong to the person again when they come back
+			cards, err := ids2(ctx, tx, `SELECT uid,label FROM cards WHERE person_id=? AND archived_at IS NULL`, id)
+			if err != nil {
+				return err
+			}
+			for _, c := range cards {
+				who := id
+				if *p.Archived {
+					who = 0
+				}
+				if err := s.setOwner(ctx, tx, c[0], who, c[1], ts(s.Now())); err != nil {
+					return err
+				}
+			}
+		}
+		return audit(ctx, tx, s.Now(), "person", id, "update", p)
+	})
+	if isUnique(err) {
+		return Conflict("A person with this name already exists")
+	}
+	return err
+}
+
+const cardCols = `c.id,c.uid,c.label,c.kind,c.person_id,p.name,c.status,c.valid_until,c.archived_at,c.created_at`
+
+func scanCard(r interface{ Scan(...any) error }) (Card, error) {
+	var c Card
+	var vu, arch sql.NullString
+	var cr string
+	err := r.Scan(&c.ID, &c.UID, &c.Label, &c.Kind, &c.PersonID, &c.PersonName, &c.Status, &vu, &arch, &cr)
+	c.ValidUntil, c.ArchivedAt, c.CreatedAt = ptp(vu), ptp(arch), pt(cr)
+	return c, err
+}
+
+func (s *Store) ListCards(ctx context.Context, archived bool) ([]Card, error) {
+	pb, err := s.PriceBook(ctx)
+	if err != nil {
+		return nil, err
+	}
+	q := `SELECT ` + cardCols + ` FROM cards c JOIN people p ON p.id=c.person_id`
+	if !archived {
+		q += ` WHERE c.archived_at IS NULL`
+	}
+	return collect(func(r scanner) (Card, error) {
+		c, err := scanCard(r)
+		_, c.PriceE4 = pb.lookup("card", c.ID, s.Now())
+		return c, err
+	})(s.r.QueryContext(ctx, q+` ORDER BY p.name, c.id`))
+}
+
+// setOwner makes a person the owner of a card UID from the given time (card ownership is history, like prices) and
+// recomputes the sessions that started since. An empty person closes the ownership.
+func (s *Store) setOwner(ctx context.Context, tx *sql.Tx, uid string, person int64, label, from string) error {
+	var cur int64
+	_ = tx.QueryRowContext(ctx, `SELECT person_id FROM card_owners WHERE uid=? AND until_at IS NULL`, uid).Scan(&cur)
+	if cur == person && person != 0 {
+		return nil
+	}
+	if cur != 0 {
+		if _, err := tx.ExecContext(ctx, `UPDATE card_owners SET until_at=? WHERE uid=? AND until_at IS NULL`, ts(s.Now()), uid); err != nil {
+			return err
+		}
+	}
+	if person != 0 {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO card_owners(uid,person_id,label,from_at) VALUES(?,?,?,?)`, uid, person, label, from); err != nil {
+			if strings.Contains(err.Error(), "card ownership overlaps") {
+				return Conflict("The card already belonged to someone in that period")
+			}
+			return err
+		}
+	}
+	list, err := ids(ctx, tx, `SELECT id FROM sessions WHERE uid=? AND orphan_key='' AND started_at>=? AND statement_id IS NULL`, uid, ts(pt(from).Add(-clockSkew)))
+	if err != nil {
+		return err
+	}
+	for _, i := range list { // the owner changes, the neighbours do not
+		if _, err := s.derive1(ctx, tx, i); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func NormUID(uid string) string { return strings.ToUpper(strings.TrimSpace(uid)) }
+
+// Earlier as the start of ownership means: the owner starts now, and the earlier sessions of the card that nobody owns
+// get this person as a correction. Existing ownership is never touched.
+var Earlier = time.Unix(1, 0)
+
+// CreateCard adds a card; an archived card with the same UID is revived instead. The card belongs to the person from `from`
+// (zero: now). Earlier sessions of the UID stay unassigned unless the ownership reaches back to them.
+func (s *Store) CreateCard(ctx context.Context, uid, label, kind string, personID int64, validUntil *time.Time, from time.Time) (int64, error) {
+	uid = NormUID(uid)
+	if uid == "" || len(uid) > 20 {
+		return 0, Bad("The card UID must be 1 to 20 characters")
+	}
+	if kind != "rfid" && kind != "digital" {
+		return 0, Bad("Invalid card type")
+	}
+	var id int64
+	err := s.tx(ctx, func(tx *sql.Tx) error {
+		var pn int
+		if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM people WHERE id=? AND archived_at IS NULL`, personID).Scan(&pn); err != nil || pn == 0 {
+			return Bad("Unknown person")
+		}
+		var arch sql.NullString
+		var ownerGone bool
+		err := tx.QueryRowContext(ctx, `SELECT c.id,c.archived_at,p.archived_at IS NOT NULL FROM cards c JOIN people p ON p.id=c.person_id WHERE c.uid=?`, uid).Scan(&id, &arch, &ownerGone)
+		switch {
+		case err == nil && (arch.Valid || ownerGone): // a card whose owner is archived is free again
+			if _, err := tx.ExecContext(ctx, `UPDATE cards SET archived_at=NULL,label=?,kind=?,person_id=?,status='active',valid_until=? WHERE id=?`,
+				label, kind, personID, nts(validUntil), id); err != nil {
+				return err
+			}
+		case err == nil:
+			return Conflict("This card already exists")
+		case err == sql.ErrNoRows:
+			r, err := tx.ExecContext(ctx, `INSERT INTO cards(uid,label,kind,person_id,valid_until,created_at) VALUES(?,?,?,?,?,?)`,
+				uid, label, kind, personID, nts(validUntil), ts(s.Now()))
+			if err != nil {
+				return err
+			}
+			id, _ = r.LastInsertId()
+		default:
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM rejected_tags WHERE uid=?`, uid); err != nil {
+			return err
+		}
+		since := ts(s.Now())
+		if !from.IsZero() && !from.Equal(Earlier) {
+			since = ts(from)
+		}
+		if err := s.setOwner(ctx, tx, uid, personID, label, since); err != nil {
+			return err
+		}
+		if from.Equal(Earlier) {
+			orphans, err := ids(ctx, tx, `SELECT id FROM sessions WHERE uid=? AND orphan_key='' AND person_id IS NULL AND ignored=0 AND statement_id IS NULL`, uid)
+			if err != nil {
+				return err
+			}
+			for _, i := range orphans {
+				if _, err := tx.ExecContext(ctx, `INSERT INTO corrections(session_id,set_person,person_id,owner_id) VALUES(?,1,?,(SELECT id FROM card_owners WHERE uid=? AND until_at IS NULL))
+					ON CONFLICT(session_id) DO UPDATE SET set_person=1,person_id=excluded.person_id,owner_id=excluded.owner_id`, i, personID, uid); err != nil {
+					return err
+				}
+				if _, err := s.rederive(ctx, tx, i); err != nil {
+					return err
+				}
+			}
+		}
+		return audit(ctx, tx, s.Now(), "card", id, "create", map[string]any{"uid": uid, "label": label, "kind": kind, "person_id": personID, "valid_until": validUntil})
+	})
+	return id, err
+}
+
+// CreateDigital makes a card with a random UID for remote start.
+func (s *Store) CreateDigital(ctx context.Context, personID int64, label string) (Card, error) {
+	b := make([]byte, 8)
+	if _, err := rand.Read(b); err != nil {
+		return Card{}, err
+	}
+	uid := strings.ToUpper(fmt.Sprintf("D%x", b))[:16]
+	id, err := s.CreateCard(ctx, uid, label, "digital", personID, nil, time.Time{})
+	if err != nil {
+		return Card{}, err
+	}
+	return s.GetCard(ctx, id)
+}
+
+func (s *Store) GetCard(ctx context.Context, id int64) (Card, error) {
+	c, err := scanCard(s.r.QueryRowContext(ctx, `SELECT `+cardCols+` FROM cards c JOIN people p ON p.id=c.person_id WHERE c.id=?`, id))
+	return c, notFound(err)
+}
+
+type CardPatch struct {
+	Label      *string     `json:"label"`
+	PersonID   *int64      `json:"person_id"`
+	Status     *string     `json:"status"`
+	ValidUntil Opt[string] `json:"valid_until"`
+	Archived   *bool       `json:"archived"`
+}
+
+func (s *Store) UpdateCard(ctx context.Context, id int64, p CardPatch) error {
+	var vu any
+	if p.ValidUntil.Set && p.ValidUntil.V != nil && *p.ValidUntil.V != "" {
+		t, err := ParseUntil(*p.ValidUntil.V, s.Loc)
+		if err != nil {
+			return err
+		}
+		vu = ts(t)
+	}
+	return s.tx(ctx, func(tx *sql.Tx) error {
+		var uid, label string
+		var owner int64
+		var arch sql.NullString
+		if err := tx.QueryRowContext(ctx, `SELECT uid,label,person_id,archived_at FROM cards WHERE id=?`, id).Scan(&uid, &label, &owner, &arch); err != nil {
+			return notFound(err)
+		}
+		r := &run{ctx: ctx, tx: tx}
+		set := func(col string, v any) { r.x(`UPDATE cards SET `+col+`=? WHERE id=?`, v, id) }
+		if p.Label != nil {
+			set("label", *p.Label)
+		}
+		if p.Status != nil {
+			if *p.Status != "active" && *p.Status != "blocked" {
+				return Bad("Invalid status")
+			}
+			set("status", *p.Status)
+		}
+		if p.ValidUntil.Set {
+			set("valid_until", vu)
+		}
+		who := owner
+		if p.PersonID != nil {
+			var pn int
+			if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM people WHERE id=? AND archived_at IS NULL`, *p.PersonID).Scan(&pn); err != nil || pn == 0 {
+				return Bad("Unknown person")
+			}
+			set("person_id", *p.PersonID)
+			who = *p.PersonID
+		}
+		if p.Archived != nil {
+			var v any
+			if *p.Archived {
+				v, who = ts(s.Now()), 0
+			}
+			set("archived_at", v)
+			arch.Valid = *p.Archived
+		}
+		if arch.Valid {
+			who = 0 // an archived card never owns anything, whoever it is assigned to
+		}
+		if r.err != nil {
+			return r.err
+		}
+		if p.Label != nil {
+			label = *p.Label // a new owner starts with the new name
+		}
+		if p.PersonID != nil || p.Archived != nil {
+			if err := s.setOwner(ctx, tx, uid, who, label, ts(s.Now())); err != nil {
+				return err
+			}
+		}
+		if p.Label != nil { // a rename belongs to the period that is open now; the earlier ones keep their name
+			r.x(`UPDATE card_owners SET label=? WHERE uid=? AND until_at IS NULL`, label, uid)
+			if r.err != nil {
+				return r.err
+			}
+		}
+		return audit(ctx, tx, s.Now(), "card", id, "update", p)
+	})
+}
+
+type RejectedTag struct {
+	UID      string    `json:"uid"`
+	CP       string    `json:"charge_point"`
+	Reason   string    `json:"reason"`
+	LastSeen time.Time `json:"last_seen"`
+	Count    int       `json:"count"`
+	Sessions int       `json:"sessions"` // earlier sessions of this card that nobody owns
+}
+
+// RejectedTags lists presentations of cards that are not stored yet (candidates for "assign card").
+func (s *Store) RejectedTags(ctx context.Context) ([]RejectedTag, error) {
+	return collect(func(r scanner) (t RejectedTag, err error) {
+		var seen string
+		err = r.Scan(&t.UID, &t.CP, &t.Reason, &seen, &t.Count, &t.Sessions)
+		t.LastSeen = pt(seen)
+		return
+	})(s.r.QueryContext(ctx, `SELECT uid,cp_id,reason,last_seen,count,(SELECT count(*) FROM sessions WHERE uid=rejected_tags.uid AND person_id IS NULL AND ignored=0 AND orphan_key='') FROM rejected_tags WHERE uid NOT IN (SELECT c.uid FROM cards c JOIN people p ON p.id=c.person_id WHERE c.archived_at IS NULL AND p.archived_at IS NULL) ORDER BY last_seen DESC`))
+}
+
+func (s *Store) DismissRejected(ctx context.Context, uid string) error {
+	return s.tx(ctx, func(tx *sql.Tx) error {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM rejected_tags WHERE uid=?`, NormUID(uid)); err != nil {
+			return err
+		}
+		return audit(ctx, tx, s.Now(), "rejected_tag", NormUID(uid), "dismiss", nil)
+	})
+}

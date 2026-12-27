@@ -1,0 +1,153 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Lint & test (Go)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: gofmt
+        run: test -z "$(gofmt -l .)" || { gofmt -l .; exit 1; }
+      - run: go vet ./...
+      - run: go test ./...
+      - run: go test -race -short ./...
+      - name: JavaScript syntax and CSV tests
+        run: |
+          for f in web/*.js web/*.mjs; do cp "$f" /tmp/check.mjs && node --check /tmp/check.mjs || exit 1; done
+          node --test e2e/*.test.mjs
+
+  e2e:
+    name: Browser E2E (Playwright, fakewallbox)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: Build
+        run: |
+          go build -o /tmp/plugkeeper .
+          go build -o /tmp/fakewallbox ./cmd/fakewallbox
+          go build -o /tmp/fakesmtp ./cmd/fakesmtp
+      - name: Run E2E
+        run: |
+          mkdir -p /tmp/data /tmp/shots
+          /tmp/fakesmtp > /tmp/smtp.log 2>&1 &
+          DATA_DIR=/tmp/data HTTP_LISTEN=127.0.0.1:18080 OCPP_LISTEN=127.0.0.1:18887 TZ=Europe/Berlin \
+            SMTP_HOST=127.0.0.1 SMTP_PORT=2525 SMTP_SECURITY=none SMTP_FROM='Plugkeeper <noreply@example.org>' /tmp/plugkeeper > /tmp/server.log 2>&1 &
+          for _ in $(seq 1 20); do curl -fsS http://127.0.0.1:18080/healthz && break; sleep 0.5; done
+          /tmp/fakewallbox -server ws://127.0.0.1:18887 -id WB1 -control 127.0.0.1:18090 -vestel -damage-ids -reset-wait 3s > /tmp/fake.log 2>&1 &
+          docker run --rm --network host -v "${PWD}/e2e:/e2e:ro" -v /tmp/shots:/shots \
+            mcr.microsoft.com/playwright/python:v1.56.0-noble \
+            sh -c 'pip install -q --break-system-packages playwright==1.56.0 && python3 /e2e/e2e.py http://127.0.0.1:18080 --control http://127.0.0.1:18090 --smtp http://127.0.0.1:2580 --shots /shots'
+      - if: failure()
+        run: tail -n 50 /tmp/fake.log /tmp/server.log /tmp/smtp.log
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-screenshots
+          path: /tmp/shots
+          retention-days: 7
+          if-no-files-found: ignore
+
+  docker:
+    name: Docker build (smoke test)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Build all platforms (cross-compiled, no QEMU)
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: false
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          push: false
+          load: true
+          tags: plugkeeper:ci
+          cache-from: type=gha
+      - name: Scan the image
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: plugkeeper:ci
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+      - name: Smoke test
+        run: |
+          trap 'docker logs plugkeeper-ci; docker rm -f plugkeeper-ci' EXIT
+          docker run -d --name plugkeeper-ci \
+            --read-only --tmpfs /data:uid=8887,gid=8887 --cap-drop=ALL --security-opt no-new-privileges \
+            -p 127.0.0.1:8080:8080 -p 127.0.0.1:8887:8887 plugkeeper:ci
+          for _ in $(seq 1 20); do curl -fsS http://localhost:8080/healthz && break; sleep 0.5; done
+          curl -fsS http://localhost:8080/ | grep -q '<title>Plugkeeper</title>'
+          # the wallbox port must never serve the UI or API
+          code=$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8887/api/v1/meta)
+          test "${code}" != "200"
+          code=$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8887/healthz)
+          test "${code}" != "200"
+          docker exec plugkeeper-ci /plugkeeper -healthcheck
+          test "$(docker inspect -f '{{.Config.User}}' plugkeeper-ci)" = "8887:8887"
+
+  hadolint:
+    name: Hadolint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: hadolint/hadolint-action@06be81baf89a55ffd0e24b8f04a4185738dd3387 # v3.5.0
+        with:
+          dockerfile: Dockerfile
+
+  trivy:
+    name: Trivy filesystem scan
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: fs
+          scan-ref: .
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          limit-severities-for-sarif: true
+          exit-code: "1"
+          format: sarif
+          output: trivy-results.sarif
+      # SARIF upload needs a public repo or GitHub Advanced Security.
+      - if: always() && !github.event.repository.private
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          sarif_file: trivy-results.sarif

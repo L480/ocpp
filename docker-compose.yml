@@ -1,0 +1,27 @@
+services:
+  plugkeeper:
+    image: ghcr.io/l480/plugkeeper:latest
+    restart: unless-stopped
+    ports:
+      # UI and API: keep this behind your reverse proxy / SSO, it has no login of its own
+      - "127.0.0.1:8080:8080"
+      # the charger connects here: bind to the LAN address of this host
+      - "192.168.1.10:8887:8887"
+    environment:
+      TZ: Europe/Berlin
+      ALLOWED_HOSTS: plugkeeper.example.org   # needed for access by host name, other Host headers are refused
+      # SMTP_HOST: smtp.example.org
+      # SMTP_PORT: "587"
+      # SMTP_USERNAME: noreply@example.org
+      # SMTP_PASSWORD: change-me
+      # SMTP_FROM: Plugkeeper <noreply@example.org>
+    volumes:
+      - plugkeeper-data:/data
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+
+volumes:
+  plugkeeper-data:

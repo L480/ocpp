@@ -1,0 +1,623 @@
+"""Browser end-to-end test against a running server and fakewallbox.
+
+python3 e2e.py http://127.0.0.1:18080 --control http://127.0.0.1:18090 [--smtp http://127.0.0.1:2580] [--shots DIR]
+"""
+import argparse, hashlib, hmac, json, sys, threading, time, urllib.request
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from playwright.sync_api import sync_playwright, expect
+
+ap = argparse.ArgumentParser()
+ap.add_argument("base")
+ap.add_argument("--control", default="http://127.0.0.1:18090")
+ap.add_argument("--smtp", default="", help="fakesmtp HTTP address; mail steps are skipped when empty")
+ap.add_argument("--shots", default="")
+ap.add_argument("--hook-port", type=int, default=18099)
+ap.add_argument("--views", default="desktop,phone")
+args = ap.parse_args()
+BASE = args.base.rstrip("/")
+failures = []
+CUR = {}
+
+
+def http(method, url, body=None):
+    req = urllib.request.Request(url, method=method, data=None if body is None else json.dumps(body).encode(), headers={"Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=15) as r:
+        t = r.read()
+        return json.loads(t) if t else None
+
+
+def api(method, path, body=None):
+    return http(method, BASE + "/api/v1" + path, body)
+
+
+def wb(path):
+    return http("GET", args.control + path)
+
+
+def until(fn, what, timeout=25):
+    end = time.time() + timeout
+    last = None
+    while time.time() < end:
+        try:
+            last = fn()
+            if last:
+                return last
+        except Exception as e:  # not there yet
+            last = e
+        time.sleep(0.25)
+    raise AssertionError(f"timeout waiting for {what} (last: {last})")
+
+
+def step(name):
+    def deco(fn):
+        def run(*a, **k):
+            try:
+                fn(*a, **k)
+                print("PASS", name, flush=True)
+            except Exception as e:
+                failures.append(name)
+                if args.shots and "pg" in CUR:
+                    CUR["pg"].screenshot(path=f"{args.shots}/FAIL-{name.replace(' ', '_').replace(':', '')[:60]}.png", full_page=True)
+                line = [f.lineno for f in __import__("traceback").extract_tb(e.__traceback__) if f.filename.endswith("e2e.py")][-1]
+                print("FAIL", name, f"(line {line}, in flight: {sorted(CUR.get('inflight', []))}) -", " | ".join(l.strip() for l in str(e).splitlines()[:6])[:700], flush=True)
+        return run
+    return deco
+
+
+# ---- local webhook receiver ----
+hooks = []
+
+
+class Hook(BaseHTTPRequestHandler):
+    def do_POST(self):
+        n = int(self.headers.get("Content-Length", 0))
+        hooks.append((dict(self.headers), self.rfile.read(n)))
+        self.send_response(204)
+        self.end_headers()
+
+    def log_message(self, *a):
+        pass
+
+
+srv = HTTPServer(("127.0.0.1", args.hook_port), Hook)
+threading.Thread(target=srv.serve_forever, daemon=True).start()
+
+
+def today():
+    import datetime, zoneinfo
+    return datetime.datetime.now(zoneinfo.ZoneInfo("Europe/Berlin")).strftime("%Y-%m-%d")
+
+
+def sessions_of(uid):
+    return api("GET", f"/sessions?card={uid}")
+
+
+def charge(pg, uid, seconds=4):
+    """A full session driven from the charger side: tap, plug in, charge, unplug."""
+    wb("/plug?uid=" + uid)
+    until(lambda: wb("/state")["charging"], "charging")
+    time.sleep(seconds)
+    wb("/unplug")
+    until(lambda: not wb("/state")["charging"], "stopped")
+
+
+def ocpp_calls(port, cp, calls):
+    """Minimal OCPP-J client (stdlib only): connect as charger `cp`, send the calls in order, return the answers."""
+    import base64, os, socket, struct
+    s = socket.create_connection(("127.0.0.1", int(port)), timeout=10)
+    s.sendall((f"GET /{cp} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+               f"Sec-WebSocket-Key: {base64.b64encode(os.urandom(16)).decode()}\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Protocol: ocpp1.6\r\n\r\n").encode())
+    buf = b""
+    while b"\r\n\r\n" not in buf:
+        buf += s.recv(4096)
+    head, buf = buf.split(b"\r\n\r\n", 1)
+    assert b" 101 " in head.split(b"\r\n")[0], head
+
+    def need(n):
+        nonlocal buf
+        while len(buf) < n:
+            buf += s.recv(4096)
+        out, buf = buf[:n], buf[n:]
+        return out
+
+    def send(text):
+        data, mask = text.encode(), os.urandom(4)
+        ln = bytes([0x80 | len(data)]) if len(data) < 126 else bytes([0x80 | 126]) + struct.pack(">H", len(data))
+        s.sendall(b"\x81" + ln + mask + bytes(b ^ mask[i % 4] for i, b in enumerate(data)))
+
+    out = []
+    for i, (action, payload) in enumerate(calls):
+        send(json.dumps([2, f"e2e{i}", action, payload]))
+        while True:
+            h = need(2)
+            n = h[1] & 0x7F
+            if n == 126:
+                n = struct.unpack(">H", need(2))[0]
+            data = need(n)
+            if h[0] & 0x0F == 1:
+                m = json.loads(data)
+                if m[0] in (3, 4) and m[1] == f"e2e{i}":  # the server's own calls (GetConfiguration …) are not answered here
+                    out.append(m)
+                    break
+    s.close()
+    return out
+
+
+def run(pw, kind, tag, vp):
+    ctx = pw.new_context(viewport=vp, locale="en-GB", timezone_id="Europe/Berlin", accept_downloads=True)
+    pg = ctx.new_page()
+    errors = []
+    pg.on("console", lambda m: errors.append(m.text) if m.type == "error" else None)
+    pg.on("pageerror", lambda e: errors.append(str(e)))
+    pg.on("response", lambda r: errors.append(f"HTTP {r.status} {r.url}") if r.status >= 400 and "/api/" in r.url and r.request.method == "GET" else None)
+    pg.set_default_timeout(10000)
+    CUR['pg'] = pg
+    inflight = CUR['inflight'] = set()
+    pg.on("request", lambda r: inflight.add(r.method + " " + r.url))
+    for ev in ("requestfinished", "requestfailed"):
+        pg.on(ev, lambda r: inflight.discard(r.method + " " + r.url))
+    expect.set_options(timeout=10000)
+    def go(route):
+        url = f"{BASE}/#/{route}"
+        pg.reload() if pg.url == url else pg.goto(url)  # the same address again is not a navigation
+        pg.wait_for_load_state("networkidle")
+    shot = lambda n: args.shots and pg.screenshot(path=f"{args.shots}/{kind}-{n}.png", full_page=True)
+    name, uid, uid2 = f"Eve {tag}", f"04E2E{tag}01", f"04E2E{tag}02"
+
+    @step(f"{kind}: charger and default price set up")
+    def setup():
+        go("charger")
+        if not api("GET", "/charge-points"):
+            pg.get_by_test_id("cp-new-id").fill("WB1")
+            pg.get_by_test_id("cp-new-name").fill("Garage")
+            pg.get_by_test_id("cp-add").click()
+        until(lambda: api("GET", "/charge-points")[0]["last_seen_at"], "charger connected")
+        go("people")
+        if not api("GET", "/prices?scope=default&ref=0"):
+            box = pg.get_by_test_id("prices-default")
+            box.get_by_test_id("price-input").fill("34,36")
+            box.get_by_test_id("price-from").fill("2025-01-01")
+            box.get_by_test_id("price-save").click()
+            pg.get_by_test_id("dlg-ok").click()  # "price starts in the past" confirmation
+            until(lambda: api("GET", "/prices?scope=default&ref=0"), "price saved")
+        shot("people")
+
+    @step(f"{kind}: add person with email, add card")
+    def person():
+        go("people")
+        pg.get_by_test_id("new-person-name").fill(name)
+        pg.get_by_test_id("add-person").click()
+        card = pg.get_by_test_id(f"person-{name}")
+        expect(card).to_be_visible()
+        pid = [p for p in api("GET", "/people") if p["name"] == name][0]["id"]
+        pg.get_by_test_id(f"card-uid-{pid}").fill(uid)
+        pg.get_by_test_id(f"card-label-{pid}").fill("Blue fob")
+        card.get_by_test_id("add-card").click()
+        expect(card.get_by_test_id("card-row")).to_have_count(1)
+        card.get_by_test_id("edit-person").click()
+        pg.get_by_test_id("pe-email").fill(f"eve{tag}@example.org")
+        pg.get_by_test_id("pe-monthly").check()
+        pg.get_by_test_id("dlg-ok").click()
+        until(lambda: [p for p in api("GET", "/people") if p["name"] == name and p["email"]], "email saved")
+
+    @step(f"{kind}: remote start, live values, stop, session listed")
+    def remote():
+        wb("/plug")
+        until(lambda: wb("/state")["plugged"], "plugged")
+        go("")
+        pg.get_by_test_id("start").click()
+        pg.get_by_test_id("start-card").select_option(label=f"{name} · Blue fob")
+        pg.get_by_test_id("dlg-ok").click()
+        until(lambda: wb("/state")["charging"], "remote start")
+        expect(pg.get_by_test_id("live-kw")).to_be_visible(timeout=15000)
+        shot("overview-charging")
+        time.sleep(7)  # past the provisional power-loss stop fakewallbox sends after 3 simulated minutes
+        pg.get_by_test_id("stop").click()
+        if pg.get_by_test_id("dlg-ok").count():
+            pg.get_by_test_id("dlg-ok").click()
+        until(lambda: not wb("/state")["charging"], "remote stop")
+        wb("/unplug")
+        r = until(lambda: [s for s in sessions_of(uid)["items"] if s["state"] == "completed"], "completed session")
+        assert r[0]["energy_wh"] > 100, r[0]
+        go("sessions")
+        expect(pg.get_by_test_id("session-row").first).to_be_visible()
+
+    @step(f"{kind}: unknown card is listed, assign it, then it charges")
+    def unknown():
+        res = wb("/tap?uid=" + uid2)
+        assert "result" in res
+        go("people")
+        row = pg.get_by_test_id("rejected")
+        expect(row).to_contain_text(uid2)
+        row.get_by_test_id("assign").first.click()
+        pg.get_by_test_id("as-person").select_option(label=name)
+        pg.get_by_test_id("as-label").fill("Keyring")
+        pg.get_by_test_id("dlg-ok").click()
+        until(lambda: [c for c in api("GET", "/cards") if c["uid"] == uid2], "card assigned")
+        time.sleep(2)  # local list sync
+        charge(pg, uid2)
+        until(lambda: [s for s in sessions_of(uid2)["items"] if s["state"] == "completed"], "session of the assigned card")
+
+    @step(f"{kind}: blocked card is refused, unblocked works again")
+    def block():
+        go("people")
+        card = pg.get_by_test_id(f"person-{name}")
+        row = card.get_by_test_id("card-row").filter(has_text=uid2)
+        row.get_by_test_id("toggle-card").click()
+        until(lambda: [c for c in api("GET", "/cards") if c["uid"] == uid2 and c["status"] == "blocked"], "blocked")
+        time.sleep(2)
+        before = sessions_of(uid2)["totals"]["count"]
+        wb("/plug?uid=" + uid2)
+        time.sleep(2)
+        wb("/unplug")
+        assert sessions_of(uid2)["totals"]["count"] == before, "a blocked card started a session"
+        go("people")
+        card.get_by_test_id("card-row").filter(has_text=uid2).get_by_test_id("toggle-card").click()
+        until(lambda: [c for c in api("GET", "/cards") if c["uid"] == uid2 and c["status"] == "active"], "unblocked")
+
+    @step(f"{kind}: price per person changes new sessions only")
+    def price():
+        pid = [p for p in api("GET", "/people") if p["name"] == name][0]["id"]
+        before = sessions_of(uid)["items"]
+        old = before[0]
+        # The UI only takes whole days and today's earlier sessions are unbilled, so start the price right after the last session through the API.
+        # (The fake charger's clock runs ahead of real time, so its own timestamps are used.)
+        end = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(__import__("calendar").timegm(time.strptime(old["stopped_at"], "%Y-%m-%dT%H:%M:%SZ")) + 2))
+        api("POST", "/prices", {"scope": "person", "ref_id": pid, "price_e4": 2000, "valid_from": end, "label": "Special"})
+        go("people")
+        card = pg.get_by_test_id(f"person-{name}")
+        card.locator("summary", has_text="Price for").click()
+        expect(pg.get_by_test_id(f"prices-person-{pid}")).to_contain_text("20.00")
+        time.sleep(2)
+        charge(pg, uid)
+        known = {s["id"] for s in before}
+        new = until(lambda: [s for s in sessions_of(uid)["items"] if s["state"] == "completed" and s["id"] not in known], "new session")[0]
+        items = sessions_of(uid)["items"]
+        assert new["price_e4"] == 2000, new["price_e4"]
+        same = [s for s in items if s["id"] == old["id"]][0]
+        assert same["price_e4"] == old["price_e4"], f"old session repriced: {old['started_at']} {old['price_e4']} -> {same['price_e4']}, new start {new['started_at']}"
+        go(f"sessions/{new['id']}")
+        expect(pg.get_by_test_id("d-price")).to_contain_text("20.00")
+
+    @step(f"{kind}: statement create, CSV, paid, cancel")
+    def statement():
+        go("billing")
+        pg.get_by_test_id("new-person").select_option(label=name)
+        pg.get_by_test_id("new-end").fill(today())
+        pg.get_by_test_id("new-preview-btn").click()
+        pg.get_by_test_id("new-create").click()
+        expect(pg.get_by_test_id("st-total")).to_be_visible()
+        total = pg.get_by_test_id("st-total").inner_text()
+        shot("statement")
+        with pg.expect_download() as d:
+            pg.get_by_test_id("st-csv").click()
+        dl = d.value
+        assert dl.suggested_filename.startswith("statement_") and dl.suggested_filename.endswith(".csv"), dl.suggested_filename
+        data = open(dl.path(), "rb").read()
+        assert data.startswith(b"\xef\xbb\xbf"), "BOM missing"
+        assert b",Total " not in data and b"Total " in data and total.replace(" €", "").encode() in data, f"CSV lacks the total row or {total}"
+        pg.get_by_test_id("st-paid").click()
+        expect(pg.get_by_text("paid").first).to_be_visible()
+        pg.get_by_test_id("st-unpaid").click()
+        pg.get_by_test_id("st-cancel").click()
+        pg.get_by_test_id("dlg-ok").click()
+        expect(pg.get_by_test_id("dialog")).to_have_count(0)
+        expect(pg.get_by_text("cancelled").first).to_be_visible()
+        # the sessions are free again
+        assert api("GET", f"/sessions?card={uid}&billed=0")["totals"]["count"] >= 1
+
+    @step(f"{kind}: sessions CSV download in the browser")
+    def sessions_csv():
+        go("sessions")
+        with pg.expect_download() as d:
+            pg.get_by_test_id("csv").click()
+        assert d.value.suggested_filename.startswith("sessions_"), d.value.suggested_filename
+        assert open(d.value.path(), "rb").read().startswith(b"\xef\xbb\xbf")
+
+    if args.smtp:
+        @step(f"{kind}: mail text edit, preview, test mail arrives")
+        def mail():
+            http("DELETE", args.smtp + "/messages")
+            go("billing/mail")
+            subj = pg.get_by_test_id("tpl-subject")
+            subj.fill(f"[{tag}] Charging {{{{ month }}}}")
+            expect(pg.get_by_test_id("tpl-preview-subject")).to_contain_text(f"[{tag}] Charging November 2026", timeout=8000)
+            pg.get_by_test_id("tpl-body").fill("<p>Hello {{ person.name }}</p>{{ broken")
+            expect(pg.get_by_test_id("tpl-error")).not_to_be_empty(timeout=8000)
+            pg.get_by_test_id("tpl-body").fill("<p>Hello {{ person.name }}</p><table><tr><td>{{ statement.total|money }}</td></tr></table>")
+            expect(pg.get_by_test_id("tpl-error")).to_be_empty(timeout=8000)
+            pg.get_by_test_id("tpl-save").click()
+            until(lambda: api("GET", "/mail/template")["subject"].startswith(f"[{tag}]"), "template saved")
+            expect(pg.get_by_test_id("tpl-reset")).to_be_visible()
+            pg.wait_for_timeout(800)  # the page redraws after saving
+            pg.get_by_test_id("test-to").fill("me@example.org")
+            pg.get_by_test_id("test-send").click()
+            m = until(lambda: [x for x in http("GET", args.smtp + "/messages") if "[Test]" in x["subject"]], "test mail")
+            assert m[0]["to"] == ["me@example.org"], m[0]["to"]
+            shot("mail")
+
+        @step(f"{kind}: test mail and saving the schedule keep an edited mail text")
+        def keep_text():
+            go("billing/mail")
+            pg.get_by_test_id("tpl-subject").fill(f"[{tag}] unsaved subject")
+            pg.get_by_test_id("test-to").fill("me@example.org")
+            n = len(http("GET", args.smtp + "/messages"))
+            pg.get_by_test_id("test-send").click()
+            until(lambda: len(http("GET", args.smtp + "/messages")) > n, "test mail")
+            pg.get_by_test_id("sch-save").click()
+            expect(pg.get_by_text("Saved").first).to_be_visible()
+            pg.wait_for_timeout(800)
+            expect(pg.get_by_test_id("tpl-subject")).to_have_value(f"[{tag}] unsaved subject")
+            expect(pg.get_by_test_id("test-to")).to_have_value("me@example.org")
+
+        @step(f"{kind}: schedule saved with next run, BCC, statement mailed to the person")
+        def mailing():
+            http("DELETE", args.smtp + "/messages")
+            go("billing/mail")
+            pg.get_by_test_id("sch-on").check()
+            pg.get_by_test_id("sch-day").select_option("5")
+            pg.get_by_test_id("sch-time").fill("09:30")
+            pg.get_by_test_id("bcc").fill("audit@example.org")
+            pg.get_by_test_id("sch-save").click()
+            expect(pg.get_by_test_id("next-run")).to_be_visible()
+            pg.get_by_test_id("dry-run").click()
+            expect(pg.get_by_test_id("dry")).to_be_visible()
+            s = api("GET", "/mail/settings")
+            assert s["schedule"]["day"] == 5 and s["bcc"] == ["audit@example.org"], s
+            st = api("POST", "/statements", {"person_id": [p for p in api("GET", "/people") if p["name"] == name][0]["id"], "end_date": today()})
+            go(f"billing/{st['id']}")
+            pg.get_by_test_id("st-mail").click()
+            pg.get_by_test_id("dlg-ok").click()
+            m = until(lambda: [x for x in http("GET", args.smtp + "/messages") if "[Test]" not in x["subject"]], "statement mail")
+            assert sorted(m[0]["to"]) == sorted([f"eve{tag}@example.org", "audit@example.org"]), m[0]["to"]
+            assert "audit@example.org" not in m[0]["raw"].lower().split("\n\n")[0], "BCC address in the headers"
+            assert f"{st['total_cents'] // 100}.{st['total_cents'] % 100:02d} €".encode() in __import__("quopri").decodestring(m[0]["raw"].encode()), "total not in the mail"
+            go("billing/mail")
+            expect(pg.get_by_test_id("log-row").first).to_contain_text("sent")
+            api("POST", f"/statements/{st['id']}/cancel")
+            api("PUT", "/mail/settings", {"schedule": {"enabled": False, "day": 1, "time": "08:00"}, "bcc": []})
+
+    @step(f"{kind}: webhook channel receives a signed event")
+    def webhook():
+        del hooks[:]
+        go("notifications")
+        pg.get_by_test_id("ch-add").click()
+        pg.get_by_test_id("ch-name").fill(f"hook {tag}")
+        pg.get_by_test_id("ch-type").select_option("webhook")
+        pg.get_by_test_id("ch-url").fill(f"http://127.0.0.1:{args.hook_port}/hook")
+        pg.locator("dialog summary", has_text="Events").click()
+        pg.get_by_test_id("ev-session.completed").check()
+        pg.locator("dialog input[type=password]").fill("s3cret")
+        pg.get_by_test_id("dlg-ok").click()
+        ch = until(lambda: [c for c in api("GET", "/notifications/channels") if c["name"] == f"hook {tag}"], "channel saved")[0]
+        assert ch["config"]["secret_set"] and "s3cret" not in json.dumps(ch), ch
+        pg.get_by_test_id("channel-row").filter(has_text=f"hook {tag}").get_by_test_id("ch-test").click()
+        until(lambda: hooks, "test delivery")
+        del hooks[:]
+        charge(pg, uid)
+        h, body = until(lambda: next((x for x in hooks if json.loads(x[1]).get("person") == name and json.loads(x[1])["type"] == "session.completed"), None), "event delivery", timeout=240)  # completion is announced once the end is stable for 2 minutes
+        h = {k.lower(): v for k, v in h.items()}
+        ev = json.loads(body)
+        assert ev["type"] == "session.completed" and ev["person"] == name and ev["session"]["energy_wh"] > 0, ev
+        ts = h["x-plugkeeper-timestamp"]
+        sig = "sha256=" + hmac.new(b"s3cret", ts.encode() + b"." + body, hashlib.sha256).hexdigest()
+        assert h["x-plugkeeper-signature"] == sig, "bad signature"
+        go("notifications")
+        expect(pg.get_by_test_id("log-row").first).to_contain_text("sent")
+        shot("notifications")
+        api("DELETE", f"/notifications/channels/{ch['id']}")
+
+    @step(f"{kind}: save and confirm a review separately, refuse a stale page")
+    def review():
+        cp, tx = f"RV{tag}", 9000 + sum(map(ord, tag)) % 900
+        api("POST", "/charge-points", {"id": cp, "name": "Review test"})
+        # a stop without a start, sent as a charger would (the browser cannot do this: the charger port refuses a browser Origin)
+        r = ocpp_calls(api("GET", "/meta")["ocpp_port"], cp, [
+            ("BootNotification", {"chargePointVendor": "x", "chargePointModel": "y"}),
+            ("StopTransaction", {"transactionId": tx, "meterStop": 5000, "timestamp": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "idTag": uid})])
+        assert r[-1][0] == 3, r
+        found = until(lambda: [x for x in api("GET", f"/sessions?charge_point={cp}&review=true")["items"]], "session in review")
+        sid = found[0]["id"]
+        go(f"sessions/{sid}")
+        btn = pg.get_by_test_id("e-confirm")
+        expect(btn).to_have_text("Confirm as is")
+        pg.get_by_label("Meter start (kWh)").fill("4.000")
+        expect(btn).to_have_text("Save and mark as reviewed")
+        pg.get_by_label("Meter start (kWh)").fill("")
+        expect(btn).to_have_text("Confirm as is")
+        # a page that went stale is refused and reloaded
+        pg.get_by_label("Meter start (kWh)").fill("4.000")
+        d = api("GET", f"/sessions/{sid}")
+        api("PATCH", f"/sessions/{sid}", {"version": d["version"], "note": "changed elsewhere"})
+        btn.click()
+        expect(pg.get_by_text("The session has changed").first).to_be_visible()
+        expect(pg.get_by_test_id("e-note")).to_have_value("changed elsewhere")
+        errors.clear()  # the browser logged the expected 409
+        pg.get_by_label("Meter start (kWh)").fill("4.000")
+        pg.get_by_test_id("e-save").click()
+        expect(btn).to_have_text("Confirm as is")
+        saved = api("GET", f"/sessions/{sid}")
+        assert saved["needs_review"] and saved["meter_start_wh"] == 4000, saved
+        btn.click()
+        x = until(lambda: [y for y in [api("GET", f"/sessions/{sid}")] if not y["needs_review"]], "review closed")[0]
+        assert x["energy_wh"] == 1000 and x["meter_start_wh"] == 4000, x
+
+    def fake_session(cp, start_wh, stop_wh, ago_h):
+        """A finished session sent as a charger would."""
+        t0 = time.time() - ago_h * 3600
+        iso = lambda t: time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(t))
+        port = api("GET", "/meta")["ocpp_port"]
+        r = ocpp_calls(port, cp, [("BootNotification", {"chargePointVendor": "x", "chargePointModel": "y"}),
+                                  ("StartTransaction", {"connectorId": 1, "idTag": uid, "meterStart": start_wh, "timestamp": iso(t0)})])
+        txid = r[-1][2]["transactionId"]
+        ocpp_calls(port, cp, [("BootNotification", {"chargePointVendor": "x", "chargePointModel": "y"}),
+                              ("StopTransaction", {"transactionId": txid, "meterStop": stop_wh, "timestamp": iso(t0 + 1800), "idTag": uid})])
+        return until(lambda: [x for x in api("GET", f"/sessions?charge_point={cp}")["items"] if x["id"] == txid], "session")[0]["id"]
+
+    @step(f"{kind}: ignore and restore a session, an implausible edit stays open")
+    def ignore_restore():
+        cp = f"IG{tag}"
+        api("POST", "/charge-points", {"id": cp, "name": "Ignore test"})
+        a = fake_session(cp, 100000, 105000, 5)
+        go(f"sessions/{a}")
+        pg.get_by_test_id("e-ignore").click()
+        pg.get_by_test_id("dlg-ok").click()
+        expect(pg.get_by_test_id("e-restore")).to_be_visible()
+        expect(pg.get_by_test_id("e-save")).to_have_count(0)
+        go("sessions?state=ignored")
+        expect(pg.get_by_test_id("session-row").filter(has_text="ignored")).not_to_have_count(0)
+        go(f"sessions/{a}")
+        pg.get_by_test_id("e-restore").click()
+        expect(pg.get_by_test_id("e-save")).to_be_visible()
+        # a value edit that makes the total implausible is saved, but nothing closes the review
+        pg.get_by_label("Meter end (kWh)").fill("400.000")
+        pg.get_by_test_id("e-save").click()
+        expect(pg.get_by_text("looks implausible").first).to_be_visible()
+        x = api("GET", f"/sessions/{a}")
+        assert x["needs_review"] and "implausible" in x["review_reasons"] and x["meter_stop_wh"] == 400000, x
+        pg.get_by_test_id("e-confirm").click()
+        until(lambda: not api("GET", f"/sessions/{a}")["needs_review"], "confirmed")
+
+    @step(f"{kind}: a dialog stays open with its error and its input")
+    def dialog_error():
+        go("people")
+        pg.get_by_test_id("price-row").first.get_by_text("Edit").click()
+        box = pg.get_by_test_id("dialog").get_by_placeholder("ct/kWh")
+        box.fill("not a price")
+        pg.get_by_test_id("dlg-ok").click()
+        expect(pg.get_by_test_id("dlg-error")).to_contain_text("Enter the price")
+        expect(box).to_have_value("not a price")
+        pg.get_by_test_id("dlg-cancel").click()
+        expect(pg.get_by_test_id("dialog")).to_have_count(0)
+
+    @step(f"{kind}: a typed price and date survive other actions, the card price says what applies after it")
+    def price_form():
+        go("people")
+        card = pg.get_by_test_id(f"person-{name}")
+        row = card.get_by_test_id("card-row").first
+        row.locator("summary", has_text="Price").click()
+        expect(row).to_contain_text(__import__("re").compile(r"Using the (price of .+|default price): \d"))
+        expect(row.get_by_text("End card price")).to_be_visible()
+        row.get_by_test_id("price-input").fill("19,99")
+        row.get_by_test_id("price-from").fill("2030-02-01")
+        pg.get_by_test_id("new-person-name").fill(f"Other {tag}")
+        pg.get_by_test_id("add-person").click()  # redraws the page
+        expect(pg.get_by_test_id(f"person-Other {tag}")).to_be_visible()
+        row = pg.get_by_test_id(f"person-{name}").get_by_test_id("card-row").first
+        expect(row.get_by_test_id("price-input")).to_have_value("19,99")
+        expect(row.get_by_test_id("price-from")).to_have_value("2030-02-01")
+
+    @step(f"{kind}: a price change shows in the history of the cards that inherit it, typed input elsewhere stays")
+    def price_inherit():
+        pid = [p for p in api("GET", "/people") if p["name"] == name][0]["id"]
+        for x in api("GET", f"/prices?scope=person&ref={pid}"):
+            api("DELETE", f"/prices/{x['id']}")
+        go("people")
+        card = pg.get_by_test_id(f"person-{name}")
+        row = card.get_by_test_id("card-row").first
+        row.locator("summary", has_text="Price").click()
+        card.locator("summary", has_text="Price for").click()
+        pg.get_by_test_id("prices-default").get_by_test_id("price-input").fill("12,5")  # unfinished, must survive
+        box = pg.get_by_test_id(f"prices-person-{pid}")
+        box.get_by_test_id("price-input").fill("40")
+        box.get_by_test_id("price-save").click()
+        expect(row).to_contain_text(__import__("re").compile(r"Using the price of .+: 40\.00"))
+        expect(pg.get_by_test_id("prices-default").get_by_test_id("price-input")).to_have_value("12,5")
+        expect(row.get_by_test_id("price-input")).to_be_visible()  # the details the user opened stay open
+
+    @step(f"{kind}: a cleared field drops its correction, a required one is refused, a note saves during a review")
+    def clear_and_save():
+        cp = f"CL{tag}"
+        api("POST", "/charge-points", {"id": cp, "name": "Clear test"})
+        a = fake_session(cp, 300000, 305000, 3)
+        go(f"sessions/{a}")
+        pg.get_by_label("Meter end (kWh)").fill("304.000")
+        pg.get_by_test_id("e-save").click()
+        expect(pg.get_by_test_id("d-reported-meter_stop_wh")).to_contain_text("305.000")
+        pg.get_by_label("Meter end (kWh)").fill("")  # the correction goes, the reported value is back
+        pg.get_by_test_id("e-save").click()
+        expect(pg.get_by_test_id("d-reported-meter_stop_wh")).to_have_count(0)
+        assert api("GET", f"/sessions/{a}")["meter_stop_wh"] == 305000
+        pg.get_by_label("Meter start (kWh)").fill("")  # nothing to drop: refused without a request
+        pg.get_by_test_id("e-save").click()
+        expect(pg.get_by_text("are required").first).to_be_visible()
+        assert api("GET", f"/sessions/{a}")["meter_start_wh"] == 300000
+        # a review that stays open still lets person and note be saved
+        go(f"sessions/{a}")
+        pg.get_by_label("Meter end (kWh)").fill("600.000")
+        pg.get_by_test_id("e-save").click()
+        expect(pg.get_by_text("looks implausible").first).to_be_visible()
+        pg.get_by_test_id("e-note").fill("checked later")
+        pg.get_by_test_id("e-save").click()
+        until(lambda: api("GET", f"/sessions/{a}")["note"] == "checked later", "note saved")
+        x = api("GET", f"/sessions/{a}")
+        assert x["needs_review"], x
+        expect(pg.get_by_test_id("e-confirm")).to_be_visible()
+
+    @step(f"{kind}: reported values are shown next to a correction and one button takes them back")
+    def use_reported():
+        cp = f"UR{tag}"
+        api("POST", "/charge-points", {"id": cp, "name": "Reported test"})
+        a = fake_session(cp, 200000, 205000, 4)
+        go(f"sessions/{a}")
+        pg.get_by_label("Meter end (kWh)").fill("204.000")
+        pg.get_by_test_id("e-save").click()
+        expect(pg.get_by_test_id("d-reported-meter_stop_wh")).to_contain_text("205.000")
+        pg.get_by_test_id("e-reported").click()
+        pg.get_by_test_id("dlg-ok").click()
+        expect(pg.get_by_test_id("d-reported-meter_stop_wh")).to_have_count(0)
+        x = api("GET", f"/sessions/{a}")
+        assert x["meter_stop_wh"] == 205000 and not x["reported"], x
+
+    @step(f"{kind}: the charger page shows a usable server URL")
+    def server_url():
+        go("charger")
+        expect(pg.get_by_test_id("server-url").first).to_contain_text("ws://")
+        host = pg.evaluate("location.hostname")
+        txt = pg.get_by_test_id("server-url").first.inner_text()
+        if host in ("127.0.0.1", "localhost"):
+            assert "<LAN address of this host>" in txt, txt
+            expect(pg.get_by_test_id("server-url-hint").first).to_be_visible()
+
+    @step(f"{kind}: every page renders without console errors or sideways scroll")
+    def pages():
+        for r in ["", "sessions", "billing", "billing/mail", "people", "notifications", "charger"]:
+            go(r)
+            pg.wait_for_timeout(300)
+            sw = pg.evaluate("document.documentElement.scrollWidth")
+            assert sw <= vp["width"], f"{r or 'overview'}: scrollWidth {sw} > {vp['width']}"
+        assert not errors, errors
+
+    for f in (setup, person, remote, unknown, block, price, statement, sessions_csv):
+        f()
+    if args.smtp:
+        mail()
+        keep_text()
+        mailing()
+    webhook()
+    review()
+    ignore_restore()
+    dialog_error()
+    price_form()
+    price_inherit()
+    use_reported()
+    clear_and_save()
+    server_url()
+    pages()
+    shot("overview")
+    ctx.close()
+
+
+with sync_playwright() as pw:
+    b = pw.chromium.launch()
+    stamp = str(int(time.time()))[-5:]
+    if "desktop" in args.views:
+        run(b, "desktop", stamp + "A", {"width": 1280, "height": 900})
+    if "phone" in args.views:
+        run(b, "phone", stamp + "B", {"width": 360, "height": 780})
+    b.close()
+
+if failures:
+    print(f"\n{len(failures)} FAILED:", *failures, sep="\n  ")
+    sys.exit(1)
+print("\nall steps passed")
