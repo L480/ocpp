@@ -28,9 +28,10 @@ type Server struct {
 	PingTimeout time.Duration // default 10 s
 	CallTimeout time.Duration // default 30 s
 
-	mu    sync.Mutex
-	conns map[string]*conn
-	wg    sync.WaitGroup
+	mu      sync.Mutex
+	conns   map[string]*conn
+	stopped bool // set by Shutdown: a charger that connects now is turned away and tries again
+	wg      sync.WaitGroup
 }
 
 func (s *Server) init() {
@@ -60,6 +61,7 @@ func (s *Server) Online(id string) bool {
 // Shutdown closes every connection and waits for the handlers to finish.
 func (s *Server) Shutdown() {
 	s.mu.Lock()
+	s.stopped = true
 	for _, c := range s.conns {
 		c.ws.CloseNow()
 		c.cancel()
@@ -117,17 +119,23 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	c := &conn{srv: s, id: id, ws: ws, ctx: ctx, cancel: cancel, pending: map[string]*pendingCall{}}
 	c.lastRx.Store(time.Now().UnixNano())
 	s.mu.Lock()
+	if s.stopped {
+		s.mu.Unlock()
+		cancel()
+		ws.CloseNow()
+		return
+	}
 	if s.conns == nil {
 		s.conns = map[string]*conn{}
 	}
 	old := s.conns[id]
 	s.conns[id] = c
+	s.wg.Add(1) // under the lock, so that Shutdown waits for it or stops it
 	s.mu.Unlock()
 	if old != nil {
 		old.ws.CloseNow()
 		old.cancel()
 	}
-	s.wg.Add(1)
 	defer s.wg.Done()
 	defer func() {
 		s.mu.Lock()
