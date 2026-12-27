@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -166,5 +167,27 @@ func TestHangingWebhookDoesNotDelayOCPP(t *testing.T) {
 	}
 	if l, _ := h.st.Sessions(bg, store.SessionFilter{}); l.Totals.Count != 5 {
 		t.Fatalf("%d sessions", l.Totals.Count)
+	}
+}
+
+// Chargers that connect while the backend shuts down are waited for or turned away, never left writing to a closed database.
+func TestConnectDuringShutdown(t *testing.T) {
+	for range 20 {
+		h := newHarness(t)
+		var wg sync.WaitGroup
+		for range 4 {
+			wg.Go(func() { _, _, _ = h.dial("/WB1", nil) })
+		}
+		h.srv.Shutdown()
+		h.srv.mu.Lock()
+		n := len(h.srv.conns)
+		h.srv.mu.Unlock()
+		if n != 0 {
+			t.Fatalf("%d connections after the shutdown", n)
+		}
+		wg.Wait()
+		if h.srv.Online("WB1") {
+			t.Fatal("a charger connected after the shutdown")
+		}
 	}
 }
