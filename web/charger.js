@@ -1,5 +1,5 @@
-import { pagehead, redraw, clear, h, get, post, patch, put, del, act, toast, dialog, confirmBox, field, inlineForm, chip, empty, dt, F } from './lib.js';
-import { chargerCard } from './overview.js';
+import { tabs, redraw, clear, h, get, post, patch, put, del, act, toast, dialog, confirmBox, field, inlineForm, chip, dt } from './lib.js';
+import { connector, statusChip } from './overview.js';
 import { chargerURL } from './format.mjs';
 import { hooksCard } from './hooks.js';
 
@@ -10,14 +10,14 @@ export async function render(root) {
     const id = h('input', { placeholder: 'e.g. WB1', maxlength: 48, 'data-testid': 'cp-new-id', 'data-keep': 'cp-new-id' });
     const name = h('input', { placeholder: 'e.g. Garage', maxlength: 80, 'data-testid': 'cp-new-name', 'data-keep': 'cp-new-name' });
     return [
-      pagehead('Charger'),
+      tabs('Settings', 'charger'),
       unknown.length ? h('div', { class: 'card' }, h('h2', { text: 'Unknown chargers' }), h('p', { class: 'sub', text: 'These tried to connect but are not set up. Add one to accept it.' }),
         h('div', { class: 'list' }, unknown.map((u) => h('div', { class: 'item' }, h('span', { class: 't mono', text: u.id }), h('span', { class: 'r sub', text: dt(u.last_seen) }),
           h('span', { class: 's' }, u.remote_addr, `${u.count}×`,
             h('span', { class: 'row' },
               h('button', { class: 'btn small', text: 'Add', onclick: () => { id.value = u.id; id.focus(); } }),
               h('button', { class: 'btn small', text: 'Dismiss', onclick: async () => { if (await act(() => del('/unknown-charge-points/' + encodeURIComponent(u.id)))) draw(); } }))))))) : null,
-      cps.map((cp) => section(cp, draw)),
+      cps.map((cp) => section(cp, draw, cps.length > 1)),
       h('div', { class: 'card' }, h('h2', { text: 'Add a charger' }), inlineForm([field('Charge point ID', id, 'Exactly as entered in the charger'), field('Name', name)],
         h('button', { class: 'btn primary', 'data-testid': 'cp-add', text: 'Add', onclick: async () => {
           if (await act(() => post('/charge-points', { id: id.value, name: name.value }), 'Charger added')) { clear(id, name); draw(); }
@@ -27,13 +27,14 @@ export async function render(root) {
   return { poll: null };
 }
 
-function section(cp, reload) {
+function section(cp, reload, multiple) {
   const conn = chargerURL(location.hostname, document.body.dataset.ocppPort || '8887');
-  const live = h('div', { 'data-testid': 'live-' + cp.id });
-  const drawLive = () => redraw(live, 'live-' + cp.id, true, () => get('/charge-points/' + cp.id), (c) => chargerCard(c, drawLive));
-  drawLive();
+  const status = h('div', { class: 'row', 'data-testid': 'live-' + cp.id });
+  const drawStatus = () => redraw(status, 'live-' + cp.id, true, () => get('/charge-points/' + cp.id), (c) => [
+    c.online ? chip('online', 'ok') : chip('offline', 'bad'), statusChip(connector(c)?.status, c.online)]);
+  drawStatus();
   const cfg = h('div', { class: 'stack config' });
-  const run = (label, path, body, msg) => h('button', { class: 'btn small', 'data-testid': 'cmd-' + path, text: label, onclick: async () => { if (await act(() => post(`/charge-points/${cp.id}/${path}`, body), msg || 'Done')) drawLive(); } });
+  const run = (label, path, body, msg) => h('button', { class: 'btn small', 'data-testid': 'cmd-' + path, text: label, onclick: async () => { if (await act(() => post(`/charge-points/${cp.id}/${path}`, body), msg || 'Done')) drawStatus(); } });
   async function settings(refresh) {
     const c = await act(() => get(`/charge-points/${cp.id}/config${refresh ? '?refresh=1' : ''}`));
     if (!c) return;
@@ -63,7 +64,8 @@ function section(cp, reload) {
   const setting = (label, value, id) => h('div', { class: 'connection' },
     h('span', { class: 'label', text: label }), h('span', { class: 'mono', 'data-testid': id, text: value }));
   return h('div', { class: 'column', 'data-testid': 'charger-' + cp.id },
-    live, h('div', { class: 'split charger' },
+    multiple ? h('h2', { text: cp.name || cp.id }) : null,
+    h('div', { class: 'split charger' },
     h('div', { class: 'column' },
     h('div', { class: 'card' },
       h('h2', { text: 'Connection' }),
@@ -71,10 +73,11 @@ function section(cp, reload) {
       setting('Server URL', conn.url, 'server-url'), setting('Charge point ID', cp.id), setting('Password', cp.has_password ? '••••••••' : 'none'),
       conn.hint ? h('p', { class: 'sub', 'data-testid': 'server-url-hint', text: conn.hint }) : null),
     hooksCard(cp),
-    h('div', { class: 'card' }, h('h2', { text: 'Settings' }), cfg, h('button', { class: 'btn small', 'data-testid': 'cfg-show', text: 'Show settings', onclick: (e) => { e.target.remove(); settings(false); } }))),
+    h('div', { class: 'card' }, h('h2', { text: 'OCPP configuration' }), cfg, h('button', { class: 'btn small', 'data-testid': 'cfg-show', text: 'Show settings', onclick: (e) => { e.target.remove(); settings(false); } }))),
     h('div', { class: 'column' },
     h('div', { class: 'card' }, h('h2', { text: 'Charger data' }),
       h('table', {}, h('tbody', {},
+        h('tr', {}, h('th', { text: 'Status' }), h('td', {}, status)),
         [['Model', [cp.vendor, cp.model].filter(Boolean).join(' ') || '–'], ['Firmware', cp.firmware || '–'], ['Serial', cp.serial || '–'], ['Last seen', cp.last_seen_at ? dt(cp.last_seen_at) : 'never'], ['Address', cp.remote_addr || '–']]
           .map(([k, v]) => h('tr', {}, h('th', { text: k }), h('td', { text: v }))),
         h('tr', {}, h('th', { text: 'Card list' }), h('td', {}, chip(cp.list_status || 'pending', ok(cp.list_status || 'pending')), ` version ${cp.list_version}`, /^sent/.test(cp.list_status || '') ? h('div', { class: 'sub', 'data-testid': 'list-warning', text: 'The charger accepted the list but did not confirm its version. Cards may not work offline; check the recommended settings.' }) : null)))),
@@ -82,9 +85,9 @@ function section(cp, reload) {
         run('Clear cache', 'clear-cache', {}, 'Cache cleared'), run('Unlock connector', 'unlock', { connector: 1 }, 'Unlocked'),
         h('button', { class: 'btn small', text: 'Reset…', onclick: async () => {
           const t = h('select', {}, h('option', { value: 'soft', text: 'Soft (restart software)' }), h('option', { value: 'hard', text: 'Hard (power cycle)' }));
-          if (await dialog('Reset charger', field('Type', t), 'Reset', async () => { await post(`/charge-points/${cp.id}/reset`, { type: t.value }); toast('Reset sent'); }, true)) drawLive();
+          if (await dialog('Reset charger', field('Type', t), 'Reset', async () => { await post(`/charge-points/${cp.id}/reset`, { type: t.value }); toast('Reset sent'); }, true)) drawStatus();
         } }))),
-    h('div', { class: 'card' }, h('h2', { text: 'Charger settings' }), inlineForm([field('Name', h('input', { value: cp.name, id: 'cpn-' + cp.id, maxlength: 80, 'data-keep': 'cp-name-' + cp.id })), field('Password', pass, 'Optional. The charger sends it as HTTP Basic auth.')],
+    h('div', { class: 'card' }, h('h2', { text: 'Name and password' }), inlineForm([field('Name', h('input', { value: cp.name, id: 'cpn-' + cp.id, maxlength: 80, 'data-keep': 'cp-name-' + cp.id })), field('Password', pass, 'Optional. The charger sends it as HTTP Basic auth.')],
       h('button', { class: 'btn primary', text: 'Save', onclick: async () => {
         const b = { name: document.getElementById('cpn-' + cp.id).value };
         if (pass.value) b.password = pass.value;

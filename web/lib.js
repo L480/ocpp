@@ -163,6 +163,19 @@ export function pagehead(title, actions, badges, sub) {
     h('div', { class: 'row' }, h('h1', {}, title), badges), sub), actions);
 }
 
+const sections = {
+  Billing: [['', 'Statements', 'statements'], ['mail', 'Sent mails']],
+  Settings: [['charger', 'Charger'], ['prices', 'Prices'], ['mail', 'Mail', 'mail-settings'], ['notifications', 'Notifications']],
+};
+
+export function tabs(section, active) {
+  return [pagehead(section), h('nav', { class: 'tabs', 'aria-label': section },
+    sections[section].map(([key, text, id = key]) => h('a', {
+      href: '#/' + section.toLowerCase() + (key ? '/' + key : ''), text, 'data-testid': 'tab-' + id,
+      'aria-current': key === active ? 'page' : null,
+    })))];
+}
+
 export const back = (label) => h('a', { class: 'back', href: '#/' + label.toLowerCase() }, icon('back', 18), label);
 export const monthName = (key) => new Date(key + '-01T12:00Z').toLocaleString('en', { month: 'long', year: 'numeric', timeZone: 'UTC' });
 

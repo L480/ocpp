@@ -54,7 +54,7 @@ groups:
         expr: plugkeeper_mails_unresolved{state=~"failed|unknown"} > 0
         labels: { severity: warning }
         annotations:
-          summary: "A statement mail failed or is in an unknown state (open Billing → Mails)"
+          summary: "A statement mail failed or is in an unknown state (open Billing → Sent mails)"
       - alert: PlugkeeperScheduledMailRunOverdue
         expr: (time() - plugkeeper_mail_last_due_timestamp_seconds > 3600) and (plugkeeper_mail_last_completed_timestamp_seconds < plugkeeper_mail_last_due_timestamp_seconds)
         labels: { severity: warning }

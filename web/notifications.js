@@ -1,6 +1,6 @@
 // Notification channels (email, webhook), the delivery log and recent events.
 import { icon } from './icons.js';
-import { pagehead, h, redraw, get, post, put, del, act, dialog, confirmBox, field, inlineForm, chip, empty, dt, toast } from './lib.js';
+import { tabs, h, redraw, get, post, put, del, act, dialog, confirmBox, field, inlineForm, chip, empty, dt, toast } from './lib.js';
 import { templateEditor, deliveryList, stateChip } from './mail.js';
 
 const VARS_EVENT = [
@@ -107,7 +107,8 @@ export async function render(root) {
   const add = h('button', { class: 'btn primary', text: 'Add channel', 'data-testid': 'ch-add' });
   const drawChannels = () => redraw(channels, 'channels', true, () => Promise.all([get('/notifications/channels'), get('/notifications/settings'), get('/people?archived=1'), get('/charge-points')]), ([chs, set, people, cps]) => {
     add.onclick = () => editChannel(null, people, cps, set.event_types, drawChannels);
-    return [h('h2', { text: 'Channels' }),
+    return [h('div', { class: 'row between' }, h('h2', { text: 'Channels' }), add),
+    h('p', { class: 'sub', text: 'Get an email or a webhook call when something happens. Delivery is in the background and never slows down the charger.' }),
     h('p', { class: 'sub', text: 'A person filter applies to events about a session or statement; charger, card and mail events are always delivered.' }),
     chs.length ? h('div', { class: 'list', 'data-testid': 'channels' }, chs.map((c) => h('div', { class: 'item', 'data-testid': 'channel-row' },
       h('span', { class: 't row' }, icon(c.type === 'webhook' ? 'webhook' : 'mail', 20), c.name), h('span', { class: 'r' }, c.enabled ? chip(c.type, 'ok') : chip('off · ' + c.type, 'gray')),
@@ -129,8 +130,7 @@ export async function render(root) {
   const drawEvents = () => redraw(events, 'events', true, () => get('/events?limit=15'), (evs) => [h('h2', { text: 'Recent events' }), evs.length ? h('div', { class: 'list timeline' }, evs.map((e) => h('div', { class: 'item' }, h('span', { class: 't', text: e.summary }),
     h('span', { class: 's' }, dt(e.occurred_at), e.type, e.late ? chip('late', 'gray') : null)))) : empty('Nothing happened yet.')]);
   await Promise.all([drawChannels(), drawOffline(), drawDeliveries(), drawEvents()]);
-  await redraw(root, 'page', true, async () => null, () => [pagehead('Notifications', add),
-    h('p', { class: 'sub', text: 'Get an email or a webhook call when something happens. Delivery is in the background and never slows down the charger.' }),
+  await redraw(root, 'page', true, async () => null, () => [tabs('Settings', 'notifications'),
     h('div', { class: 'split' }, h('div', { class: 'column' }, channels, deliveries),
       h('div', { class: 'column' }, offline, events))]);
 }

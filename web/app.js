@@ -4,11 +4,17 @@ import * as overview from './overview.js';
 import * as sessions from './sessions.js';
 import * as billing from './billing.js';
 import * as people from './people.js';
+import * as prices from './prices.js';
 import * as charger from './charger.js';
 import * as mail from './mail.js';
 import * as notifications from './notifications.js';
 
-const NAV = [['', 'Overview', 'home'], ['sessions', 'Sessions', 'bolt'], ['billing', 'Billing', 'receipt'], ['people', 'People & cards', 'users'], ['notifications', 'Notifications', 'bell'], ['charger', 'Charger', 'plug']];
+const NAV = [['', 'Overview', 'home'], ['sessions', 'Sessions', 'bolt'], ['billing', 'Billing', 'receipt'], ['people', 'People & cards', 'users'], ['settings', 'Settings', 'settings']];
+
+const SETTINGS = new Map([
+  ['charger', ['Charger settings', charger]], ['prices', ['Price settings', prices]],
+  ['mail', ['Mail settings', mail]], ['notifications', ['Notification settings', notifications]],
+]);
 
 let page = null; // {poll}
 
@@ -20,21 +26,25 @@ function parse() {
 }
 
 function drawNav(active) {
-  $('#badges').replaceChildren(h('a', { href: '#/notifications', 'aria-label': 'Notifications',
-    'data-testid': 'tab-notifications', 'aria-current': active === 'notifications' ? 'page' : null }, icon('bell')));
   const items = NAV.map(([k, t, i]) => ({ k, t, i }));
   $('#nav').replaceChildren(h('div', { class: 'navlist' }, items.map(({ k, t, i }) => h('a', { class: 'navitem' + (k === active ? ' active' : ''), 'aria-current': k === active ? 'page' : null, href: '#/' + k, 'data-testid': 'nav-' + (k || 'overview') }, icon(i, 20), t))),
     h('p', { class: 'sub' }, 'v' + app.version));
-  $('#tabbar').replaceChildren(...items.filter(({ k }) => k !== 'notifications').map(({ k, t, i }) => h('a', { class: k === active ? 'active' : '', 'aria-current': k === active ? 'page' : null, href: '#/' + k, 'data-testid': 'tab-' + (k || 'overview') }, icon(i, 20), h('span', { text: t.replace(' & cards', '') }))));
+  $('#tabbar').replaceChildren(...items.map(({ k, t, i }) => h('a', { class: k === active ? 'active' : '', 'aria-current': k === active ? 'page' : null, href: '#/' + k, 'data-testid': 'tab-' + (k || 'overview') }, icon(i, 20), h('span', { text: t.replace(' & cards', '') }))));
 }
 
 async function route() {
   const my = ui.newRoute();
   const r = parse();
+  if (r.name === 'charger' || r.name === 'notifications') {
+    r.rest = [r.name];
+    r.name = 'settings';
+    history.replaceState(null, '', '#/settings/' + r.rest[0]);
+  }
   const known = NAV.some(([k]) => k === r.name);
   const name = known ? r.name : '';
-  const title = name === 'sessions' && r.rest.length ? 'Session' :
-    name === 'billing' && r.rest.length ? (r.rest[0] === 'mail' ? 'Mails' : 'Statement') : NAV.find(([k]) => k === name)[1];
+  const [settingsTitle, settingsPage] = SETTINGS.get(r.rest.join('/')) || SETTINGS.get('charger');
+  const title = name === 'settings' ? settingsTitle : name === 'sessions' && r.rest.length ? 'Session' :
+    name === 'billing' && r.rest.length ? (r.rest[0] === 'mail' ? 'Sent mails' : 'Statement') : NAV.find(([k]) => k === name)[1];
   document.title = title + ' · Plugkeeper';
   drawNav(name);
   // every route gets its own container, so a slow poll of the page we left can't draw over the new one
@@ -44,10 +54,9 @@ async function route() {
   try {
     let p;
     if (name === 'sessions') p = r.rest[0] ? await sessions.detail(view, r.rest[0]) : await sessions.list(view, r.query);
-    else if (name === 'billing') p = r.rest[0] === 'mail' ? await mail.render(view) : r.rest[0] ? await billing.detail(view, r.rest[0]) : await billing.list(view, r.query);
+    else if (name === 'billing') p = r.rest[0] === 'mail' ? await mail.sent(view) : r.rest[0] ? await billing.detail(view, r.rest[0]) : await billing.list(view, r.query);
     else if (name === 'people') p = await people.render(view, r.rest);
-    else if (name === 'notifications') p = await notifications.render(view);
-    else if (name === 'charger') p = await charger.render(view);
+    else if (name === 'settings') p = await settingsPage.render(view);
     else p = await overview.render(view);
     if (my === ui.route()) page = p || null;
   } catch (e) {

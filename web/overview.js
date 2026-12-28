@@ -2,10 +2,12 @@ import { icon } from './icons.js';
 import { pagehead, measured, tile, monthName, redraw, h, get, post, act, toast, dialog, confirmBox, field, chip, empty, kwh, eur, dt, F } from './lib.js';
 import { personColor, monthsChart } from './chart.js';
 
-const statusChip = (s, online) => chip(s || 'Unknown', !online ? 'gray' : { Available: 'ok', Charging: 'ok', Preparing: '', SuspendedEV: 'warn', SuspendedEVSE: 'warn', Finishing: '', Faulted: 'bad', Unavailable: 'gray' }[s] || 'gray');
+export const statusChip = (s, online) => chip(s || 'Unknown', !online ? 'gray' : { Available: 'ok', Charging: 'ok', Preparing: '', SuspendedEV: 'warn', SuspendedEVSE: 'warn', Finishing: '', Faulted: 'bad', Unavailable: 'gray' }[s] || 'gray');
 
-export function chargerCard(cp, reload) {
-  const c = (cp.connectors || []).find((k) => k.id === 1) || (cp.connectors || [])[0];
+export const connector = (cp) => cp.connectors?.find((k) => k.id === 1) || cp.connectors?.[0];
+
+function chargerCard(cp, reload) {
+  const c = connector(cp);
   const x = cp.session;
   const body = [];
   if (x) {
@@ -43,12 +45,12 @@ const warnings = (w) => {
   const out = [];
   const add = (text, href, label, bad) => out.push(h('div', { class: 'notice' + (bad ? ' bad' : ''), 'data-testid': 'warning' }, icon('warn', 32), h('span', { text }), h('a', { class: 'btn small ghost', href, text: label })));
   if (w.mail_unresolved) add(`${w.mail_unresolved} mail${w.mail_unresolved > 1 ? 's need' : ' needs'} attention.`, '#/billing/mail', 'Open mails', true);
-  if (w.default_price_missing) add('No default price set: sessions cannot be billed.', '#/people', 'Set price');
+  if (w.default_price_missing) add('No default price set: sessions cannot be billed.', '#/settings/prices', 'Set price');
   if (w.needs_review) add(`${w.needs_review} unbilled session${w.needs_review > 1 ? 's need' : ' needs'} a review (missing or odd data).`, '#/sessions?review=1', 'Review');
   if (w.gaps) add(`${F.kwh(w.gap_wh)} kWh were drawn between sessions without a recorded session.`, '#/sessions?billed=0', 'Show sessions');
   if (w.unassigned) add(`${w.unassigned} unbilled session${w.unassigned > 1 ? 's' : ''} without a person.`, '#/sessions?person=none', 'Assign');
   if (w.rejected_cards) add(`${w.rejected_cards} unknown card${w.rejected_cards > 1 ? 's were' : ' was'} refused.`, '#/people', 'Assign cards');
-  if (w.unknown_charge_points) add('An unknown charger tried to connect.', '#/charger', 'Show');
+  if (w.unknown_charge_points) add('An unknown charger tried to connect.', '#/settings/charger', 'Show');
   return out.length ? h('div', { class: 'card attention' }, h('h2', { text: 'Needs attention' }), out) : null;
 };
 
@@ -71,7 +73,7 @@ export async function render(root) {
     return [
     pagehead('Overview'), warnings(o.warnings),
     h('div', { class: 'pair' },
-      h('div', { class: 'panels' }, o.charge_points.length ? o.charge_points.map((cp) => chargerCard(cp, () => draw(true))) : h('div', { class: 'card' }, empty('No charger yet.'), h('a', { class: 'btn', href: '#/charger', text: 'Add a charger' }))),
+      h('div', { class: 'panels' }, o.charge_points.length ? o.charge_points.map((cp) => chargerCard(cp, () => draw(true))) : h('div', { class: 'card' }, empty('No charger yet.'), h('a', { class: 'btn', href: '#/settings/charger', text: 'Add a charger' }))),
       h('div', { class: 'tiles' },
         tile('Energy this month', kwh(energy), sessions(sum(people, 'count'))),
         tile('Cost this month', eur(cost), energy ? 'avg ' + (cost * 1000 / energy).toFixed(2) + ' ct/kWh' : null),

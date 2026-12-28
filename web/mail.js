@@ -1,7 +1,6 @@
 // Billing mails: schedule, template editor with live preview, delivery log.
 import { icon } from './icons.js';
-import { pagehead, h, redraw, ui, get, post, put, act, field, inlineForm, chip, empty, dt, eur, toast, confirmBox, app } from './lib.js';
-import { tabs } from './billing.js';
+import { tabs, h, redraw, ui, get, post, put, act, field, inlineForm, chip, empty, dt, eur, toast, confirmBox, app } from './lib.js';
 
 export const stateChip = (s) => chip({ sent: 'sent', pending: 'waiting', sending: 'sending', failed: 'failed', unknown: 'unknown', dismissed: 'dismissed', expired: 'expired' }[s] || s,
   { sent: 'ok', pending: 'warn', sending: 'warn', failed: 'bad', unknown: 'bad', dismissed: 'gray', expired: 'gray' }[s]);
@@ -58,7 +57,6 @@ export async function render(root) {
   // each card redraws on its own: an action never throws away what is typed in another one
   const schedule = h('div', { class: 'card' });
   const text = h('div', { class: 'card' });
-  const logCard = h('div', { class: 'card' });
   const drawSchedule = () => redraw(schedule, 'schedule', true, () => get('/mail/settings'), (set) => {
     const sc = set.schedule;
     const on = h('input', { type: 'checkbox', checked: sc.enabled, 'data-testid': 'sch-on' });
@@ -95,12 +93,19 @@ export async function render(root) {
         h('button', { class: 'btn primary', text: 'Save text', 'data-testid': 'tpl-save', onclick: () => act(() => put('/mail/template', { subject: editor.subject(), body: editor.body() }), 'Saved') })),
       inlineForm([field('Send a test mail to', to)], h('button', { class: 'btn', text: 'Send test mail', 'data-testid': 'test-send', disabled: !set.smtp.configured, onclick: async () => {
         const d = await act(() => post('/mail/test', { to: to.value, subject: editor.subject(), body: editor.body() }));
-        if (d) { toast(d.state === 'sent' ? 'Test mail sent' : 'Test mail: ' + (d.last_error || d.state), d.state === 'sent' ? 'ok' : 'err'); drawLog(); }
+        if (d) { toast(d.state === 'sent' ? 'Test mail sent' : 'Test mail: ' + (d.last_error || d.state), d.state === 'sent' ? 'ok' : 'err'); }
       } }))];
   });
-  const drawLog = () => redraw(logCard, 'log', true, () => get('/mail/log'), (log) => [h('h2', { text: 'Delivery log' }), deliveryList(log, drawLog, '/mail')]);
-  await Promise.all([drawSchedule(), drawText(), drawLog()]);
-  await redraw(root, 'page', true, async () => null, () => [pagehead('Billing'), tabs('mail'), schedule, text, logCard]);
+  await Promise.all([drawSchedule(), drawText()]);
+  await redraw(root, 'page', true, async () => null, () => [tabs('Settings', 'mail'), schedule, text]);
+}
+
+export async function sent(root) {
+  const draw = () => redraw(root, 'page', true, () => get('/mail/log'), (log) => [
+    tabs('Billing', 'mail'), h('div', { class: 'card' }, h('h2', { text: 'Delivery log' }),
+      h('p', { class: 'sub' }, 'Schedule and mail text are under ', h('a', { href: '#/settings/mail', text: 'Settings → Mail' }), '.'),
+      deliveryList(log, draw, '/mail'))]);
+  await draw();
 }
 
 // list of deliveries with retry / dismiss for the ones that need attention

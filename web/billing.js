@@ -1,5 +1,5 @@
 import { icon } from './icons.js';
-import { pagehead, back, tile, redraw, h, get, post, act, toast, confirmBox, field, inlineForm, chip, empty, kwh, eur, ctkwh, dt, download, app, F } from './lib.js';
+import { pagehead, tabs, back, tile, redraw, h, get, post, act, toast, confirmBox, field, inlineForm, chip, empty, kwh, eur, ctkwh, dt, download, app, F } from './lib.js';
 import { statementCSV, fileName } from './csv.mjs';
 
 export const statusChip = (s) => chip({ open: 'open', paid: 'paid', cancelled: 'cancelled' }[s] || s, { open: 'warn', paid: 'ok', cancelled: 'gray' }[s]);
@@ -7,11 +7,6 @@ export const statusChip = (s) => chip({ open: 'open', paid: 'paid', cancelled: '
 export function lastDayOfPreviousMonth() {
   const [y, m] = F.dateOnly(new Date().toISOString(), app.tz).split('-').map(Number);
   return new Date(Date.UTC(y, m - 1, 0)).toISOString().slice(0, 10);
-}
-
-export function tabs(active) {
-  return h('div', { class: 'tabs' },
-    ...[['', 'Statements'], ['mail', 'Mails']].map(([k, t]) => h('a', { href: '#/billing' + (k ? '/' + k : ''), 'aria-current': k === active ? 'page' : null, class: k === active ? 'active' : '', 'data-testid': 'tab-' + (k || 'statements'), text: t })));
 }
 
 function linesTable(items, total) {
@@ -38,7 +33,7 @@ export async function list(root, query) {
         if (!p) return [];
         const warn = [];
         if (p.excluded_review) warn.push(h('div', { class: 'banner' }, h('span', { text: `${p.excluded_review} session${p.excluded_review > 1 ? 's' : ''} need a review first and are not included.` }), h('a', { href: '#/sessions?review=1', text: 'Review' })));
-        if (p.excluded_no_price) warn.push(h('div', { class: 'banner' }, h('span', { text: `${p.excluded_no_price} session${p.excluded_no_price > 1 ? 's' : ''} without a price are not included.` }), h('a', { href: '#/people', text: 'Set a price' })));
+        if (p.excluded_no_price) warn.push(h('div', { class: 'banner' }, h('span', { text: `${p.excluded_no_price} session${p.excluded_no_price > 1 ? 's' : ''} without a price are not included.` }), h('a', { href: '#/settings/prices', text: 'Set a price' })));
         return [...warn, p.items.length ? [linesTable(p.items, { wh: p.total_wh, cents: p.total_cents }),
           h('div', { class: 'row end' }, h('button', { class: 'btn primary', 'data-testid': 'new-create', text: 'Create statement', onclick: async () => {
             const s = await act(() => post('/statements', { ...params, hash: p.hash }), 'Statement created');
@@ -47,7 +42,7 @@ export async function list(root, query) {
       });
     };
     if (query.get('new')) setTimeout(preview, 0);
-    return [pagehead('Billing'), tabs(''),
+    return [tabs('Billing', ''),
       h('div', { class: 'card' }, h('h2', { text: 'New statement' }),
         people.length ? [inlineForm([field('Person', person), field('Sessions up to and including', end)], h('button', { class: 'btn', 'data-testid': 'new-preview-btn', onclick: preview, text: 'Preview' })), out] : empty('Add a person first.')),
       h('div', { class: 'card' }, h('h2', { text: 'Statements' }), sts.length ? h('div', { class: 'records statements', 'data-testid': 'statements' },

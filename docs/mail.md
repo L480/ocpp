@@ -1,6 +1,6 @@
 # Statement mails
 
-Statements can be mailed to the person they are for, by hand (*Send by mail* on a statement) or on a schedule (*Billing → Mails*).
+Statements can be mailed to the person they are for, by hand (*Send by mail* on a statement) or on a schedule (*Settings → Mail → Schedule*).
 The mail contains the statement as an HTML table, with a plain-text version derived from it.
 
 ## SMTP settings
@@ -15,11 +15,11 @@ From the container environment only. Nothing is stored in the database, and user
 | `SMTP_FROM` | | Required, e.g. `Plugkeeper <noreply@example.org>` |
 | `SMTP_SECURITY` | `starttls` | `starttls` (mandatory, no fallback), `tls` (implicit TLS) or `none` (trusted local relay only) |
 
-The server certificate is always verified. Timeouts are 30 seconds. Without `SMTP_HOST` and `SMTP_FROM` the mail pages say what is missing.
+The server certificate is always verified. Timeouts are 30 seconds. Without `SMTP_HOST` and `SMTP_FROM` *Settings → Mail* says what is missing.
 
 ## Schedule
 
-*Billing → Mails → Schedule*: on/off (off by default), day of month 1–28 and time in the configured time zone (default: day 1, 08:00).
+*Settings → Mail → Schedule*: on/off (off by default), day of month 1–28 and time in the configured time zone (default: day 1, 08:00).
 A run bills **everything up to the end of the previous month** for every person with an email address and *Monthly mail* switched on, creates the statement and mails it.
 
 * Persons without sessions to bill get nothing. Sessions that need a review or have no price are left out and the mail says so.
@@ -30,7 +30,7 @@ A run bills **everything up to the end of the previous month** for every person 
 
 ## The mail text
 
-*Mail text* is a Jinja2 template for subject and HTML body, with a live preview (fictional data) and *Reset to default*.
+*Settings → Mail → Mail text* is a Jinja2 template for subject and HTML body, with a live preview (fictional data) and *Reset to default*.
 An error shows with its line number, and a template that does not render cannot be saved. Unknown variables are errors.
 
 ```
@@ -51,7 +51,7 @@ Values are HTML-escaped. The renderer has no file or network access, and renderi
 Mails go through a queue in the database. A temporary error (network, `4xx`) is retried with growing pauses for up to 24 hours;
 a permanent one (`5xx`, bad credentials, refused recipient) stops at once with a warning on the overview and a *Retry* button.
 If the server stops while a mail is being sent, that mail is shown as *unknown* and **not** sent again automatically, because it may already have arrived.
-Check, then *Retry* or *Dismiss*.
+Check the delivery log under *Billing → Sent mails*, then *Retry* or *Dismiss*.
 
 ## BCC
 
