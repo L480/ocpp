@@ -1,4 +1,5 @@
-import { redraw, h, get, post, act, toast, confirmBox, field, inlineForm, chip, empty, kwh, eur, ctkwh, dt, download, app, F } from './lib.js';
+import { icon } from './icons.js';
+import { pagehead, tabs, back, tile, redraw, h, get, post, act, toast, confirmBox, field, inlineForm, chip, empty, kwh, eur, ctkwh, dt, download, app, F } from './lib.js';
 import { statementCSV, fileName } from './csv.mjs';
 
 export const statusChip = (s) => chip({ open: 'open', paid: 'paid', cancelled: 'cancelled' }[s] || s, { open: 'warn', paid: 'ok', cancelled: 'gray' }[s]);
@@ -6,11 +7,6 @@ export const statusChip = (s) => chip({ open: 'open', paid: 'paid', cancelled: '
 export function lastDayOfPreviousMonth() {
   const [y, m] = F.dateOnly(new Date().toISOString(), app.tz).split('-').map(Number);
   return new Date(Date.UTC(y, m - 1, 0)).toISOString().slice(0, 10);
-}
-
-export function tabs(active) {
-  return h('div', { class: 'tabs' },
-    ...[['', 'Statements'], ['mail', 'Mails']].map(([k, t]) => h('a', { href: '#/billing' + (k ? '/' + k : ''), class: k === active ? 'active' : '', 'data-testid': 'tab-' + (k || 'statements'), text: t })));
 }
 
 function linesTable(items, total) {
@@ -37,7 +33,7 @@ export async function list(root, query) {
         if (!p) return [];
         const warn = [];
         if (p.excluded_review) warn.push(h('div', { class: 'banner' }, h('span', { text: `${p.excluded_review} session${p.excluded_review > 1 ? 's' : ''} need a review first and are not included.` }), h('a', { href: '#/sessions?review=1', text: 'Review' })));
-        if (p.excluded_no_price) warn.push(h('div', { class: 'banner' }, h('span', { text: `${p.excluded_no_price} session${p.excluded_no_price > 1 ? 's' : ''} without a price are not included.` }), h('a', { href: '#/people', text: 'Set a price' })));
+        if (p.excluded_no_price) warn.push(h('div', { class: 'banner' }, h('span', { text: `${p.excluded_no_price} session${p.excluded_no_price > 1 ? 's' : ''} without a price are not included.` }), h('a', { href: '#/settings/prices', text: 'Set a price' })));
         return [...warn, p.items.length ? [linesTable(p.items, { wh: p.total_wh, cents: p.total_cents }),
           h('div', { class: 'row end' }, h('button', { class: 'btn primary', 'data-testid': 'new-create', text: 'Create statement', onclick: async () => {
             const s = await act(() => post('/statements', { ...params, hash: p.hash }), 'Statement created');
@@ -46,12 +42,16 @@ export async function list(root, query) {
       });
     };
     if (query.get('new')) setTimeout(preview, 0);
-    return [h('h1', { text: 'Billing' }), tabs(''),
+    return [tabs('Billing', ''),
       h('div', { class: 'card' }, h('h2', { text: 'New statement' }),
         people.length ? [inlineForm([field('Person', person), field('Sessions up to and including', end)], h('button', { class: 'btn', 'data-testid': 'new-preview-btn', onclick: preview, text: 'Preview' })), out] : empty('Add a person first.')),
-      h('div', { class: 'card' }, h('h2', { text: 'Statements' }), sts.length ? h('div', { class: 'list', 'data-testid': 'statements' }, sts.map((s) => h('a', { class: 'item', href: '#/billing/' + s.id, 'data-testid': 'statement-row' },
-        h('span', { class: 't', text: `${s.number} · ${s.person_name}` }), h('span', { class: 'r num', text: eur(s.total_cents) }),
-        h('span', { class: 's' }, `up to ${s.period_end}`, `${s.count} sessions · ${kwh(s.total_wh)}`, statusChip(s.status))))) : empty('No statements yet.'))];
+      h('div', { class: 'card' }, h('h2', { text: 'Statements' }), sts.length ? h('div', { class: 'records statements', 'data-testid': 'statements' },
+        h('div', { class: 'record labels', 'aria-hidden': 'true' },
+          ['Number', 'Person', 'Up to', 'Sessions · kWh', 'Status', 'Amount'].map((text) => h('span', { class: text === 'Amount' ? 'num' : '', text }))),
+        sts.map((s) => h('a', { class: 'record statement', href: '#/billing/' + s.id, 'data-testid': 'statement-row' },
+          h('span', { class: 'mono', text: s.number }), h('span', { class: 'who', text: s.person_name }),
+          h('span', {}, h('span', { class: 'prefix', text: 'up to ' }), s.period_end), h('span', { text: `${s.count} sessions · ${kwh(s.total_wh)}` }),
+          statusChip(s.status), h('span', { class: 'num energy', text: eur(s.total_cents) }), icon('next', 16)))) : empty('No statements yet.'))];
   });
 }
 
@@ -59,12 +59,8 @@ export async function detail(root, id) {
   const draw = (user) => redraw(root, 'page', user, () => get('/statements/' + id), (s) => {
     const act_ = (path, msg) => async () => { if (await act(() => post(`/statements/${id}/${path}`), msg)) draw(true); };
     return [
-    h('p', {}, h('a', { href: '#/billing', text: '← Billing' })),
-    h('h1', { text: `Statement ${s.number}` }),
-    h('div', { class: 'card' },
-      h('div', { class: 'row between' }, h('div', {}, h('b', { text: s.person_name }), h('div', { class: 'sub', text: `Sessions up to ${s.period_end} · created ${dt(s.created_at)}` })), statusChip(s.status)),
-      h('div', { class: 'totals' }, h('div', {}, h('b', { 'data-testid': 'st-total', text: eur(s.total_cents) }), h('span', { text: 'Amount' })), h('div', {}, h('b', { text: kwh(s.total_wh) }), h('span', { text: 'Energy' })), h('div', {}, h('b', { text: String(s.count) }), h('span', { text: 'Sessions' }))),
-      linesTable(s.items, { wh: s.total_wh, cents: s.total_cents }),
+      back('Billing'),
+      pagehead(['Statement ', h('span', { class: 'mono', text: s.number })],
       h('div', { class: 'row end' },
         h('button', { class: 'btn', 'data-testid': 'st-csv', text: 'Download CSV', onclick: () => download(fileName('statement', s.number), statementCSV(s, app.tz)) }),
         s.status !== 'cancelled' ? h('button', { class: 'btn', 'data-testid': 'st-mail', text: 'Send by mail', onclick: async () => {
@@ -75,6 +71,10 @@ export async function detail(root, id) {
         } }) : null,
         s.status === 'open' ? h('button', { class: 'btn primary', 'data-testid': 'st-paid', text: 'Mark as paid', onclick: act_('paid', 'Marked as paid') }) : null,
         s.status === 'paid' ? h('button', { class: 'btn', 'data-testid': 'st-unpaid', text: 'Mark as unpaid', onclick: act_('unpaid', 'Marked as unpaid') }) : null),
+      statusChip(s.status), h('div', { class: 'sub' }, h('b', { text: s.person_name }), ` · Sessions up to ${s.period_end} · created ${dt(s.created_at)}`)),
+      h('div', { class: 'totals' }, tile('Amount', eur(s.total_cents), null, 'st-total'), tile('Energy', kwh(s.total_wh)), tile('Sessions', s.count)),
+      h('div', { class: 'card' },
+        linesTable(s.items, { wh: s.total_wh, cents: s.total_cents }),
         s.status !== 'cancelled' ? h('div', { class: 'row separate' }, h('button', { class: 'btn small danger', 'data-testid': 'st-cancel', text: 'Cancel statement', onclick: async () => {
           if (await confirmBox('Cancel statement?', 'The sessions become unbilled again and can be put on a new statement. The statement stays in the list as cancelled.', 'Cancel statement', true, async () => { await post(`/statements/${id}/cancel`); toast('Statement cancelled'); })) draw(true);
         } })) : null)];

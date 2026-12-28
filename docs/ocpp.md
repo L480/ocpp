@@ -10,11 +10,11 @@ In the charger's OCPP settings:
 | Setting | Value |
 |---|---|
 | Server URL | `ws://<host>:8887` (no TLS: the charger port is for your LAN). Most chargers, the EVC04 included, have their own field for the id |
-| Charge point id | Any id; add the same one under *Charger* in the UI |
+| Charge point id | Any id; add the same one under *Settings → Charger* in the UI |
 | Without an id field | Put the id into the URL instead: `ws://<host>:8887/<ChargePointId>` (no `/` at the end) |
 | Password | Optional. If you set one in the UI, enter the same as HTTP Basic password (security profile 1) |
 
-An unknown id is refused and shows up under *Charger → Unknown chargers*, one click adds it.
+An unknown id is refused and shows up under *Settings → Charger → Unknown chargers*, one click adds it.
 The charger port serves nothing but WebSocket, never the UI or API. Don't expose it to the internet: with profile 1 the password travels in clear text.
 
 ## What the server does
@@ -40,7 +40,7 @@ Chargers queue transaction messages while offline and replay them with their ori
 * if the stop message never arrives, the session is closed from the last meter reading and flagged *needs review*. That is a guess: any message with a later receive time (a reading, a stop) takes it back and the session runs again.
 
 Cards are checked against the charger's local list while offline. That needs `LocalAuthListEnabled` and `LocalAuthorizeOffline` set to `true` on the charger;
-*Charger → Settings → Apply recommended* does that after you confirm, and nothing else is changed without a click.
+*Settings → Charger → OCPP configuration → Apply recommended* does that after you confirm, and nothing else is changed without a click.
 
 ## Meter gaps
 
@@ -55,7 +55,7 @@ A person can have a monthly kWh limit. When it is reached the running session ge
 
 Tested with a Vestel EVC04 (firmware 3.187.0). What it needs and how the backend copes:
 
-* **Local list version.** After every start `GetLocalListVersion` answers `-1` although the list feature is on. The backend writes `LocalAuthListEnabled=TRUE` once per connection and asks again; if the charger reports the setting off it is left alone and the charger page shows a hint. After each `SendLocalList` the version is verified, only a matching version shows *in sync*, otherwise the charger page warns *sent, not confirmed by the charger*. After a timeout the version decides whether the list was applied.
+* **Local list version.** After every start `GetLocalListVersion` answers `-1` although the list feature is on. The backend writes `LocalAuthListEnabled=TRUE` once per connection and asks again; if the charger reports the setting off it is left alone and *Settings → Charger* shows a hint. After each `SendLocalList` the version is verified, only a matching version shows *in sync*, otherwise the same tab warns *sent, not confirmed by the charger*. After a timeout the version decides whether the list was applied.
 * **Damaged message ids.** The firmware keeps ids in an unterminated buffer, a short id can come back with the tail of an older, longer one. Our ids are full UUIDv4 and an answer whose id merely starts with the id of the one call in flight is accepted (logged once per connection).
 * **Log size.** `ClockAlignedDataInterval=10` makes it send readings for connector 0 and 1 every 10 s, also idle. Readings without a transaction and the periodic `CT-StationCurrentInformation` message (after the first per connection) are not logged; JSON is stored compacted; frames of sessions are kept 7 days, the readings are in `meter_values`. The recommended settings set `ClockAlignedDataInterval=0`.
 * **Previous backend.** A `StopTransaction` replayed on the first connection that is older than the moment the charger was added here is not turned into a session. It is answered, its raw frame is kept and the charger's history shows *stop from a previous backend ignored*. Newer stops become a session that needs review, which can be closed with *Not ours, ignore* (audited, no energy).

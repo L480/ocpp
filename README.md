@@ -1,4 +1,4 @@
-<h1 align="center">Plugkeeper</h1>
+<h1 align="center"><img src="web/logo.svg" width="36" height="36" align="center" alt=""> Plugkeeper</h1>
 
 <p align="center">
 A lightweight OCPP 1.6 backend for your own wallbox.<br>
@@ -12,7 +12,7 @@ RFID cards, a gapless charging log, price history and a REST API. One container,
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/hero-dark.png">
-  <img src="docs/assets/hero-light.png" alt="Fictional demo data: the session list with energy, price and card per session">
+  <img src="docs/assets/hero-light.png" alt="Fictional demo data: the overview with the running charge, this month and the energy per month">
 </picture>
 
 ## What you get
@@ -20,7 +20,7 @@ RFID cards, a gapless charging log, price history and a REST API. One container,
 - **Charging log**: a session is stored before the charger gets its answer. Outages, restarts and repeated messages never lose or double an energy reading.
 - **Cards and remote start**: known cards charge, unknown ones are listed so you can assign them with one click. Start or stop a charge from the UI, optional monthly kWh limit per person.
 - **Start hooks**: another system starts a charge with one HTTP call and a token that can only use one card on one connector ([docs/api.md](docs/api.md#start-hooks)).
-- **Works offline**: chargers authorize from their own card list while the backend is away (*Charger → Apply recommended*) and replay what they queued, with the original times.
+- **Works offline**: chargers authorize from their own card list while the backend is away (*Settings → Charger → OCPP configuration → Apply recommended*) and replay what they queued, with the original times.
 - **REST API** for everything, e.g. all sessions of a card in a period ([docs/api.md](docs/api.md)).
 - **Prices with history**: ct/kWh per default, person or card. A new electricity provider only applies from its start date, old sessions keep their price.
 - **Notifications and metrics**: email or signed webhook ([docs/notifications.md](docs/notifications.md)), Prometheus [metrics](docs/metrics.md).
@@ -46,7 +46,7 @@ services:
 volumes: { plugkeeper-data: }
 ```
 
-Save it as `/opt/plugkeeper/compose.yaml`, run `docker compose up -d` from that directory and open <http://127.0.0.1:8080>. Add your charger, people, cards and the price, then enter in the charger:
+Save it as `/opt/plugkeeper/compose.yaml`, run `docker compose up -d` from that directory and open <http://127.0.0.1:8080>. Add your charger under *Settings → Charger*, people and cards under *People & cards* and the default price under *Settings → Prices*. Then enter in the charger:
 server URL `ws://<host>:8887`, charge point id `WB1` (whatever you added) and no password (or the one you set in the UI).
 A charger without a field for the id takes it as part of the URL instead: `ws://<host>:8887/WB1`.
 
@@ -69,7 +69,7 @@ More in [docs/api.md](docs/api.md).
 
 ## Statements by mail
 
-Set `SMTP_HOST` and `SMTP_FROM` (plus `SMTP_USERNAME`/`SMTP_PASSWORD`), switch on *Monthly mail* for a person and pick a day under *Billing → Mails*.
+Set `SMTP_HOST` and `SMTP_FROM` (plus `SMTP_USERNAME`/`SMTP_PASSWORD`), switch on *Monthly mail* for a person and pick a day under *Settings → Mail → Schedule*.
 The statement arrives as an HTML table you can restyle with a Jinja2 template. Failures show up on the overview and as a metric. Details in [docs/mail.md](docs/mail.md).
 
 ## Try it without a charger

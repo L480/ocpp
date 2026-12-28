@@ -107,7 +107,8 @@ with sync_playwright() as pw:
     for scheme in ["light", "dark"]:
         ctx = b.new_context(viewport={"width": 1280, "height": 860}, color_scheme=scheme, locale="en-GB", timezone_id="Europe/Berlin", device_scale_factor=1)
         pg = ctx.new_page()
-        pg.goto(f"{BASE}/#/sessions?state=completed")
+        pg.route("**/api/v1/overview", live)
+        pg.goto(f"{BASE}/#/")
         pg.wait_for_load_state("networkidle")
         pg.wait_for_timeout(1500)
         pg.screenshot(path=f"{args.out}/hero-{scheme}.png")

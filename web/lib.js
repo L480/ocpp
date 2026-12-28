@@ -1,4 +1,5 @@
 // Shared UI helpers: DOM builder, API client, toasts, dialogs.
+import { icon } from './icons.js';
 import * as F from './format.mjs';
 import { createGuard } from './guard.mjs';
 
@@ -52,7 +53,7 @@ export const put = (p, b) => api('PUT', p, b);
 export const del = (p) => api('DELETE', p);
 
 export function toast(msg, kind = 'ok') {
-  const t = h('div', { class: 'toast ' + kind, role: kind === 'err' ? 'alert' : 'status', text: msg });
+  const t = h('div', { class: 'toast ' + kind, role: kind === 'err' ? 'alert' : 'status' }, icon(kind === 'err' ? 'warn' : 'check'), msg);
   $('#toasts').append(t);
   setTimeout(() => t.remove(), kind === 'err' ? 7000 : 3500);
 }
@@ -74,7 +75,7 @@ export async function act(fn, okMsg, onError) {
 // input stays. Resolves true after success, false on cancel (noCancel leaves the button out; Escape still cancels).
 export function dialog(title, body, okText, submit = async () => {}, danger = false, noCancel = false) {
   return new Promise((resolve) => {
-    const d = h('dialog', { class: 'dlg', 'data-testid': 'dialog' });
+    const d = h('dialog', { class: 'dlg', 'aria-labelledby': 'dialog-title', 'data-testid': 'dialog' });
     const err = h('p', { class: 'err', role: 'alert', hidden: true, 'data-testid': 'dlg-error' });
     const close = (v) => { d.close(); d.remove(); resolve(v); };
     const ok = h('button', { class: 'btn ' + (danger ? 'danger' : 'primary'), 'data-testid': 'dlg-ok', text: okText, onclick: async () => {
@@ -82,7 +83,7 @@ export function dialog(title, body, okText, submit = async () => {}, danger = fa
       err.hidden = true;
       try { await submit(); close(true); } catch (e) { err.textContent = e.message; err.hidden = false; ok.disabled = false; }
     } });
-    d.append(h('h2', { text: title }), body, err, h('div', { class: 'row end' }, noCancel ? null : h('button', { class: 'btn', 'data-testid': 'dlg-cancel', onclick: () => close(false), text: 'Cancel' }), ok));
+    d.append(h('h2', { id: 'dialog-title', text: title }), h('div', { class: 'stack dialog-body' }, body, err), h('div', { class: 'row end' }, noCancel ? null : h('button', { class: 'btn', 'data-testid': 'dlg-cancel', onclick: () => close(false), text: 'Cancel' }), ok));
     d.addEventListener('cancel', () => { d.remove(); resolve(false); });
     document.body.append(d);
     d.showModal();
@@ -106,7 +107,7 @@ export function inlineForm(fields, ...buttons) {
 
 export const chip = (text, kind = '') => h('span', { class: 'chip ' + kind, text });
 
-export function empty(text) { return h('p', { class: 'sub empty', text }); }
+export function empty(text) { return h('p', { class: 'sub empty' }, icon('empty', 24), text); }
 
 // triggers a browser download of a text file
 export function download(name, text) {
@@ -156,3 +157,34 @@ export async function redraw(target, key, user, load, build) {
 
 // a field of an action clears itself once the action worked, so the redraw does not bring its text back
 export function clear(...inputs) { inputs.forEach((i) => { i.value = ''; delete i.dataset.typed; (i.closest('#view') || {})._kept?.delete(i.dataset.keep); }); }
+
+export function pagehead(title, actions, badges, sub) {
+  return h('div', { class: 'pagehead' }, h('div', {},
+    h('div', { class: 'row' }, h('h1', {}, title), badges), sub), actions);
+}
+
+const sections = {
+  Billing: [['', 'Statements', 'statements'], ['mail', 'Sent mails']],
+  Settings: [['charger', 'Charger'], ['prices', 'Prices'], ['mail', 'Mail', 'mail-settings'], ['notifications', 'Notifications']],
+};
+
+export function tabs(section, active) {
+  return [pagehead(section), h('nav', { class: 'tabs', 'aria-label': section },
+    sections[section].map(([key, text, id = key]) => h('a', {
+      href: '#/' + section.toLowerCase() + (key ? '/' + key : ''), text, 'data-testid': 'tab-' + id,
+      'aria-current': key === active ? 'page' : null,
+    })))];
+}
+
+export const back = (label) => h('a', { class: 'back', href: '#/' + label.toLowerCase() }, icon('back', 18), label);
+export const monthName = (key) => new Date(key + '-01T12:00Z').toLocaleString('en', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+
+export function measured(value, id) {
+  const [number, unit] = String(value).split(' ');
+  return h('div', { class: 'measure', 'data-testid': id }, number, unit && h('span', {}, ' ' + unit));
+}
+
+export function tile(label, value, sub, id) {
+  return h('div', { class: 'card tile' }, h('span', { class: 'label', text: label }),
+    measured(value, id), sub && h('div', { class: 'sub', text: sub }));
+}

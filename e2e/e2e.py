@@ -177,13 +177,13 @@ def run(pw, kind, tag, vp):
 
     @step(f"{kind}: charger and default price set up")
     def setup():
-        go("charger")
+        go("settings/charger")
         if not api("GET", "/charge-points"):
             pg.get_by_test_id("cp-new-id").fill("WB1")
             pg.get_by_test_id("cp-new-name").fill("Garage")
             pg.get_by_test_id("cp-add").click()
         until(lambda: api("GET", "/charge-points")[0]["last_seen_at"], "charger connected")
-        go("people")
+        go("settings/prices")
         if not api("GET", "/prices?scope=default&ref=0"):
             box = pg.get_by_test_id("prices-default")
             box.get_by_test_id("price-input").fill("34,36")
@@ -191,7 +191,7 @@ def run(pw, kind, tag, vp):
             box.get_by_test_id("price-save").click()
             pg.get_by_test_id("dlg-ok").click()  # "price starts in the past" confirmation
             until(lambda: api("GET", "/prices?scope=default&ref=0"), "price saved")
-        shot("people")
+        shot("prices")
 
     @step(f"{kind}: add person with email, add card")
     def person():
@@ -329,7 +329,7 @@ def run(pw, kind, tag, vp):
         @step(f"{kind}: mail text edit, preview, test mail arrives")
         def mail():
             http("DELETE", args.smtp + "/messages")
-            go("billing/mail")
+            go("settings/mail")
             subj = pg.get_by_test_id("tpl-subject")
             subj.fill(f"[{tag}] Charging {{{{ month }}}}")
             expect(pg.get_by_test_id("tpl-preview-subject")).to_contain_text(f"[{tag}] Charging November 2026", timeout=8000)
@@ -349,7 +349,7 @@ def run(pw, kind, tag, vp):
 
         @step(f"{kind}: test mail and saving the schedule keep an edited mail text")
         def keep_text():
-            go("billing/mail")
+            go("settings/mail")
             pg.get_by_test_id("tpl-subject").fill(f"[{tag}] unsaved subject")
             pg.get_by_test_id("test-to").fill("me@example.org")
             n = len(http("GET", args.smtp + "/messages"))
@@ -364,7 +364,7 @@ def run(pw, kind, tag, vp):
         @step(f"{kind}: schedule saved with next run, BCC, statement mailed to the person")
         def mailing():
             http("DELETE", args.smtp + "/messages")
-            go("billing/mail")
+            go("settings/mail")
             pg.get_by_test_id("sch-on").check()
             pg.get_by_test_id("sch-day").select_option("5")
             pg.get_by_test_id("sch-time").fill("09:30")
@@ -391,7 +391,7 @@ def run(pw, kind, tag, vp):
     @step(f"{kind}: webhook channel receives a signed event")
     def webhook():
         del hooks[:]
-        go("notifications")
+        go("settings/notifications")
         pg.get_by_test_id("ch-add").click()
         pg.get_by_test_id("ch-name").fill(f"hook {tag}")
         pg.get_by_test_id("ch-type").select_option("webhook")
@@ -413,7 +413,7 @@ def run(pw, kind, tag, vp):
         ts = h["x-plugkeeper-timestamp"]
         sig = "sha256=" + hmac.new(b"s3cret", ts.encode() + b"." + body, hashlib.sha256).hexdigest()
         assert h["x-plugkeeper-signature"] == sig, "bad signature"
-        go("notifications")
+        go("settings/notifications")
         expect(pg.get_by_test_id("log-row").first).to_contain_text("sent")
         shot("notifications")
         api("DELETE", f"/notifications/channels/{ch['id']}")
@@ -491,8 +491,8 @@ def run(pw, kind, tag, vp):
 
     @step(f"{kind}: a dialog stays open with its error and its input")
     def dialog_error():
-        go("people")
-        pg.get_by_test_id("price-row").first.get_by_text("Edit").click()
+        go("settings/prices")
+        pg.get_by_test_id("prices-default").get_by_test_id("price-row").first.get_by_text("Edit").click()
         box = pg.get_by_test_id("dialog").get_by_placeholder("ct/kWh")
         box.fill("not a price")
         pg.get_by_test_id("dlg-ok").click()
@@ -528,12 +528,12 @@ def run(pw, kind, tag, vp):
         row = card.get_by_test_id("card-row").first
         row.locator("summary", has_text="Price").click()
         card.locator("summary", has_text="Price for").click()
-        pg.get_by_test_id("prices-default").get_by_test_id("price-input").fill("12,5")  # unfinished, must survive
+        pg.get_by_test_id("new-person-name").fill("Unfinished name")  # unfinished, must survive
         box = pg.get_by_test_id(f"prices-person-{pid}")
         box.get_by_test_id("price-input").fill("40")
         box.get_by_test_id("price-save").click()
         expect(row).to_contain_text(__import__("re").compile(r"Using the price of .+: 40\.00"))
-        expect(pg.get_by_test_id("prices-default").get_by_test_id("price-input")).to_have_value("12,5")
+        expect(pg.get_by_test_id("new-person-name")).to_have_value("Unfinished name")
         expect(row.get_by_test_id("price-input")).to_be_visible()  # the details the user opened stay open
 
     @step(f"{kind}: a cleared field drops its correction, a required one is refused, a note saves during a review")
@@ -588,7 +588,7 @@ def run(pw, kind, tag, vp):
         made = []
         time.sleep(max(0, 61 - (time.time() - LAST_HOOK_START[0])))  # an earlier start is remembered for 60 s
         try:
-            go("charger")
+            go("settings/charger")
             pg.get_by_test_id("hooks-WB1").get_by_test_id("hook-add").click()
             pg.get_by_test_id("hook-name").fill(f"Car {tag}")
             pg.get_by_test_id("hook-card").select_option(label=f"{name} · Blue fob")
@@ -666,7 +666,7 @@ def run(pw, kind, tag, vp):
             until(lambda: not wb("/state")["charging"], "stopped by the test")
 
             # the row shows the last result; a reload shows no token
-            go("charger")
+            go("settings/charger")
             expect(pg.get_by_test_id("hooks-WB1").get_by_test_id("hook-row").filter(has_text=f"Car {tag}")).to_contain_text("already started")
             expect(pg.get_by_test_id("hooks-WB1").get_by_test_id("hook-row").filter(has_text=f"Bike {tag}")).to_contain_text("busy")
             sw = pg.evaluate("document.documentElement.scrollWidth")
@@ -691,7 +691,7 @@ def run(pw, kind, tag, vp):
 
     @step(f"{kind}: the charger page shows a usable server URL")
     def server_url():
-        go("charger")
+        go("settings/charger")
         expect(pg.get_by_test_id("server-url").first).to_contain_text("ws://")
         host = pg.evaluate("location.hostname")
         txt = pg.get_by_test_id("server-url").first.inner_text()
@@ -699,9 +699,18 @@ def run(pw, kind, tag, vp):
             assert "<LAN address of this host>" in txt, txt
             expect(pg.get_by_test_id("server-url-hint").first).to_be_visible()
 
+    @step(f"{kind}: five navigation links and redirects to settings")
+    def navigation():
+        for old in ("charger", "notifications"):
+            go(old)
+            expect(pg).to_have_url(f"{BASE}/#/settings/{old}")
+            expect(pg.get_by_test_id(f"tab-{old}")).to_have_attribute("aria-current", "page")
+        nav = pg.locator("nav[aria-label=Main]:visible a")
+        expect(nav).to_have_text(["Overview", "Sessions", "Billing", "People & cards" if kind == "desktop" else "People", "Settings"])
+
     @step(f"{kind}: every page renders without console errors or sideways scroll")
     def pages():
-        for r in ["", "sessions", "billing", "billing/mail", "people", "notifications", "charger"]:
+        for r in ["", "sessions", "billing", "billing/mail", "people", "settings", "settings/charger", "settings/prices", "settings/mail", "settings/notifications"]:
             go(r)
             pg.wait_for_timeout(300)
             sw = pg.evaluate("document.documentElement.scrollWidth")
@@ -724,6 +733,7 @@ def run(pw, kind, tag, vp):
     clear_and_save()
     start_hook()
     server_url()
+    navigation()
     pages()
     shot("overview")
     ctx.close()

@@ -1,6 +1,6 @@
 # Notifications
 
-*Notifications* sends an email and/or a webhook call when something happens. Events are written to the database in the same transaction as the
+Under *Settings → Notifications*, configure email or webhook deliveries for events. Events are written to the database in the same transaction as the
 change itself and delivered afterwards by a background worker, so a slow or dead target can never delay or fail an answer to the charger.
 Deliveries use the same queue as the statement mails: retries with backoff for up to 24 hours (`Retry-After` is respected up to the rest of the delivery's 24 hours; a longer wait fails the delivery at once, with the reason), a log with *Retry*/*Dismiss*,
 and metrics. After 24 hours a delivery is dropped as *expired* and stays listed.
@@ -98,7 +98,7 @@ action:
 
 ## Start hooks are the other direction
 
-Webhook channels are **outgoing**: Plugkeeper calls your system when something happens. A [start hook](api.md#start-hooks) is **incoming**: your system calls Plugkeeper to start a charge, with its own token (*Charger → Start hooks*).
+Webhook channels are **outgoing**: Plugkeeper calls your system when something happens. A [start hook](api.md#start-hooks) is **incoming**: your system calls Plugkeeper to start a charge, with its own token (*Settings → Charger → Start hooks*).
 
 ```sh
 curl -X POST -H 'Authorization: Bearer <token>' https://plugkeeper.example.org/hooks/start/3

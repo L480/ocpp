@@ -1,5 +1,6 @@
 // Notification channels (email, webhook), the delivery log and recent events.
-import { h, redraw, get, post, put, del, act, dialog, confirmBox, field, inlineForm, chip, empty, dt, toast } from './lib.js';
+import { icon } from './icons.js';
+import { tabs, h, redraw, get, post, put, del, act, dialog, confirmBox, field, inlineForm, chip, empty, dt, toast } from './lib.js';
 import { templateEditor, deliveryList, stateChip } from './mail.js';
 
 const VARS_EVENT = [
@@ -103,11 +104,14 @@ export async function render(root) {
   const offline = h('div', { class: 'card' });
   const deliveries = h('div', { class: 'card' });
   const events = h('div', { class: 'card' });
-  const drawChannels = () => redraw(channels, 'channels', true, () => Promise.all([get('/notifications/channels'), get('/notifications/settings'), get('/people?archived=1'), get('/charge-points')]), ([chs, set, people, cps]) => [
-    h('div', { class: 'row between' }, h('h2', { text: 'Channels' }), h('button', { class: 'btn primary', text: 'Add channel', 'data-testid': 'ch-add', onclick: () => editChannel(null, people, cps, set.event_types, drawChannels) })),
+  const add = h('button', { class: 'btn primary', text: 'Add channel', 'data-testid': 'ch-add' });
+  const drawChannels = () => redraw(channels, 'channels', true, () => Promise.all([get('/notifications/channels'), get('/notifications/settings'), get('/people?archived=1'), get('/charge-points')]), ([chs, set, people, cps]) => {
+    add.onclick = () => editChannel(null, people, cps, set.event_types, drawChannels);
+    return [h('div', { class: 'row between' }, h('h2', { text: 'Channels' }), add),
+    h('p', { class: 'sub', text: 'Get an email or a webhook call when something happens. Delivery is in the background and never slows down the charger.' }),
     h('p', { class: 'sub', text: 'A person filter applies to events about a session or statement; charger, card and mail events are always delivered.' }),
     chs.length ? h('div', { class: 'list', 'data-testid': 'channels' }, chs.map((c) => h('div', { class: 'item', 'data-testid': 'channel-row' },
-      h('span', { class: 't', text: c.name }), h('span', { class: 'r' }, c.enabled ? chip(c.type, 'ok') : chip('off · ' + c.type, 'gray')),
+      h('span', { class: 't row' }, icon(c.type === 'webhook' ? 'webhook' : 'mail', 20), c.name), h('span', { class: 'r' }, c.enabled ? chip(c.type, 'ok') : chip('off · ' + c.type, 'gray')),
       h('span', { class: 's' }, `${c.events.length} event${c.events.length === 1 ? '' : 's'}`,
         h('span', { class: 'row' },
           h('button', { class: 'btn small', text: 'Send test', 'data-testid': 'ch-test', onclick: async () => {
@@ -115,18 +119,19 @@ export async function render(root) {
             if (d) { toast(d.state === 'sent' ? 'Test delivered' : 'Test: ' + (d.last_error || d.state), d.state === 'sent' ? 'ok' : 'err'); drawDeliveries(); }
           } }),
           h('button', { class: 'btn small', text: 'Edit', 'data-testid': 'ch-edit', onclick: () => editChannel(c, people, cps, set.event_types, drawChannels) }),
-          h('button', { class: 'btn small danger', text: 'Delete', onclick: async () => { if (await confirmBox('Delete channel?', `“${c.name}” stops receiving events.`, 'Delete', true, async () => { await del('/notifications/channels/' + c.id); toast('Deleted'); })) drawChannels(); } })))))) : empty('No channels yet.')]);
+          h('button', { class: 'btn small danger', text: 'Delete', onclick: async () => { if (await confirmBox('Delete channel?', `“${c.name}” stops receiving events.`, 'Delete', true, async () => { await del('/notifications/channels/' + c.id); toast('Deleted'); })) drawChannels(); } })))))) : empty('No channels yet.')];
+  });
   const drawOffline = () => redraw(offline, 'offline', true, () => get('/notifications/settings'), (set) => {
     const minutes = h('input', { type: 'number', min: 1, max: 1440, value: set.offline_minutes, 'data-testid': 'offline-min' });
     return [h('h2', { text: 'Charger offline' }), inlineForm([field('Report after (minutes)', minutes, 'Short interruptions, like the nightly restart, stay silent.')],
       h('button', { class: 'btn primary', text: 'Save', onclick: async () => { if (await act(() => put('/notifications/settings', { offline_minutes: Number(minutes.value) }), 'Saved')) drawOffline(); } }))];
   });
   const drawDeliveries = () => redraw(deliveries, 'deliveries', true, () => get('/notifications/deliveries?limit=50'), (dels) => [h('h2', { text: 'Deliveries' }), deliveryList(dels, drawDeliveries, '/notifications/deliveries')]);
-  const drawEvents = () => redraw(events, 'events', true, () => get('/events?limit=15'), (evs) => [h('h2', { text: 'Recent events' }), evs.length ? h('div', { class: 'list' }, evs.map((e) => h('div', { class: 'item' }, h('span', { class: 't', text: e.summary }),
+  const drawEvents = () => redraw(events, 'events', true, () => get('/events?limit=15'), (evs) => [h('h2', { text: 'Recent events' }), evs.length ? h('div', { class: 'list timeline' }, evs.map((e) => h('div', { class: 'item' }, h('span', { class: 't', text: e.summary }),
     h('span', { class: 's' }, dt(e.occurred_at), e.type, e.late ? chip('late', 'gray') : null)))) : empty('Nothing happened yet.')]);
   await Promise.all([drawChannels(), drawOffline(), drawDeliveries(), drawEvents()]);
-  root.append(h('h1', { text: 'Notifications' }),
-    h('p', { class: 'sub', text: 'Get an email or a webhook call when something happens. Delivery is in the background and never slows down the charger.' }),
-    channels, offline, deliveries, events);
+  await redraw(root, 'page', true, async () => null, () => [tabs('Settings', 'notifications'),
+    h('div', { class: 'split' }, h('div', { class: 'column' }, channels, deliveries),
+      h('div', { class: 'column' }, offline, events))]);
 }
 export { stateChip };
