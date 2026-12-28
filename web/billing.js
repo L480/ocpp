@@ -1,4 +1,4 @@
-import { redraw, h, get, post, act, toast, confirmBox, field, chip, empty, kwh, eur, ctkwh, dt, download, app, F } from './lib.js';
+import { redraw, h, get, post, act, toast, confirmBox, field, inlineForm, chip, empty, kwh, eur, ctkwh, dt, download, app, F } from './lib.js';
 import { statementCSV, fileName } from './csv.mjs';
 
 export const statusChip = (s) => chip({ open: 'open', paid: 'paid', cancelled: 'cancelled' }[s] || s, { open: 'warn', paid: 'ok', cancelled: 'gray' }[s]);
@@ -26,7 +26,7 @@ export async function list(root, query) {
     const person = h('select', { 'data-testid': 'new-person' }, people.map((p) => h('option', { value: p.id, text: p.archived_at ? p.name + ' (archived)' : p.name })));
     if (query.get('new')) person.value = query.get('new');
     const end = h('input', { type: 'date', value: lastDayOfPreviousMonth(), 'data-testid': 'new-end' });
-    const out = h('div', { 'data-testid': 'new-preview' });
+    const out = h('div', { class: 'stack', 'data-testid': 'new-preview' });
     // the statement is created with exactly what the preview showed: its inputs and the hash of its lines
     const reset = () => redraw(out, 'preview', true, async () => null, () => []);
     person.addEventListener('change', reset);
@@ -48,7 +48,7 @@ export async function list(root, query) {
     if (query.get('new')) setTimeout(preview, 0);
     return [h('h1', { text: 'Billing' }), tabs(''),
       h('div', { class: 'card' }, h('h2', { text: 'New statement' }),
-        people.length ? [h('div', { class: 'form' }, field('Person', person), field('Sessions up to and including', end), h('button', { class: 'btn', 'data-testid': 'new-preview-btn', onclick: preview, text: 'Preview' })), out] : empty('Add a person first.')),
+        people.length ? [inlineForm([field('Person', person), field('Sessions up to and including', end)], h('button', { class: 'btn', 'data-testid': 'new-preview-btn', onclick: preview, text: 'Preview' })), out] : empty('Add a person first.')),
       h('div', { class: 'card' }, h('h2', { text: 'Statements' }), sts.length ? h('div', { class: 'list', 'data-testid': 'statements' }, sts.map((s) => h('a', { class: 'item', href: '#/billing/' + s.id, 'data-testid': 'statement-row' },
         h('span', { class: 't', text: `${s.number} · ${s.person_name}` }), h('span', { class: 'r num', text: eur(s.total_cents) }),
         h('span', { class: 's' }, `up to ${s.period_end}`, `${s.count} sessions · ${kwh(s.total_wh)}`, statusChip(s.status))))) : empty('No statements yet.'))];
@@ -74,10 +74,10 @@ export async function detail(root, id) {
           });
         } }) : null,
         s.status === 'open' ? h('button', { class: 'btn primary', 'data-testid': 'st-paid', text: 'Mark as paid', onclick: act_('paid', 'Marked as paid') }) : null,
-        s.status === 'paid' ? h('button', { class: 'btn', 'data-testid': 'st-unpaid', text: 'Mark as unpaid', onclick: act_('unpaid', 'Marked as unpaid') }) : null,
-        s.status !== 'cancelled' ? h('button', { class: 'btn danger', 'data-testid': 'st-cancel', text: 'Cancel statement', onclick: async () => {
+        s.status === 'paid' ? h('button', { class: 'btn', 'data-testid': 'st-unpaid', text: 'Mark as unpaid', onclick: act_('unpaid', 'Marked as unpaid') }) : null),
+        s.status !== 'cancelled' ? h('div', { class: 'row separate' }, h('button', { class: 'btn small danger', 'data-testid': 'st-cancel', text: 'Cancel statement', onclick: async () => {
           if (await confirmBox('Cancel statement?', 'The sessions become unbilled again and can be put on a new statement. The statement stays in the list as cancelled.', 'Cancel statement', true, async () => { await post(`/statements/${id}/cancel`); toast('Statement cancelled'); })) draw(true);
-        } }) : null))];
+        } })) : null)];
   });
   await draw(true);
 }

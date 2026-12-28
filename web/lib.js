@@ -100,6 +100,10 @@ export function field(label, input, hint) {
   return h('label', { class: 'field' }, h('span', { text: label }), input, hint && h('small', { class: 'sub', text: hint }));
 }
 
+export function inlineForm(fields, ...buttons) {
+  return h('div', { class: 'form inline' }, fields, h('div', { class: 'row end' }, buttons));
+}
+
 export const chip = (text, kind = '') => h('span', { class: 'chip ' + kind, text });
 
 export function empty(text) { return h('p', { class: 'sub empty', text }); }

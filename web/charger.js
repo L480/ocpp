@@ -1,4 +1,4 @@
-import { redraw, clear, h, get, post, patch, put, del, act, toast, dialog, confirmBox, field, chip, empty, dt, F } from './lib.js';
+import { redraw, clear, h, get, post, patch, put, del, act, toast, dialog, confirmBox, field, inlineForm, chip, empty, dt, F } from './lib.js';
 import { chargerCard } from './overview.js';
 import { chargerURL } from './format.mjs';
 import { hooksCard } from './hooks.js';
@@ -13,10 +13,12 @@ export async function render(root) {
       h('h1', { text: 'Charger' }),
       unknown.length ? h('div', { class: 'card' }, h('h2', { text: 'Unknown chargers' }), h('p', { class: 'sub', text: 'These tried to connect but are not set up. Add one to accept it.' }),
         h('div', { class: 'list' }, unknown.map((u) => h('div', { class: 'item' }, h('span', { class: 't mono', text: u.id }), h('span', { class: 'r sub', text: dt(u.last_seen) }),
-          h('span', { class: 's' }, u.remote_addr, `${u.count}×`, h('button', { class: 'linkbtn', text: 'Add', onclick: () => { id.value = u.id; id.focus(); } }),
-            h('button', { class: 'linkbtn', text: 'Dismiss', onclick: async () => { if (await act(() => del('/unknown-charge-points/' + encodeURIComponent(u.id)))) draw(); } })))))) : null,
+          h('span', { class: 's' }, u.remote_addr, `${u.count}×`,
+            h('span', { class: 'row' },
+              h('button', { class: 'btn small', text: 'Add', onclick: () => { id.value = u.id; id.focus(); } }),
+              h('button', { class: 'btn small', text: 'Dismiss', onclick: async () => { if (await act(() => del('/unknown-charge-points/' + encodeURIComponent(u.id)))) draw(); } }))))))) : null,
       cps.map((cp) => section(cp, draw)),
-      h('div', { class: 'card' }, h('h2', { text: 'Add a charger' }), h('div', { class: 'form' }, field('Charge point ID', id, 'Exactly as entered in the charger'), field('Name', name),
+      h('div', { class: 'card' }, h('h2', { text: 'Add a charger' }), inlineForm([field('Charge point ID', id, 'Exactly as entered in the charger'), field('Name', name)],
         h('button', { class: 'btn primary', 'data-testid': 'cp-add', text: 'Add', onclick: async () => {
           if (await act(() => post('/charge-points', { id: id.value, name: name.value }), 'Charger added')) { clear(id, name); draw(); }
         } })))];
@@ -30,7 +32,7 @@ function section(cp, reload) {
   const live = h('div', { 'data-testid': 'live-' + cp.id });
   const drawLive = () => redraw(live, 'live-' + cp.id, true, () => get('/charge-points/' + cp.id), (c) => chargerCard(c, drawLive));
   drawLive();
-  const cfg = h('div');
+  const cfg = h('div', { class: 'stack' });
   const run = (label, path, body, msg) => h('button', { class: 'btn small', 'data-testid': 'cmd-' + path, text: label, onclick: async () => { if (await act(() => post(`/charge-points/${cp.id}/${path}`, body), msg || 'Done')) drawLive(); } });
   async function settings(refresh) {
     const c = await act(() => get(`/charge-points/${cp.id}/config${refresh ? '?refresh=1' : ''}`));
@@ -46,7 +48,7 @@ function section(cp, reload) {
           if (await confirmBox('Apply recommended settings?', `${diff.length} setting${diff.length > 1 ? 's' : ''} will be changed on the charger. Nothing else is touched.`, 'Apply', false, async () => { await post(`/charge-points/${cp.id}/apply-recommended`); toast('Settings applied'); })) settings(true);
         } })),
       h('details', {}, h('summary', { text: `All settings (${c.keys.length})` }), h('div', { class: 'scroll' }, h('table', {}, h('tbody', {}, c.keys.map((k) => h('tr', {}, h('td', { class: 'mono', text: k.key }),
-        h('td', { class: 'mono', text: k.value }), h('td', {}, k.readonly ? chip('read only', 'gray') : h('button', { class: 'linkbtn', text: 'Change', onclick: () => change(k) }))))))))]);
+        h('td', { class: 'mono', text: k.value }), h('td', {}, k.readonly ? chip('read only', 'gray') : h('button', { class: 'btn small', text: 'Change', onclick: () => change(k) }))))))))]);
   }
   async function change(k) {
     const v = h('input', { value: k.value });
@@ -80,14 +82,15 @@ function section(cp, reload) {
       const l = await act(() => get(`/charge-points/${cp.id}/log?limit=40`));
       if (l) await redraw(log, 'log-' + cp.id, true, async () => l, () => l.map((m) => h('div', {}, h('div', { class: 'sub', text: `${dt(m.ts)} ${m.dir} ${m.action}` }), h('pre', { text: m.payload }))));
     } }, h('summary', { text: 'Recent OCPP messages' }), log)),
-    h('div', { class: 'card' }, h('h2', { text: 'Charger settings' }), h('div', { class: 'form' }, field('Name', h('input', { value: cp.name, id: 'cpn-' + cp.id, maxlength: 80, 'data-keep': 'cp-name-' + cp.id })), field('Password', pass, 'Optional. The charger sends it as HTTP Basic auth.'),
-      h('button', { class: 'btn', text: 'Save', onclick: async () => {
+    h('div', { class: 'card' }, h('h2', { text: 'Charger settings' }), inlineForm([field('Name', h('input', { value: cp.name, id: 'cpn-' + cp.id, maxlength: 80, 'data-keep': 'cp-name-' + cp.id })), field('Password', pass, 'Optional. The charger sends it as HTTP Basic auth.')],
+      h('button', { class: 'btn primary', text: 'Save', onclick: async () => {
         const b = { name: document.getElementById('cpn-' + cp.id).value };
         if (pass.value) b.password = pass.value;
         if (await act(() => patch('/charge-points/' + cp.id, b), 'Saved')) { clear(pass, document.getElementById('cpn-' + cp.id)); reload(); }
-      } }),
-      cp.has_password ? h('button', { class: 'btn', text: 'Remove password', onclick: async () => { if (await act(() => patch('/charge-points/' + cp.id, { password: '' }), 'Password removed')) reload(); } }) : null,
-      h('button', { class: 'btn danger', text: 'Delete charger', onclick: async () => {
-        if (await confirmBox('Delete ' + (cp.name || cp.id) + '?', 'Only possible while it has no sessions.', 'Delete', true, async () => { await del('/charge-points/' + cp.id); toast('Deleted'); })) reload();
-      } }))));
+      } })),
+      h('div', { class: 'row separate' },
+        cp.has_password ? h('button', { class: 'btn small danger', text: 'Remove password', onclick: async () => { if (await act(() => patch('/charge-points/' + cp.id, { password: '' }), 'Password removed')) reload(); } }) : null,
+        h('button', { class: 'btn small danger', text: 'Delete charger', onclick: async () => {
+          if (await confirmBox('Delete ' + (cp.name || cp.id) + '?', 'Only possible while it has no sessions.', 'Delete', true, async () => { await del('/charge-points/' + cp.id); toast('Deleted'); })) reload();
+        } }))));
 }
