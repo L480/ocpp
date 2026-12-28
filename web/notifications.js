@@ -1,5 +1,5 @@
 // Notification channels (email, webhook), the delivery log and recent events.
-import { h, redraw, get, post, put, del, act, dialog, confirmBox, field, chip, empty, dt, toast } from './lib.js';
+import { h, redraw, get, post, put, del, act, dialog, confirmBox, field, inlineForm, chip, empty, dt, toast } from './lib.js';
 import { templateEditor, deliveryList, stateChip } from './mail.js';
 
 const VARS_EVENT = [
@@ -109,16 +109,17 @@ export async function render(root) {
     chs.length ? h('div', { class: 'list', 'data-testid': 'channels' }, chs.map((c) => h('div', { class: 'item', 'data-testid': 'channel-row' },
       h('span', { class: 't', text: c.name }), h('span', { class: 'r' }, c.enabled ? chip(c.type, 'ok') : chip('off · ' + c.type, 'gray')),
       h('span', { class: 's' }, `${c.events.length} event${c.events.length === 1 ? '' : 's'}`,
-        h('button', { class: 'linkbtn', text: 'Send test', 'data-testid': 'ch-test', onclick: async () => {
-          const d = await act(() => post(`/notifications/channels/${c.id}/test`));
-          if (d) { toast(d.state === 'sent' ? 'Test delivered' : 'Test: ' + (d.last_error || d.state), d.state === 'sent' ? 'ok' : 'err'); drawDeliveries(); }
-        } }),
-        h('button', { class: 'linkbtn', text: 'Edit', 'data-testid': 'ch-edit', onclick: () => editChannel(c, people, cps, set.event_types, drawChannels) }),
-        h('button', { class: 'linkbtn', text: 'Delete', onclick: async () => { if (await confirmBox('Delete channel?', `“${c.name}” stops receiving events.`, 'Delete', true, async () => { await del('/notifications/channels/' + c.id); toast('Deleted'); })) drawChannels(); } }))))) : empty('No channels yet.')]);
+        h('span', { class: 'row' },
+          h('button', { class: 'btn small', text: 'Send test', 'data-testid': 'ch-test', onclick: async () => {
+            const d = await act(() => post(`/notifications/channels/${c.id}/test`));
+            if (d) { toast(d.state === 'sent' ? 'Test delivered' : 'Test: ' + (d.last_error || d.state), d.state === 'sent' ? 'ok' : 'err'); drawDeliveries(); }
+          } }),
+          h('button', { class: 'btn small', text: 'Edit', 'data-testid': 'ch-edit', onclick: () => editChannel(c, people, cps, set.event_types, drawChannels) }),
+          h('button', { class: 'btn small danger', text: 'Delete', onclick: async () => { if (await confirmBox('Delete channel?', `“${c.name}” stops receiving events.`, 'Delete', true, async () => { await del('/notifications/channels/' + c.id); toast('Deleted'); })) drawChannels(); } })))))) : empty('No channels yet.')]);
   const drawOffline = () => redraw(offline, 'offline', true, () => get('/notifications/settings'), (set) => {
     const minutes = h('input', { type: 'number', min: 1, max: 1440, value: set.offline_minutes, 'data-testid': 'offline-min' });
-    return [h('h2', { text: 'Charger offline' }), h('div', { class: 'form' }, field('Report after (minutes)', minutes, 'Short interruptions, like the nightly restart, stay silent.'),
-      h('button', { class: 'btn', text: 'Save', onclick: async () => { if (await act(() => put('/notifications/settings', { offline_minutes: Number(minutes.value) }), 'Saved')) drawOffline(); } }))];
+    return [h('h2', { text: 'Charger offline' }), inlineForm([field('Report after (minutes)', minutes, 'Short interruptions, like the nightly restart, stay silent.')],
+      h('button', { class: 'btn primary', text: 'Save', onclick: async () => { if (await act(() => put('/notifications/settings', { offline_minutes: Number(minutes.value) }), 'Saved')) drawOffline(); } }))];
   });
   const drawDeliveries = () => redraw(deliveries, 'deliveries', true, () => get('/notifications/deliveries?limit=50'), (dels) => [h('h2', { text: 'Deliveries' }), deliveryList(dels, drawDeliveries, '/notifications/deliveries')]);
   const drawEvents = () => redraw(events, 'events', true, () => get('/events?limit=15'), (evs) => [h('h2', { text: 'Recent events' }), evs.length ? h('div', { class: 'list' }, evs.map((e) => h('div', { class: 'item' }, h('span', { class: 't', text: e.summary }),

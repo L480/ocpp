@@ -51,14 +51,14 @@ export async function list(root, query) {
     }
     more.onclick = () => load(true, true).catch((e) => toast(e.message, 'err')); // the button stays usable
 
-    box.append(h('div', { class: 'form' },
+    box.append(h('div', { class: 'form filters' },
       field('Person', sel('person', [opt('', 'Everyone'), opt('none', 'Unassigned'), ...people.map((p) => opt(p.id, p.name))])),
       field('Card', sel('card_uid', [opt('', 'All cards'), ...cards.map((c) => opt(c.uid, `${c.person_name} · ${c.label || c.uid}`))])),
       field('From', inp('from', 'date')), field('To', inp('to', 'date')),
       field('State', sel('state', [opt('', 'Any'), opt('active', 'Running'), opt('completed', 'Completed'), opt('estimated', 'End estimated'), opt('ignored', 'Ignored')])),
       field('Billing', sel('billed', [opt('', 'Any'), opt('0', 'Not billed'), opt('1', 'Billed')])),
       field('Review', sel('review', [opt('', 'Any'), opt('1', 'Needs review')]))));
-    box.append(totalsEl, h('div', { class: 'row' }, h('button', { class: 'btn small', 'data-testid': 'csv', onclick: async () => {
+    box.append(h('div', { class: 'row between' }, totalsEl, h('button', { class: 'btn small', 'data-testid': 'csv', onclick: async () => {
       const r = await act(() => allSessions(query_()));
       if (r) download(fileName('sessions', f.from, f.to), sessionsCSV(r.items, app.tz));
     } }, 'Download CSV')));

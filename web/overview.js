@@ -8,7 +8,7 @@ export function chargerCard(cp, reload) {
   const x = cp.session;
   const body = [];
   if (x) {
-    body.push(h('div', { class: 'row between' },
+    body.push(h('div', { class: 'row between readings' },
       h('div', {}, h('div', { class: 'big', 'data-testid': 'live-kwh', text: kwh(x.energy_wh) }), h('div', { class: 'sub', text: `${x.person_name || 'Unassigned'} · ${x.card_label || x.uid}` })),
       h('div', { class: 'r' }, h('div', { class: 'big', 'data-testid': 'live-kw', text: x.power_w != null ? (x.power_w / 1000).toFixed(1) + ' kW' : '– kW' }), h('div', { class: 'sub', text: 'for ' + F.duration(x.duration_s) + ' h' }))));
     body.push(h('div', { class: 'row end' },
@@ -57,14 +57,13 @@ export async function render(root) {
     h('div', { class: 'card', 'data-testid': 'this-month' }, h('h2', { text: 'This month' }),
       o.month.people.length ? h('div', { class: 'list' }, o.month.people.map((m) => h('div', { class: 'item' },
         h('span', { class: 't', text: m.name }), h('span', { class: 'r num', text: kwh(m.energy_wh) }),
-        h('span', { class: 's' }, `${m.count} session${m.count === 1 ? '' : 's'} · ${eur(m.amount_cents)}`,
-          m.limit_wh ? [` · limit ${kwh(m.limit_wh)}`] : null),
+        h('span', { class: 's' }, `${m.count} session${m.count === 1 ? '' : 's'} · ${eur(m.amount_cents)}` + (m.limit_wh ? ` · limit ${kwh(m.limit_wh)}` : '')),
         m.limit_wh ? bar(m) : null))) : empty('Nothing charged yet this month.')),
     h('div', { class: 'card', 'data-testid': 'unbilled' }, h('h2', { text: 'Not billed yet' }),
       o.unbilled.length ? h('div', { class: 'list' }, o.unbilled.map((u) => h('div', { class: 'item' },
         h('span', { class: 't', text: u.name }), h('span', { class: 'r num', text: eur(u.amount_cents) }),
         h('span', { class: 's' }, `${u.count} session${u.count === 1 ? '' : 's'} · ${kwh(u.energy_wh)}`, u.no_price ? chip(`${u.no_price} no price`, 'warn') : null,
-          h('a', { href: '#/billing?new=' + u.person_id, text: 'Create statement' }))))) : empty('Everything is billed.')),
+          h('span', { class: 'row' }, h('a', { class: 'btn small', href: '#/billing?new=' + u.person_id, text: 'Create statement' })))))) : empty('Everything is billed.')),
     h('div', { class: 'card' }, h('h2', { text: 'Energy per month' }), monthsChart(o.months))]);
   await draw(true);
   return { poll: () => draw(false) };

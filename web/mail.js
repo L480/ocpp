@@ -1,5 +1,5 @@
 // Billing mails: schedule, template editor with live preview, delivery log.
-import { h, redraw, ui, get, post, put, act, field, chip, empty, dt, eur, toast, confirmBox, app } from './lib.js';
+import { h, redraw, ui, get, post, put, act, field, inlineForm, chip, empty, dt, eur, toast, confirmBox, app } from './lib.js';
 import { tabs } from './billing.js';
 
 export const stateChip = (s) => chip({ sent: 'sent', pending: 'waiting', sending: 'sending', failed: 'failed', unknown: 'unknown', dismissed: 'dismissed', expired: 'expired' }[s] || s,
@@ -79,7 +79,7 @@ export async function render(root) {
       !smtp.configured ? h('div', { class: 'banner bad', 'data-testid': 'smtp-missing' }, h('span', { text: 'Mail is not configured. Set ' + smtp.missing.join(', ') + ' in the container environment.' })) : null,
       h('p', { class: 'sub', text: smtp.configured ? `Sending from ${smtp.from} via ${smtp.host}:${smtp.port} (${smtp.security}).` : 'People with “Monthly mail” on get their statement automatically.' }),
       h('label', { class: 'check' }, on, 'Send statements automatically'),
-      h('div', { class: 'form top' }, field('Day of month', day, 'Bills everything up to the end of the previous month.'), field('Time (' + app.tz + ')', time), field('BCC', bcc, 'Up to 10 addresses get a copy of every statement mail.')),
+      h('div', { class: 'form' }, field('Day of month', day, 'Bills everything up to the end of the previous month.'), field('Time (' + app.tz + ')', time), field('BCC', bcc, 'Up to 10 addresses get a copy of every statement mail.')),
       set.next_run ? h('p', { 'data-testid': 'next-run' }, 'Next run: ', h('b', { text: dt(set.next_run) })) : h('p', { class: 'sub', text: 'Automatic sending is off.' }),
       h('div', { class: 'row end' }, h('button', { class: 'btn', text: 'Dry run', 'data-testid': 'dry-run', onclick: dryRun }), h('button', { class: 'btn primary', text: 'Save', 'data-testid': 'sch-save', onclick: saveSettings })), dry];
   });
@@ -92,7 +92,7 @@ export async function render(root) {
           if (await confirmBox('Reset the mail text?', 'Your changes are replaced by the default text.', 'Reset', true, async () => { await post('/mail/template/reset'); toast('Reset'); })) drawText();
         } }),
         h('button', { class: 'btn primary', text: 'Save text', 'data-testid': 'tpl-save', onclick: () => act(() => put('/mail/template', { subject: editor.subject(), body: editor.body() }), 'Saved') })),
-      h('div', { class: 'form' }, field('Send a test mail to', to), h('button', { class: 'btn', text: 'Send test mail', 'data-testid': 'test-send', disabled: !set.smtp.configured, onclick: async () => {
+      inlineForm([field('Send a test mail to', to)], h('button', { class: 'btn', text: 'Send test mail', 'data-testid': 'test-send', disabled: !set.smtp.configured, onclick: async () => {
         const d = await act(() => post('/mail/test', { to: to.value, subject: editor.subject(), body: editor.body() }));
         if (d) { toast(d.state === 'sent' ? 'Test mail sent' : 'Test mail: ' + (d.last_error || d.state), d.state === 'sent' ? 'ok' : 'err'); drawLog(); }
       } }))];
@@ -112,6 +112,7 @@ export function deliveryList(items, reload, base) {
       d.bcc && d.bcc.length ? 'BCC ' + d.bcc.length : null, d.http_status ? 'HTTP ' + d.http_status : null,
       d.last_error && d.state !== 'sent' ? h('span', { class: 'err', text: d.last_error }) : null, d.warning ? h('span', { class: 'sub', text: '⚠ ' + d.warning }) : null,
       d.state === 'unknown' ? h('span', { class: 'sub', text: 'The server stopped while sending. It may or may not have arrived.' }) : null,
-      ['failed', 'unknown', 'expired'].includes(d.state) ? h('button', { class: 'linkbtn', text: 'Retry', 'data-testid': 'log-retry', onclick: async () => { if (await act(() => post(`${base}/${d.id}/retry`, {}), 'Queued')) reload(); } }) : null,
-      ['failed', 'unknown', 'pending', 'expired'].includes(d.state) ? h('button', { class: 'linkbtn', text: 'Dismiss', 'data-testid': 'log-dismiss', onclick: async () => { if (await act(() => post(`${base}/${d.id}/dismiss`, {}), 'Dismissed')) reload(); } }) : null))));
+      h('span', { class: 'row' },
+        ['failed', 'unknown', 'expired'].includes(d.state) ? h('button', { class: 'btn small', text: 'Retry', 'data-testid': 'log-retry', onclick: async () => { if (await act(() => post(`${base}/${d.id}/retry`, {}), 'Queued')) reload(); } }) : null,
+        ['failed', 'unknown', 'pending', 'expired'].includes(d.state) ? h('button', { class: 'btn small', text: 'Dismiss', 'data-testid': 'log-dismiss', onclick: async () => { if (await act(() => post(`${base}/${d.id}/dismiss`, {}), 'Dismissed')) reload(); } }) : null)))));
 }

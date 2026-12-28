@@ -60,14 +60,15 @@ export function hooksCard(cp) {
       h('span', { class: 't', text: k.name }), h('span', { class: 'r' }, k.broken ? chip(k.broken, 'bad') : k.enabled ? chip('on', 'ok') : chip('off', 'gray')),
       h('span', { class: 's' }, `${k.person_name} · ${k.card_label || k.card_uid}`, multi ? `connector ${k.connector}` : null,
         k.last_used_at ? `${dt(k.last_used_at)}: ${WORDS[k.last_result] || k.last_result}` : 'never called',
-        h('button', { class: 'linkbtn', 'data-testid': 'hook-edit', text: 'Edit', onclick: () => editHook(cp, k, multi, draw) }),
-        h('button', { class: 'linkbtn', 'data-testid': 'hook-rotate', text: 'New token', onclick: async () => {
-          let r;
-          if (await confirmBox('New token?', 'The old token stops working at once.', 'New token', true, async () => { r = await post(`/start-hooks/${k.id}/rotate`); })) { await showToken(r, r.token); draw(); }
-        } }),
-        h('button', { class: 'linkbtn', 'data-testid': 'hook-delete', text: 'Delete', onclick: async () => {
-          if (await confirmBox('Delete start hook?', `“${k.name}” stops working.`, 'Delete', true, async () => { await del('/start-hooks/' + k.id); toast('Deleted'); })) draw();
-        } }))))) : empty('No start hooks yet.')]);
+        h('span', { class: 'row' },
+          h('button', { class: 'btn small', 'data-testid': 'hook-edit', text: 'Edit', onclick: () => editHook(cp, k, multi, draw) }),
+          h('button', { class: 'btn small', 'data-testid': 'hook-rotate', text: 'New token', onclick: async () => {
+            let r;
+            if (await confirmBox('New token?', 'The old token stops working at once.', 'New token', true, async () => { r = await post(`/start-hooks/${k.id}/rotate`); })) { await showToken(r, r.token); draw(); }
+          } }),
+          h('button', { class: 'btn small danger', 'data-testid': 'hook-delete', text: 'Delete', onclick: async () => {
+            if (await confirmBox('Delete start hook?', `“${k.name}” stops working.`, 'Delete', true, async () => { await del('/start-hooks/' + k.id); toast('Deleted'); })) draw();
+          } })))))) : empty('No start hooks yet.')]);
   draw();
   return box;
 }
