@@ -11,6 +11,11 @@ const P = {
   check: 'M5 12.5 10 17.5 19 7',
   download: 'M12 4v11M7.5 11 12 15.5 16.5 11M5 20h14',
   plus: 'M12 5v14M5 12h14',
+  next: 'M9 5l7 7-7 7',
+  filter: 'M3 5h18l-7 8v6l-4 2v-8z',
+  card: 'M3 5h18v14H3zM3 10h18M6 15h4',
+  empty: 'M4 13 6.5 5h11L20 13v6H4zM4 13h5l1 2.5h4l1-2.5h5',
+  webhook: 'M9 14l6-5M10 8l3-3a4 4 0 0 1 6 6l-3 3M14 16l-3 3a4 4 0 0 1-6-6l3-3',
   back: 'M15 5 8 12l7 7',
 };
 export function icon(name, size = 22) {
@@ -40,7 +45,7 @@ export const logo = () => {
   for (const [k, v] of [['width', 24], ['height', 24], ['rx', 6], ['class', 'logobg']]) r.setAttribute(k, v);
   const p = document.createElementNS('http://www.w3.org/2000/svg', 'path');
   p.setAttribute('d', 'M13.2 3.5 6.5 13h4.3l-1 7.5 7.7-10.2h-4.6z');
-  p.setAttribute('fill', '#fff');
+  p.setAttribute('fill', 'var(--on-primary)');
   s.append(r, p);
   return s;
 };

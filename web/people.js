@@ -1,4 +1,5 @@
-import { redraw, clear, h, get, post, patch, del, act, toast, dialog, confirmBox, field, inlineForm, chip, empty, kwh, ctkwh, dt, app, F } from './lib.js';
+import { icon } from './icons.js';
+import { pagehead, measured, redraw, clear, h, get, post, patch, del, act, toast, dialog, confirmBox, field, inlineForm, chip, empty, kwh, ctkwh, dt, app, F } from './lib.js';
 
 const today = () => F.dateOnly(new Date().toISOString(), app.tz);
 
@@ -16,7 +17,7 @@ export function priceHistory(scope, ref, { inherit = null, changed = null } = {}
           h('span', { class: 'row' },
             h('button', { class: 'btn small', text: 'Edit', onclick: () => edit(p) }),
             h('button', { class: 'btn small danger', text: 'Delete', onclick: () => remove(p) }))))))
-        : empty(scope === 'default' ? 'No price yet.' : inherit ? `Using ${inherit.text}${inherit.price_e4 != null ? ': ' + ctkwh(inherit.price_e4) : ''}.` : 'Using the default price.'),
+        : scope === 'default' ? empty('No price yet.') : h('p', { class: 'sub' }, inherit ? `Using ${inherit.text}${inherit.price_e4 != null ? ': ' + ctkwh(inherit.price_e4) : ''}.` : 'Using the default price.'),
       form()];
   });
   const again = () => (changed || draw)();
@@ -139,20 +140,20 @@ export async function render(root, args, extra = mailExtra) {
     const addPerson = async () => {
       if (await act(() => post('/people', { name: newName.value }), 'Person added')) { clear(newName); draw(); }
     };
-    return [
-      h('h1', { text: 'People & cards' }),
+    const left = h('div', { class: 'column' },
       rejected.length ? h('div', { class: 'card', 'data-testid': 'rejected' }, h('h2', { text: 'Unknown cards' }), h('p', { class: 'sub', text: 'Held to the reader but not known yet. Assign one to a person to let it charge.' }),
         h('div', { class: 'list' }, rejected.map((t) => h('div', { class: 'item' }, h('span', { class: 't mono', text: t.uid }), h('span', { class: 'r sub', text: dt(t.last_seen) }),
           h('span', { class: 's' }, `${t.count}×`, t.charge_point,
             h('span', { class: 'row' },
               people.length ? h('button', { class: 'btn small', 'data-testid': 'assign', text: 'Assign…', onclick: () => assignDialog(t, people, draw) }) : 'Add a person first',
               h('button', { class: 'btn small', text: 'Dismiss', onclick: async () => { if (await act(() => del('/rejected-tags/' + encodeURIComponent(t.uid)))) draw(); } }))))))) : null,
-      h('div', { class: 'card' }, h('h2', { text: 'Default price' }), h('p', { class: 'sub', text: 'Used when neither the person nor the card has its own price. Old sessions keep the price that was valid when they started.' }), priceHistory('default', 0, { changed: draw })),
-      h('div', { class: 'card' }, h('h2', { text: 'Add a person' }), h('div', { class: 'row single' }, h('div', { class: 'grow' }, newName), h('button', { class: 'btn primary', 'data-testid': 'add-person', text: 'Add', onclick: addPerson }))),
-      people.length ? people.map((p) => personCard(p, cards.filter((c) => c.person_id === p.id), people, draw, extra, def)) : h('div', { class: 'card' }, empty('No people yet.')),
-      archived.length ? h('div', { class: 'card' }, h('h2', { text: 'Archived' }), h('div', { class: 'list' }, archived.map((p) => h('div', { class: 'item' }, h('span', { class: 't', text: p.name }),
+      people.length ? people.map((p) => personCard(p, cards.filter((c) => c.person_id === p.id), people, draw, extra, def)) : h('div', { class: 'card' }, empty('No people yet.')));
+    const add = h('div', { class: 'card' }, h('h2', { text: 'Add a person' }), h('div', { class: 'row single' }, h('div', { class: 'grow' }, newName), h('button', { class: 'btn primary', 'data-testid': 'add-person', text: 'Add', onclick: addPerson })));
+    const price = h('div', { class: 'card' }, h('h2', { text: 'Default price' }), h('p', { class: 'sub', text: 'Used when neither the person nor the card has its own price. Old sessions keep the price that was valid when they started.' }), def != null ? measured(ctkwh(def)) : null, priceHistory('default', 0, { changed: draw }));
+    const archivedCard = archived.length ? h('div', { class: 'card' }, h('h2', { text: 'Archived' }), h('div', { class: 'list' }, archived.map((p) => h('div', { class: 'item' }, h('span', { class: 't', text: p.name }),
         h('span', { class: 's' }, h('span', { class: 'row' },
-          h('button', { class: 'btn small', text: 'Unarchive', 'data-testid': 'unarchive', onclick: async () => { if (await act(() => patch('/people/' + p.id, { archived: false }), 'Restored')) draw(); } }))))))) : null];
+          h('button', { class: 'btn small', text: 'Unarchive', 'data-testid': 'unarchive', onclick: async () => { if (await act(() => patch('/people/' + p.id, { archived: false }), 'Restored')) draw(); } }))))))) : null;
+    return [pagehead('People & cards'), h('div', { class: 'split' }, left, h('div', { class: 'column' }, add, price)), archivedCard];
   });
   await draw();
 }
@@ -163,16 +164,20 @@ function personCard(p, cards, people, reload, extra, def) {
   const uid = h('input', { placeholder: 'Card number (UID)', class: 'mono', 'data-testid': 'card-uid-' + p.id, 'data-keep': 'card-uid-' + p.id });
   const lab = h('input', { placeholder: 'Label', maxlength: 80, 'data-testid': 'card-label-' + p.id, 'data-keep': 'card-label-' + p.id });
   return h('div', { class: 'card', 'data-testid': 'person-' + p.name },
-    h('div', { class: 'row between' }, h('div', {}, h('b', { text: p.name }), p.note ? h('div', { class: 'sub', text: p.note }) : null),
+    h('div', { class: 'row identity' },
+      h('span', { class: 'avatar', 'aria-hidden': 'true', text: Array.from(p.name)[0]?.toUpperCase() }),
+      h('div', {}, h('b', { text: p.name }), p.note ? h('div', { class: 'sub', text: p.note }) : null),
+      viaPerson.price_e4 != null ? h('span', { class: 'sub num', text: ctkwh(viaPerson.price_e4) }) : null,
       h('div', { class: 'row' }, !p.active ? chip('inactive', 'bad') : null, p.monthly_limit_wh ? chip('limit ' + kwh(p.monthly_limit_wh), 'gray') : null, extra ? extra.chips(p) : null,
-        h('button', { class: 'btn small', text: 'Edit', 'data-testid': 'edit-person', onclick: () => personEdit(p, reload, extra) }),
-        h('button', { class: 'btn small danger', text: 'Archive', onclick: async () => {
+        h('button', { class: 'btn ghost small', text: 'Edit', 'data-testid': 'edit-person', onclick: () => personEdit(p, reload, extra) }),
+        h('button', { class: 'btn ghost small danger', text: 'Archive', onclick: async () => {
           if (await confirmBox('Archive ' + p.name + '?', 'Their cards stop working. Sessions and statements are kept.', 'Archive', true, async () => { await patch('/people/' + p.id, { archived: true }); toast('Archived'); })) reload();
         } }))),
     h('h3', { text: 'Cards' }),
-    cards.length ? h('div', { class: 'list' }, cards.map((c) => h('div', { class: 'item', 'data-testid': 'card-row' },
-      h('span', { class: 't' }, c.label || 'Card', ' ', h('span', { class: 'mono sub', text: c.uid })), h('span', { class: 'r' }, c.status === 'blocked' ? chip('blocked', 'bad') : chip('active', 'ok')),
-      h('span', { class: 's' }, c.kind === 'digital' ? chip('digital', 'gray') : null, c.valid_until ? 'until ' + F.lastDay(c.valid_until, app.tz) : null,
+    cards.length ? h('div', { class: 'list cards' }, cards.map((c) => h('div', { class: 'item', 'data-testid': 'card-row' },
+      h('span', { class: 't' }, icon('card', 18), c.label || 'Card', ' ', h('span', { class: 'mono sub', text: c.uid })), h('span', { class: 'r' }, c.status === 'blocked' ? chip('blocked', 'bad') : chip('active', 'ok'),
+        c.kind === 'digital' ? chip('digital', 'gray') : null),
+      h('span', { class: 's' }, c.valid_until ? 'until ' + F.lastDay(c.valid_until, app.tz) : null,
         h('span', { class: 'row' },
           h('button', { class: 'btn small', text: c.status === 'blocked' ? 'Unblock' : 'Block', 'data-testid': 'toggle-card', onclick: async () => { if (await act(() => patch('/cards/' + c.id, { status: c.status === 'blocked' ? 'active' : 'blocked' }))) reload(); } }),
           h('button', { class: 'btn small', text: 'Edit', onclick: () => cardEdit(c, people, reload) }),
@@ -181,5 +186,5 @@ function personCard(p, cards, people, reload, extra, def) {
     inlineForm([field('New card', uid), field('Label', lab)],
       h('button', { class: 'btn', text: 'Digital card', onclick: async () => { const c = await act(() => post('/cards/digital', { person_id: p.id, label: lab.value || 'Remote start' })); if (c) { toast('Created ' + c.uid); clear(lab); reload(); } } }),
       h('button', { class: 'btn', 'data-testid': 'add-card', text: 'Add card', onclick: async () => { if (await act(() => post('/cards', { uid: uid.value, label: lab.value, person_id: p.id }), 'Card added')) { clear(uid, lab); reload(); } } })),
-    h('details', { 'data-open': 'price-person' + p.id }, h('summary', { text: `Price for ${p.name}` }), h('p', { class: 'sub', text: 'Overrides the default price for all cards of this person.' }), priceHistory('person', p.id, { inherit: dflt, changed: reload })));
+    h('details', { class: 'separate', 'data-open': 'price-person' + p.id }, h('summary', { text: `Price for ${p.name}` }), h('p', { class: 'sub', text: 'Overrides the default price for all cards of this person.' }), priceHistory('person', p.id, { inherit: dflt, changed: reload })));
 }

@@ -18,7 +18,7 @@ function niceMax(v) {
 
 // redraws the svg whenever the container width changes so text keeps its size
 function responsive(build) {
-  const box = h('div');
+  const box = h('div', { class: 'plot' });
   let w = 0;
   new ResizeObserver(() => {
     const nw = Math.round(box.clientWidth);
@@ -43,13 +43,19 @@ const hideTip = () => { if (tip) tip.hidden = true; };
 const monthLabel = (k) => ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][Number(k.slice(5)) - 1];
 
 // months: {keys: ['2026-01', ...], people: [{person_id, name, energy_wh: [..12]}]}
+export function personColor(months, id) {
+  const slot = months.people.map((p) => p.person_id).filter(Boolean).sort((a, b) => a - b).indexOf(id);
+  return 'c' + (slot < 0 || slot >= 7 ? 8 : slot + 1);
+}
+
 export function monthsChart(months) {
   const keys = months.keys;
   const slots = [];
   let other = null;
   const people = [...months.people].sort((a, b) => a.person_id - b.person_id);
   for (const p of people) {
-    if (p.person_id !== 0 && slots.length < 7) slots.push({ name: p.name, cls: 'c' + (slots.length + 1), wh: p.energy_wh });
+    const cls = personColor(months, p.person_id);
+    if (cls !== 'c8') slots.push({ name: p.name, cls, wh: p.energy_wh });
     else {
       other = other || { name: p.person_id === 0 ? 'Unassigned' : 'Other', cls: 'c8', wh: Array(keys.length).fill(0) };
       if (p.person_id !== 0) other.name = 'Other';
@@ -83,7 +89,7 @@ export function monthsChart(months) {
         svg.append(el('path', { class: 'seg ' + s.cls, d: `M${x},${yy + hh}V${yy + r}Q${x},${yy} ${x + r},${yy}H${x + bw - r}Q${x + bw},${yy} ${x + bw},${yy + r}V${yy + hh}Z` }));
       } else svg.append(el('rect', { class: 'seg ' + s.cls, x, y: y1 + (y0 - y1 - hh), width: bw, height: hh }));
     });
-    svg.append(el('text', { class: 'ax', x: x + bw / 2, y: H - 7, 'text-anchor': 'middle' }, monthLabel(k)));
+    svg.append(el('text', { class: 'ax', x: x + bw / 2, y: H - 7, 'text-anchor': 'middle' }, cw < 26 ? monthLabel(k)[0] : monthLabel(k)));
     const hit = el('rect', { x: L + cw * i, y: T, width: cw, height: ph + B, fill: 'transparent', 'data-month': k });
     const lines = () => [k, ...slots.filter((s) => s.wh[i] > 0).map((s) => `${s.name}: ${kwh(s.wh[i])}`), `Total: ${kwh(totals[i])}`];
     hit.addEventListener('pointermove', (ev) => showTip(ev, lines()));
@@ -93,11 +99,11 @@ export function monthsChart(months) {
   return svg;
   };
   const legend = h('div', { class: 'legend' }, slots.map((s) => h('span', {}, h('i', { class: s.cls }), s.name)));
-  const table = h('details', {}, h('summary', { text: 'Show as table' }),
+  const table = h('details', { 'data-open': 'chart' }, h('summary', { text: 'Show as table' }),
     h('div', { class: 'scroll' }, h('table', {},
       h('thead', {}, h('tr', {}, h('th', { text: 'Month' }), slots.map((s) => h('th', { class: 'r', text: s.name })), h('th', { class: 'r', text: 'Total' }))),
       h('tbody', {}, keys.map((k, i) => h('tr', {}, h('td', { text: k }), slots.map((s) => h('td', { class: 'r num', text: F.kwh(s.wh[i]) })), h('td', { class: 'r num', text: F.kwh(totals[i]) })))))));
-  return h('div', { class: 'chart' }, responsive(build), slots.length ? legend : null, table);
+  return h('div', { class: 'chart monthly' }, responsive(build), slots.length ? legend : null, table);
 }
 
 // points: [{ts, power_w, energy_wh}]

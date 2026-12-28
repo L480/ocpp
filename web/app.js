@@ -20,10 +20,12 @@ function parse() {
 }
 
 function drawNav(active) {
+  $('#badges').replaceChildren(h('a', { href: '#/notifications', 'aria-label': 'Notifications',
+    'data-testid': 'tab-notifications', 'aria-current': active === 'notifications' ? 'page' : null }, icon('bell')));
   const items = NAV.map(([k, t, i]) => ({ k, t, i }));
-  $('#nav').replaceChildren(h('div', { class: 'navlist' }, items.map(({ k, t, i }) => h('a', { class: 'navitem' + (k === active ? ' active' : ''), href: '#/' + k, 'data-testid': 'nav-' + (k || 'overview') }, icon(i), t))),
+  $('#nav').replaceChildren(h('div', { class: 'navlist' }, items.map(({ k, t, i }) => h('a', { class: 'navitem' + (k === active ? ' active' : ''), 'aria-current': k === active ? 'page' : null, href: '#/' + k, 'data-testid': 'nav-' + (k || 'overview') }, icon(i, 20), t))),
     h('p', { class: 'sub' }, 'v' + app.version));
-  $('#tabbar').replaceChildren(...items.map(({ k, t, i }) => h('a', { class: k === active ? 'active' : '', href: '#/' + k, 'data-testid': 'tab-' + (k || 'overview') }, icon(i), h('span', { text: t.replace(' & cards', '') }))));
+  $('#tabbar').replaceChildren(...items.filter(({ k }) => k !== 'notifications').map(({ k, t, i }) => h('a', { class: k === active ? 'active' : '', 'aria-current': k === active ? 'page' : null, href: '#/' + k, 'data-testid': 'tab-' + (k || 'overview') }, icon(i, 20), h('span', { text: t.replace(' & cards', '') }))));
 }
 
 async function route() {
@@ -31,6 +33,9 @@ async function route() {
   const r = parse();
   const known = NAV.some(([k]) => k === r.name);
   const name = known ? r.name : '';
+  const title = name === 'sessions' && r.rest.length ? 'Session' :
+    name === 'billing' && r.rest.length ? (r.rest[0] === 'mail' ? 'Mails' : 'Statement') : NAV.find(([k]) => k === name)[1];
+  document.title = title + ' · Plugkeeper';
   drawNav(name);
   // every route gets its own container, so a slow poll of the page we left can't draw over the new one
   const view = h('div', { id: 'view', 'data-route': my });
@@ -52,6 +57,7 @@ async function route() {
 }
 
 async function main() {
+  $('#skip').onclick = (event) => { event.preventDefault(); $('#main').focus(); };
   for (const id of ['brandTop', 'brandSide']) $('#' + id).replaceChildren(logo(), h('span', { text: 'Plugkeeper' }));
   try {
     const m = await get('/meta');

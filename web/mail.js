@@ -1,5 +1,6 @@
 // Billing mails: schedule, template editor with live preview, delivery log.
-import { h, redraw, ui, get, post, put, act, field, inlineForm, chip, empty, dt, eur, toast, confirmBox, app } from './lib.js';
+import { icon } from './icons.js';
+import { pagehead, h, redraw, ui, get, post, put, act, field, inlineForm, chip, empty, dt, eur, toast, confirmBox, app } from './lib.js';
 import { tabs } from './billing.js';
 
 export const stateChip = (s) => chip({ sent: 'sent', pending: 'waiting', sending: 'sending', failed: 'failed', unknown: 'unknown', dismissed: 'dismissed', expired: 'expired' }[s] || s,
@@ -43,10 +44,10 @@ export function templateEditor({ scope, subject, body, defaults, vars, extra }) 
   subj.addEventListener('input', later);
   text.addEventListener('input', later);
   setTimeout(preview, 0);
-  const node = h('div', { class: 'stack' }, field('Subject', subj), field('Body (HTML, Jinja2)', text),
+  const node = h('div', { class: 'stack editor' }, h('div', { class: 'stack' }, field('Subject', subj), field('Body (HTML, Jinja2)', text),
     h('details', {}, h('summary', { text: 'Available variables' }), h('table', { class: 'vars' }, h('tbody', {}, vars.map(([k, d]) => h('tr', {}, h('td', { class: 'mono', text: k }), h('td', { class: 'sub', text: d }))))),
       h('p', { class: 'sub', text: 'Example: {{ statement.total|money }} or {% for s in sessions %}…{% endfor %}. Unknown variables are an error, so typos show up here.' })),
-    err, psub, frame);
+    err), h('div', { class: 'stack' }, psub, frame));
   return {
     node, preview, subject: () => subj.value, body: () => text.value,
     reset: () => { subj.value = defaults.subject; text.value = defaults.body; preview(); },
@@ -99,8 +100,7 @@ export async function render(root) {
   });
   const drawLog = () => redraw(logCard, 'log', true, () => get('/mail/log'), (log) => [h('h2', { text: 'Delivery log' }), deliveryList(log, drawLog, '/mail')]);
   await Promise.all([drawSchedule(), drawText(), drawLog()]);
-  root.prepend(h('h1', { text: 'Billing' }), tabs('mail'));
-  root.append(schedule, text, logCard);
+  await redraw(root, 'page', true, async () => null, () => [pagehead('Billing'), tabs('mail'), schedule, text, logCard]);
 }
 
 // list of deliveries with retry / dismiss for the ones that need attention
@@ -110,7 +110,7 @@ export function deliveryList(items, reload, base) {
     h('span', { class: 't', text: d.type === 'webhook' ? (d.channel_name || 'Webhook') + ' · ' + (d.event_type || 'test') : `${d.recipient} · ${d.subject}` }), h('span', { class: 'r' }, stateChip(d.state)),
     h('span', { class: 's' }, dt(d.sent_at || d.created_at), d.trigger !== 'event' ? d.trigger : null, d.attempts > 1 ? `${d.attempts} attempts` : null,
       d.bcc && d.bcc.length ? 'BCC ' + d.bcc.length : null, d.http_status ? 'HTTP ' + d.http_status : null,
-      d.last_error && d.state !== 'sent' ? h('span', { class: 'err', text: d.last_error }) : null, d.warning ? h('span', { class: 'sub', text: '⚠ ' + d.warning }) : null,
+      d.last_error && d.state !== 'sent' ? h('span', { class: 'err', text: d.last_error }) : null, d.warning ? h('span', { class: 'row sub' }, icon('warn', 16), d.warning) : null,
       d.state === 'unknown' ? h('span', { class: 'sub', text: 'The server stopped while sending. It may or may not have arrived.' }) : null,
       h('span', { class: 'row' },
         ['failed', 'unknown', 'expired'].includes(d.state) ? h('button', { class: 'btn small', text: 'Retry', 'data-testid': 'log-retry', onclick: async () => { if (await act(() => post(`${base}/${d.id}/retry`, {}), 'Queued')) reload(); } }) : null,

@@ -3,17 +3,21 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#1d5fd6">
+<meta name="theme-color" media="(prefers-color-scheme: light)" content="#ffffff">
+<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0f2029">
+<link rel="preload" href="fonts/fira-sans-400.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/fira-code.woff2" as="font" type="font/woff2" crossorigin>
 <meta name="color-scheme" content="light dark">
 <title>Plugkeeper</title>
 <link rel="icon" href="logo.svg" type="image/svg+xml">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
+<a id="skip" href="#main">Skip to content</a>
 <header id="topbar"><span class="brand" id="brandTop"></span><span id="badges"></span></header>
-<aside id="side"><div class="sidein"><div class="brand" id="brandSide"></div><nav id="nav"></nav></div></aside>
-<main id="main"><div id="banners"></div><div id="view"></div></main>
-<nav id="tabbar"></nav>
+<aside id="side"><div class="sidein"><div class="brand" id="brandSide"></div><nav aria-label="Main" id="nav"></nav></div></aside>
+<main tabindex="-1" id="main"><div id="banners"></div><div id="view"></div></main>
+<nav aria-label="Main" id="tabbar"></nav>
 <div id="toasts" aria-live="polite"></div>
 <noscript>This app needs JavaScript.</noscript>
 <script type="module" src="app.js"></script>

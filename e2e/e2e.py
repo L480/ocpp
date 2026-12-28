@@ -492,7 +492,7 @@ def run(pw, kind, tag, vp):
     @step(f"{kind}: a dialog stays open with its error and its input")
     def dialog_error():
         go("people")
-        pg.get_by_test_id("price-row").first.get_by_text("Edit").click()
+        pg.get_by_test_id("prices-default").get_by_test_id("price-row").first.get_by_text("Edit").click()
         box = pg.get_by_test_id("dialog").get_by_placeholder("ct/kWh")
         box.fill("not a price")
         pg.get_by_test_id("dlg-ok").click()
