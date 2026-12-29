@@ -1,5 +1,5 @@
 // Start hooks of one charger: another system starts a charge with one HTTP call.
-import { h, redraw, get, post, patch, del, act, toast, dialog, confirmBox, field, chip, empty, dt } from './lib.js';
+import { h, redraw, get, post, patch, del, act, toast, dialog, confirmBox, field, chip, dt } from './lib.js';
 
 const WORDS = { started: 'started', already_started: 'already started', busy: 'busy', not_plugged_in: 'not plugged in', card_refused: 'card refused', rejected: 'charger rejected it', offline: 'charger offline', error: 'error' };
 
@@ -18,7 +18,7 @@ async function showToken(hook, token) {
       toast('Press Ctrl+C to copy');
     }
   } });
-  await dialog('Token for ' + hook.name, h('div', { class: 'stack' }, h('p', { text: 'Copy it now, it is not shown again.' }), pre, h('div', { class: 'row end' }, copy)), 'Done', async () => {}, false, true);
+  await dialog('Token for ' + hook.name, h('div', { class: 'stack' }, h('p', { text: 'Copy it now, it is not shown again.' }), pre, h('div', { class: 'row end' }, copy)), 'Done', async () => {}, false, null);
 }
 
 async function editHook(cp, hook, multi, reload) {
@@ -68,7 +68,7 @@ export function hooksCard(cp) {
           } }),
           h('button', { class: 'btn small danger', 'data-testid': 'hook-delete', text: 'Delete', onclick: async () => {
             if (await confirmBox('Delete start hook?', `“${k.name}” stops working.`, 'Delete', true, async () => { await del('/start-hooks/' + k.id); toast('Deleted'); })) draw();
-          } })))))) : empty('No start hooks yet.')]);
+          } })))))) : null]);
   draw();
   return box;
 }

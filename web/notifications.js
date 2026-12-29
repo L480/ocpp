@@ -127,11 +127,10 @@ export async function render(root) {
       h('button', { class: 'btn primary', text: 'Save', onclick: async () => { if (await act(() => put('/notifications/settings', { offline_minutes: Number(minutes.value) }), 'Saved')) drawOffline(); } }))];
   });
   const drawDeliveries = () => redraw(deliveries, 'deliveries', true, () => get('/notifications/deliveries?limit=50'), (dels) => [h('h2', { text: 'Deliveries' }), deliveryList(dels, drawDeliveries, '/notifications/deliveries')]);
-  const drawEvents = () => redraw(events, 'events', true, () => get('/events?limit=15'), (evs) => [h('h2', { text: 'Recent events' }), evs.length ? h('div', { class: 'list timeline' }, evs.map((e) => h('div', { class: 'item' }, h('span', { class: 't', text: e.summary }),
+  const drawEvents = () => redraw(events, 'events', true, () => get('/events?limit=8'), (evs) => [h('h2', { text: 'Recent events' }), evs.length ? h('div', { class: 'list timeline' }, evs.map((e) => h('div', { class: 'item' }, h('span', { class: 't', text: e.summary }),
     h('span', { class: 's' }, dt(e.occurred_at), e.type, e.late ? chip('late', 'gray') : null)))) : empty('Nothing happened yet.')]);
   await Promise.all([drawChannels(), drawOffline(), drawDeliveries(), drawEvents()]);
   await redraw(root, 'page', true, async () => null, () => [tabs('Settings', 'notifications'),
-    h('div', { class: 'split' }, h('div', { class: 'column' }, channels, deliveries),
-      h('div', { class: 'column' }, offline, events))]);
+    h('div', { class: 'split' }, channels, offline, deliveries, events)]);
 }
 export { stateChip };

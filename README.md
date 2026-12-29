@@ -20,7 +20,7 @@ RFID cards, a gapless charging log, price history and a REST API. One container,
 - **Charging log**: a session is stored before the charger gets its answer. Outages, restarts and repeated messages never lose or double an energy reading.
 - **Cards and remote start**: known cards charge, unknown ones are listed so you can assign them with one click. Start or stop a charge from the UI, optional monthly kWh limit per person.
 - **Start hooks**: another system starts a charge with one HTTP call and a token that can only use one card on one connector ([docs/api.md](docs/api.md#start-hooks)).
-- **Works offline**: chargers authorize from their own card list while the backend is away (*Settings → Charger → OCPP configuration → Apply recommended*) and replay what they queued, with the original times.
+- **Works offline**: chargers authorize from their own card list while the backend is away (*Settings → Charger → ⋯ → OCPP configuration → Apply recommended*) and replay what they queued, with the original times.
 - **REST API** for everything, e.g. all sessions of a card in a period ([docs/api.md](docs/api.md)).
 - **Prices with history**: ct/kWh per default, person or card. A new electricity provider only applies from its start date, old sessions keep their price.
 - **Notifications and metrics**: email or signed webhook ([docs/notifications.md](docs/notifications.md)), Prometheus [metrics](docs/metrics.md).

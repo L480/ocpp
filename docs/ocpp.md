@@ -14,7 +14,7 @@ In the charger's OCPP settings:
 | Without an id field | Put the id into the URL instead: `ws://<host>:8887/<ChargePointId>` (no `/` at the end) |
 | Password | Optional. If you set one in the UI, enter the same as HTTP Basic password (security profile 1) |
 
-An unknown id is refused and shows up under *Settings → Charger → Unknown chargers*, one click adds it.
+An unknown id is refused and shows up under *Settings → Charger → Unknown chargers*, *Add* takes the id over.
 The charger port serves nothing but WebSocket, never the UI or API. Don't expose it to the internet: with profile 1 the password travels in clear text.
 
 ## What the server does
@@ -40,7 +40,7 @@ Chargers queue transaction messages while offline and replay them with their ori
 * if the stop message never arrives, the session is closed from the last meter reading and flagged *needs review*. That is a guess: any message with a later receive time (a reading, a stop) takes it back and the session runs again.
 
 Cards are checked against the charger's local list while offline. That needs `LocalAuthListEnabled` and `LocalAuthorizeOffline` set to `true` on the charger;
-*Settings → Charger → OCPP configuration → Apply recommended* does that after you confirm, and nothing else is changed without a click.
+*Settings → Charger → ⋯ → OCPP configuration → Apply recommended* does that after you confirm, and nothing else is changed without a click.
 
 ## Meter gaps
 
