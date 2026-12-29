@@ -16,6 +16,7 @@ const P = {
   empty: 'M4 13 6.5 5h11L20 13v6H4zM4 13h5l1 2.5h4l1-2.5h5',
   webhook: 'M9 14l6-5M10 8l3-3a4 4 0 0 1 6 6l-3 3M14 16l-3 3a4 4 0 0 1-6-6l3-3',
   back: 'M15 5 8 12l7 7',
+  more: 'M5 12h.01M12 12h.01M19 12h.01',
 };
 export function icon(name, size = 22) {
   const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg');

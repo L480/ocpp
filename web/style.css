@@ -87,6 +87,9 @@ h2,h3{font-size:16px}
 .field{display:flex;flex-direction:column;gap:var(--xs);font-size:.875rem;min-width:0}
 .field>span{color:var(--muted)}
 input,select,textarea{width:100%;min-width:0;height:var(--control);padding:6px 10px;border-radius:8px;border:1px solid var(--control-line);background:var(--card);font-size:1rem}
+/* iOS forces its own box size on native date fields, they grow out of the form */
+input:is([type=date],[type=time],[type=datetime-local]){-webkit-appearance:none;appearance:none}
+input::-webkit-date-and-time-value{text-align:start}
 input[type=checkbox]{margin:0;flex:none;width:20px;height:20px}
 textarea{height:auto;font-family:var(--mono);font-size:.85rem;min-height:140px;resize:vertical}
 .check{display:flex;min-height:var(--control);gap:var(--sm);align-items:center;font-size:.95rem}
@@ -210,6 +213,11 @@ body{font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
 .btn.ghost,.item .btn.small:not(.primary){border-color:transparent;background:transparent;color:var(--primary)}
 .item .btn.small.danger,.btn.ghost.danger{color:var(--danger)}
 input{accent-color:var(--primary)}
+.btn.more{width:var(--control);min-width:0;padding:0;color:var(--muted)}
+.btn.more svg{margin:0;color:inherit;stroke-width:3}
+.menu{position:absolute;inset:auto;margin:0;min-width:160px;padding:4px;border:1px solid var(--line);border-radius:var(--radius);background:var(--card);color:var(--text);box-shadow:0 4px 16px rgba(0,0,0,.18)}
+.menu button{display:block;width:100%;min-height:var(--control);padding:6px 12px;border:0;border-radius:6px;background:none;font-size:1rem;text-align:start;white-space:nowrap}
+.menu .danger{color:var(--danger)}
 .empty{display:grid;place-items:center;gap:8px;text-align:center;padding:24px}
 .empty+.btn{justify-self:center}
 .card:has(>details:only-child){padding-block:8px}
@@ -365,23 +373,21 @@ h1 .mono{font-size:1em}
 .totals .tile,.four .tile{align-content:start}
 .identity b{font-size:18px}
 .avatar{display:grid;place-items:center;flex:none;width:40px;height:40px;border-radius:50%;background:var(--primary-soft);color:var(--primary);font-weight:600}
-.identity>.row{margin:0 -10px 0 auto}
+.identity{display:grid;grid-template-columns:auto minmax(0,1fr) auto auto}
+.identity>.more{grid-area:1/4;justify-self:end;margin-right:-10px}
 .cards{border:1px solid var(--line);border-radius:8px;background:var(--sunken);padding:12px}
 .cards .item .t{font-weight:500}
 .cards>.item>.r{display:flex;flex-wrap:wrap;justify-content:end;gap:4px}
 .cards svg{vertical-align:middle;margin-right:8px;color:var(--muted)}
-.cards .s details{width:100%}
-.cards .item>.s{gap:4px}
-@container(width >= 560px){
-  .cards>.item{grid-template-columns:1fr auto auto}
-  .cards>.item>.s{display:contents}
-  .cards>.item>.s>.row{grid-column:3;grid-row:1}
-  .cards>.item>.s>span:not(.row){grid-column:1/-1}
-  .cards details{grid-column:1/-1}
-}
+.cards>.item>.t{padding-left:26px;text-indent:-26px}
+.cards>.item{grid-template-columns:1fr auto auto}
+.cards>.item>.s{display:contents}
+.cards>.item>.s>.row{grid-column:3;grid-row:1}
+.cards>.item>.s>span:not(.row),.cards details{grid-column:1/-1}
 @container(width < 560px){
-  .cards .btn.small{padding-inline:8px}
-  .cards .item .s>.row{margin:0 0 0 -8px}
+  .identity>.row{grid-area:2/2/auto/-1}
+  .cards>.item>.t .mono{display:block;text-indent:0}
+  .cards>.item>.r{flex-direction:column;align-items:end}
 }
 .timeline .item{border:0;display:block;padding:0 0 16px 20px;position:relative;font-size:14px}
 .timeline .item:last-child{padding-bottom:0}
@@ -420,7 +426,7 @@ h1 .mono{font-size:1em}
 }
 .panel .start:hover:not(:disabled){background:var(--panel-green);filter:brightness(.92)}
 @media(hover:hover){
-  .item .btn.small:hover{background:var(--primary-soft)}
-  .item .btn.small.danger:hover{background:var(--danger-soft)}
+  .item .btn.small:hover,.menu button:hover{background:var(--primary-soft)}
+  .item .btn.small.danger:hover,.menu .danger:hover{background:var(--danger-soft)}
 }
 @media(prefers-reduced-motion:reduce){#view:empty::before{animation-duration:0s}}

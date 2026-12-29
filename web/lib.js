@@ -105,6 +105,33 @@ export function inlineForm(fields, ...buttons) {
   return h('div', { class: 'form inline' }, fields, h('div', { class: 'row end' }, buttons));
 }
 
+// "..." button with the actions of one row; items: {text, onclick, danger, id}
+export function menu(label, items) {
+  const pop = h('div', { class: 'menu', popover: 'auto', role: 'menu', 'aria-label': label }, items.map((i) =>
+    h('button', { type: 'button', role: 'menuitem', class: i.danger ? 'danger' : '', 'data-testid': i.id, text: i.text, onclick: () => { pop.hidePopover(); i.onclick(); } })));
+  const btn = h('button', { type: 'button', class: 'btn ghost more', 'aria-label': label, 'aria-haspopup': 'menu', 'aria-expanded': 'false', 'data-testid': 'menu' }, icon('more'));
+  btn.popoverTargetElement = pop; // the browser closes it on Escape and on a click elsewhere
+  pop.addEventListener('beforetoggle', (e) => {
+    if (e.newState !== 'open') return;
+    const r = btn.getBoundingClientRect(), up = innerHeight - r.bottom < 220; // room for three entries above the tab bar
+    pop.style.right = document.documentElement.clientWidth - r.right + 'px';
+    pop.style.top = scrollY + (up ? r.top - 4 : r.bottom + 4) + 'px';
+    pop.style.translate = up ? '0 -100%' : '';
+  });
+  pop.addEventListener('toggle', (e) => {
+    btn.setAttribute('aria-expanded', String(e.newState === 'open'));
+    if (e.newState === 'open') pop.firstElementChild.focus({ preventScroll: true });
+  });
+  pop.addEventListener('keydown', (e) => {
+    const all = [...pop.children], step = { ArrowDown: 1, ArrowUp: -1 }[e.key];
+    if (e.key === 'Tab') pop.hidePopover();
+    if (!step) return;
+    e.preventDefault();
+    all[(all.indexOf(document.activeElement) + step + all.length) % all.length].focus();
+  });
+  return [btn, pop];
+}
+
 export const chip = (text, kind = '') => h('span', { class: 'chip ' + kind, text });
 
 export function empty(text) { return h('p', { class: 'sub empty' }, icon('empty', 24), text); }

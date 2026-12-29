@@ -83,7 +83,7 @@ function section(cp, reload, multiple) {
         h('tr', {}, h('th', { text: 'Card list' }), h('td', {}, chip(cp.list_status || 'pending', ok(cp.list_status || 'pending')), ` version ${cp.list_version}`, /^sent/.test(cp.list_status || '') ? h('div', { class: 'sub', 'data-testid': 'list-warning', text: 'The charger accepted the list but did not confirm its version. Cards may not work offline; check the recommended settings.' }) : null)))),
       h('div', { class: 'commands' }, run('Sync card list', 'sync-list', {}, 'Card list sent'), run('Request status', 'trigger', { message: 'StatusNotification' }, 'Requested'),
         run('Clear cache', 'clear-cache', {}, 'Cache cleared'), run('Unlock connector', 'unlock', { connector: 1 }, 'Unlocked'),
-        h('button', { class: 'btn small', text: 'Reset…', onclick: async () => {
+        h('button', { class: 'btn small', text: 'Reset', onclick: async () => {
           const t = h('select', {}, h('option', { value: 'soft', text: 'Soft (restart software)' }), h('option', { value: 'hard', text: 'Hard (power cycle)' }));
           if (await dialog('Reset charger', field('Type', t), 'Reset', async () => { await post(`/charge-points/${cp.id}/reset`, { type: t.value }); toast('Reset sent'); }, true)) drawStatus();
         } }))),
