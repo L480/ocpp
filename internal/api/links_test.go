@@ -299,10 +299,35 @@ func TestLinkStatusTellsLittle(t *testing.T) {
 		t.Fatal(err)
 	}
 	check(`"amount_cents":0`)
+	status := func(s string) {
+		t.Helper()
+		if err := e.st.SetStatus(bg, "SECRET-CP-ID", store.StatusIn{Connector: 1, Status: s, TS: e.now, HasTS: true}); err != nil {
+			t.Fatal(err)
+		}
+	}
 	x, _ := e.st.RunningSession(bg, "SECRET-CP-ID", 1)
 	e.now = e.now.Add(time.Hour)
 	if err := e.st.StopSession(bg, store.StopIn{CP: "SECRET-CP-ID", TxID: x.ID, MeterStop: 11000, TS: e.now, HasTS: true}); err != nil {
 		t.Fatal(err)
 	}
-	check(`"busy":false`, `"session":null`)
+	ended := `"ended":{"energy_wh":10000,"power_w":null,"duration_s":3600,"amount_cents":300}`
+	status("Finishing")
+	check(`"busy":false`, `"session":null`, ended)
+	e.now = e.now.Add(5 * time.Second)
+	status("Preparing") // some chargers go on at once with the cable in
+	check(ended)
+	e.now = e.now.Add(time.Hour)
+	check(ended)
+	status("Available")
+	check(`"ended":null`)
+	status("Preparing") // the next car
+	check(`"ended":null`)
+	status("Finishing")
+	check(ended)
+	// the next owner of the card does not see what the one before charged
+	if err := e.st.UpdateCard(bg, e.card.ID, store.CardPatch{PersonID: &bob}); err != nil {
+		t.Fatal(err)
+	}
+	e.tok = e.create()
+	check(`"ended":null`)
 }

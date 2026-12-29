@@ -119,7 +119,7 @@ The body is ignored; the caller cannot choose the card or the charger. The route
 
 ## Charging links
 
-Let a person start and stop their own charges from the phone, without a login: *People & cards → ⋯ of a digital card → Create charging link*. The page shows the charger, the energy and cost of the running charge, and one button.
+Let a person start and stop their own charges from the phone, without a login: *People & cards → ⋯ of a digital card → Create charging link*. The page shows the charger, the energy and cost of the charge until the car is unplugged, and one button.
 
 ```
 https://plugkeeper.example.org/charge/#<token>
@@ -134,7 +134,7 @@ The page uses these calls, with `Authorization: Bearer <token>` and no other inp
 
 | | |
 |---|---|
-| `GET /charge/status` | `charger`, `card`, `online`, `status`, `since`, `session` (`energy_wh`, `power_w`, `duration_s`, `amount_cents`) of this card, `busy` (another card charges, no details), `refused` (why the card cannot start), `wait_s` (the charger's `ConnectionTimeOut`) |
+| `GET /charge/status` | `charger`, `card`, `online`, `status`, `since`, `session` (`energy_wh`, `power_w`, `duration_s`, `amount_cents`) of this card, `ended` (the same for its charge that is over, until the charger reports that the car is gone), `busy` (another card charges, no details), `refused` (why the card cannot start), `wait_s` (the charger's `ConnectionTimeOut`) |
 | `POST /charge/start` | `200 started` or `already_started`, `409 busy`, `card_refused` or `rejected`, `429 wait` (3 s after a command, 30 s after a start), `503 offline` |
 | `POST /charge/stop` | `200 stopped`, `409 not_running` (also for the session of another card) or `rejected`, `429 wait`, `503 offline` |
 

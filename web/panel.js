@@ -6,11 +6,17 @@ export const statusChip = (s, online) => chip(F.statusText[s] || s || 'Unknown',
 export const connector = (cp) => cp.connectors?.find((k) => k.id === 1) || cp.connectors?.[0];
 
 // cp: name, online, seen, session; c: the connector (status, since)
-// opt: owner(session), idle, title, status, start(), stop(session), details(session), waiting (text on the disabled button)
+// opt: owner(session), idle, title, chip, start(), stop(session), details(session), waiting (text on the disabled button),
+// ended (a session that is over but still shown)
 export function chargerPanel(cp, c, opt) {
   const x = cp.session;
   const body = [];
-  if (x) {
+  const start = () => (cp.online && opt.start ? h('div', { class: 'row end' }, h('button', { class: 'btn start', 'data-testid': 'start', disabled: !!opt.waiting, text: opt.waiting || 'Start charging', onclick: opt.start })) : null);
+  if (!x && opt.ended) {
+    body.push(h('div', { class: 'row between readings', 'data-testid': 'ended' },
+      h('div', {}, measured(kwh(opt.ended.energy_wh)), h('div', { class: 'sub' }, opt.owner(opt.ended))),
+      h('div', { class: 'r sub', text: 'finished after ' + F.duration(opt.ended.duration_s) + ' h' })), start());
+  } else if (x) {
     body.push(h('div', { class: 'row between readings' },
       h('div', {}, measured(kwh(x.energy_wh), 'live-kwh'), h('div', { class: 'sub' }, opt.owner(x))),
       h('div', { class: 'r' }, measured(x.power_w != null ? (x.power_w / 1000).toFixed(1) + ' kW' : '– kW', 'live-kw'), h('div', { class: 'sub', text: 'for ' + F.duration(F.powerSeconds(x, c, Date.now())) + ' h' }))));
@@ -21,8 +27,7 @@ export function chargerPanel(cp, c, opt) {
     const status = c?.status || 'Unknown';
     body.push(h('div', { class: 'idle' }, !cp.online ? 'Charger is offline' : opt.title ||
       ({ Available: 'Ready to charge', Preparing: 'Car plugged in', Finishing: 'Charge finished' }[status] || status),
-      h('div', { class: 'sub' }, opt.idle)));
-    if (cp.online && opt.start) body.push(h('div', { class: 'row end' }, h('button', { class: 'btn start', 'data-testid': 'start', disabled: !!opt.waiting, text: opt.waiting || 'Start charging', onclick: opt.start })));
+      h('div', { class: 'sub' }, opt.idle)), start());
   }
   return h('div', { class: 'card panel', 'data-testid': opt.id },
     h('div', { class: 'row between' },

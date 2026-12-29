@@ -92,6 +92,13 @@ type linkView struct {
 	Refused string       `json:"refused"` // why the card cannot start now
 	WaitS   int          `json:"wait_s"`  // how long the charger waits for a car after a start
 	Session *linkSession `json:"session"`
+	Ended   *linkSession `json:"ended"` // the charge of this card that is over while its car is still on the cable
+}
+
+// stillPlugged tells whether the car of an ended charge is still on the cable: Finishing means just that, and some chargers
+// go on to another status right after the stop. Available and any later change mean that it is gone.
+func stillPlugged(status string, since, stopped *time.Time) bool {
+	return status == "Finishing" || status != "" && status != "Available" && since != nil && stopped != nil && since.Before(stopped.Add(15*time.Second))
 }
 
 func (s *Server) linkStatus(w http.ResponseWriter, r *http.Request, c store.Card) {
@@ -121,6 +128,14 @@ func (s *Server) linkStatus(w http.ResponseWriter, r *http.Request, c store.Card
 	if running {
 		v.Session = &linkSession{x.EnergyWh, x.PowerW, x.DurationS, x.AmountCents}
 	} else {
+		l, err := s.St.LastSession(ctx, cp.ID, 1)
+		if err != nil && err != store.ErrNotFound {
+			s.linkError(w, r, err)
+			return
+		}
+		if err == nil && strings.EqualFold(l.UID, c.UID) && l.PersonID != nil && *l.PersonID == c.PersonID && stillPlugged(v.Status, v.Since, l.StoppedAt) {
+			v.Ended = &linkSession{l.EnergyWh, nil, l.DurationS, l.AmountCents}
+		}
 		a, err := s.St.CheckCard(ctx, c.UID)
 		if err != nil {
 			s.linkError(w, r, err)

@@ -35,9 +35,10 @@ function draw(lost) {
   const cannot = s.refused && `This card cannot start a charge: ${s.refused}.`;
   show(chargerPanel({ name: s.charger, online: s.online && !lost, session: s.session }, c, {
     id: 'charge',
-    owner: (x) => [x.amount_cents != null ? h('b', { 'data-testid': 'cost', text: eur(x.amount_cents) }) : null, x.amount_cents != null ? ' · ' : null, s.card],
+    owner: (x) => [x.amount_cents != null ? h('b', { 'data-testid': 'cost', text: eur(x.amount_cents) }) : null, x.amount_cents != null ? ' · ' : null, s.card, x === s.ended && cannot ? h('div', { text: cannot }) : null],
     title: s.busy ? 'In use' : waiting && 'Starting',
-    chip: lost ? chip('no connection', 'gray') : s.busy ? chip('in use', 'gray') : null,
+    chip: lost ? chip('no connection', 'gray') : s.busy ? chip('in use', 'gray') : s.ended ? chip('finished', 'gray') : null,
+    ended: waiting ? null : s.ended,
     idle: s.busy ? 'Another card is charging.' : cannot || (waiting ? 'Waiting for the car.' : s.status === 'Available' ? 'Plug in the car, then start.' : s.card),
     waiting: waiting && (waiting.what === 'start' ? 'Starting' : 'Stopping'),
     start: s.busy || cannot ? null : () => command('start', s.wait_s * 1000 + SLACK),

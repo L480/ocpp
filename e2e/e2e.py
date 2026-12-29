@@ -813,6 +813,12 @@ def run(pw, kind, tag, vp):
             o.get_by_test_id("stop").click()
             until(lambda: not wb("/state")["charging"], "stopped by the link")
             expect(o.get_by_test_id("start")).to_be_visible(timeout=15000)
+            # the cost stays until the car is unplugged
+            expect(o.get_by_test_id("ended")).to_contain_text("finished after")
+            expect(o.get_by_test_id("cost")).to_have_text(re.compile(r"^\d+\.\d\d €$"))
+            oshot("ended")
+            wb("/unplug")
+            expect(o.get_by_test_id("charge")).to_contain_text("Ready to charge", timeout=15000)
             expect(o.get_by_test_id("cost")).to_have_count(0)
 
             # the other card charges: the link only says so and cannot stop it
