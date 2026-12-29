@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { createGuard } from '../web/guard.mjs';
-import { formDiff, sessionPatch, signedKwh, isLocalMidnight, chargerURL, statusText, powerSeconds } from '../web/format.mjs';
+import { formDiff, sessionPatch, signedKwh, isLocalMidnight, chargerURL, statusText, powerSeconds, chargingSeconds } from '../web/format.mjs';
 
 test('a redraw of a page the user left is dropped', () => {
   const g = createGuard();
@@ -168,4 +168,23 @@ test('the time next to the power is the pause while the car takes nothing', () =
   assert.equal(powerSeconds(x, { status: 'Charging', since }, now), 10500);
   assert.equal(powerSeconds(x, { status: 'SuspendedEV', since: null }, now), 10500);
   assert.equal(powerSeconds(x, undefined, now), 10500);
+});
+
+test('the charging time leaves out the pauses of a session', () => {
+  const at = (min) => new Date(Date.parse('2026-12-29T20:00:00Z') + min * 60e3).toISOString();
+  const session = (min, points, stop) => ({ started_at: at(0), duration_s: min * 60, meter_start_wh: 0, meter_stop_wh: stop,
+    meter_values: points.map(([m, energy_wh, power_w = null]) => ({ ts: at(m), energy_wh, power_w })) });
+  // full after an hour, unplugged in the morning
+  assert.equal(chargingSeconds(session(600, [[30, 5000], [60, 10000, 10000], [61, 10000, 0], [599, 10000, 0]], 10000)), 3600);
+  // plugged in at 20:00, the car starts at 23:00
+  assert.equal(chargingSeconds(session(240, [[1, 0], [180, 0, 0], [181, 180], [239, 10800]], 11000)), 3600);
+  // still running and paused: no end reading yet
+  assert.equal(chargingSeconds(session(90, [[60, 10000], [89, 10000, 0]], null)), 3600);
+  // short stops and coarse meters are not pauses
+  assert.equal(chargingSeconds(session(12, [[1, 100], [2, 100], [5, 100], [6, 200]], 400)), 720);
+  assert.equal(chargingSeconds(session(20, [[5, 0, 1400], [10, 0, 1400], [15, 0, 1400]], 1000)), 1200);
+  // nothing but start and end; no energy at all; a reading that was not reported
+  assert.equal(chargingSeconds(session(60, [], 5000)), 3600);
+  assert.equal(chargingSeconds(session(60, [], 0)), 0);
+  assert.equal(chargingSeconds(session(60, [[30, -1]], 5000)), 3600);
 });

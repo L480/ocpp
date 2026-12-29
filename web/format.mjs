@@ -92,6 +92,26 @@ export function powerSeconds(session, connector, now) {
   return paused ? Math.max(0, Math.floor((now - paused) / 1000)) : session.duration_s;
 }
 
+// The session's time without its pauses (car full, limit reached, not started yet). Only 5 minutes or more without new energy
+// count as a pause: a meter with coarse steps does not move with every sample
+export function chargingSeconds(x) {
+  const start = Date.parse(x.started_at), end = start + x.duration_s * 1000;
+  const points = (x.meter_values || []).map((m) => ({ t: Date.parse(m.ts), wh: m.energy_wh, w: m.power_w }))
+    .filter((p) => p.wh >= 0 && p.t > start && p.t < end);
+  let wh = x.meter_start_wh ?? points[0]?.wh ?? 0, since = start, last = start, paused = 0;
+  const close = () => { if (last - since >= 300e3) paused += last - since; };
+  for (const p of [...points, { t: end, wh: x.meter_stop_wh ?? points.at(-1)?.wh ?? wh }]) {
+    if (p.wh > wh || p.w > 100) {
+      close();
+      since = p.t;
+      wh = Math.max(wh, p.wh);
+    }
+    last = p.t;
+  }
+  close();
+  return Math.round(x.duration_s - paused / 1000);
+}
+
 // value for <input type="datetime-local"> in the given zone; with seconds when asked (step="1" inputs)
 export function toLocalInput(iso, tz, seconds = false) {
   if (!iso) return '';
