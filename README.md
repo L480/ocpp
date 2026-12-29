@@ -17,37 +17,46 @@ RFID cards, a gapless charging log, price history and a REST API. One container,
 
 ## What you get
 
-<table>
-<tr>
-<td width="50%" valign="top"><b>A log without gaps</b><br>Every session is stored before the charger gets its answer. Outages, restarts and repeated messages never lose or double an energy reading.<br><br>
-<picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/sessions-dark.png"><img src="docs/assets/sessions-light.png" alt="List of charging sessions with person, card, energy, duration and cost"></picture></td>
-<td width="50%" valign="top"><b>Know who charged</b><br>Hold a new card to the reader and assign it with one click. Unknown cards don't charge, and a person can have a monthly kWh limit.<br><br>
-<picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/cards-dark.png"><img src="docs/assets/cards-light.png" alt="People and their cards, with an unknown card that can be assigned"></picture></td>
-</tr>
-<tr>
-<td valign="top"><b>Bill it in two clicks</b><br>A statement per person with every session and the price that was valid on that day. Mark it as paid when the money is there.<br><br>
-<picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/statement-dark.png"><img src="docs/assets/statement-light.png" alt="A cost statement with five sessions, the price per kWh and the total"></picture></td>
-<td valign="top"><b>Or let it run by itself</b><br>Once a month everybody gets their statement by email, on the day you choose and in your own words if you like (<a href="docs/email.md">docs/email.md</a>).<br><br>
-<img src="docs/assets/email.png" alt="The monthly email with the statement as a table"></td>
-</tr>
-</table>
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/sessions-dark.png"><img align="right" width="54%" src="docs/assets/sessions-light.png" alt="List of charging sessions with person, card, energy, duration and cost"></picture>
 
-Start, stop and check a charge from your phone, in light or dark:
+### A log without gaps
 
-<p align="center">
-<picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/phone-overview-dark.png"><img src="docs/assets/phone-overview-light.png" width="32%" alt="Phone: the running charge and this month"></picture>
-<picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/phone-start-dark.png"><img src="docs/assets/phone-start-light.png" width="32%" alt="Phone: start a charge and choose the card"></picture>
-<picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/phone-session-dark.png"><img src="docs/assets/phone-session-light.png" width="32%" alt="Phone: energy, cost, duration and power of one session"></picture>
-</p>
+Every session is stored before the charger gets its answer. Outages, restarts and repeated messages never lose or double an energy reading.
 
-And behind it:
+<br clear="both"><br>
+
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/cards-dark.png"><img align="left" width="54%" src="docs/assets/cards-light.png" alt="People and their cards, with an unknown card that can be assigned"></picture>
+
+### Know who charged
+
+Hold a new card to the reader and assign it with one click. Unknown cards don't charge, and a person can have a monthly kWh limit.
+
+<br clear="both"><br>
+
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/statement-dark.png"><img align="right" width="54%" src="docs/assets/statement-light.png" alt="A cost statement with five sessions, the price per kWh and the total"></picture>
+
+### Bill it in two clicks
+
+A statement per person with every session and the price that was valid on that day. Mark it as paid when the money is there.
+
+<br clear="both"><br>
+
+<img align="left" width="54%" src="docs/assets/email.png" alt="The monthly email with the statement as a table">
+
+### Or let it run by itself
+
+Once a month everybody gets their statement by email, on the day you choose and in your own words if you like ([docs/email.md](docs/email.md)).
+
+<br clear="both"><br>
+
+### And behind it
 
 - **Works offline**: chargers authorize from their own card list while the backend is away (*Settings → Charger → ⋯ → OCPP configuration → Apply recommended*) and replay what they queued, with the original times.
 - **Prices with history**: ct/kWh per default, person or card. A new electricity provider only applies from its start date, old sessions keep their price.
 - **REST API** for everything, e.g. all sessions of a card in a period ([docs/api.md](docs/api.md)).
 - **Start hooks**: another system starts a charge with one HTTP call and a token that can only use one card on one connector ([docs/api.md](docs/api.md#start-hooks)).
 - **Notifications and metrics**: email or signed webhook ([docs/notifications.md](docs/notifications.md)), Prometheus [metrics](docs/metrics.md).
-- **Small**: a 20 MB image that idles under 10 MB RAM.
+- **Small and phone-friendly**: a 20 MB image that idles under 10 MB RAM, a UI for desktop and phone, light and dark.
 
 <sub>All pictures show fictional demo data.</sub>
 
