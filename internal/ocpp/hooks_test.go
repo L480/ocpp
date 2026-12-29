@@ -79,7 +79,7 @@ func (r *hookRig) want(card int64, result string, starts int32) {
 func TestHookConnectorStates(t *testing.T) {
 	r := newHookRig(t)
 	r.want(r.anna, store.HookNotPluggedIn, 0) // no status yet
-	for _, s := range []string{"Available", "Finishing", "Charging", "Faulted"} {
+	for _, s := range []string{"Finishing", "Charging", "Faulted", "Unavailable"} {
 		r.plug(s)
 		r.want(r.anna, store.HookNotPluggedIn, 0)
 	}
@@ -87,6 +87,14 @@ func TestHookConnectorStates(t *testing.T) {
 	r.want(r.anna, store.HookStarted, 1)
 	r.want(r.anna, store.HookAlreadyStarted, 1)
 	r.want(r.bob, store.HookBusy, 1)
+}
+
+// the EVC04 can stay Available with a car on the cable
+func TestHookStartsFromAvailable(t *testing.T) {
+	r := newHookRig(t)
+	r.plug("Available")
+	r.want(r.anna, store.HookStarted, 1)
+	r.want(r.anna, store.HookAlreadyStarted, 1)
 }
 
 func TestHookRunningSession(t *testing.T) {

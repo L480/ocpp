@@ -97,10 +97,10 @@ The body is ignored; the caller cannot choose the card or the charger. The route
 
 | Situation | Answer |
 |---|---|
-| Cable plugged in, card allowed, charger accepts | `200 {"result":"started"}` |
+| Connector is `Preparing` or `Available`, card allowed, charger accepts | `200 {"result":"started"}` |
 | Session with this card already running, or a start sent less than 60 s ago | `200 {"result":"already_started"}`, nothing is sent |
 | Session with another card running, or another card started less than 60 s ago | `409 {"result":"busy"}` |
-| Connector is not `Preparing` | `409 {"result":"not_plugged_in"}` |
+| Any other status, e.g. `Finishing` or `Faulted` | `409 {"result":"not_plugged_in"}` |
 | Card or person blocked, card expired, monthly limit reached | `409 {"result":"card_refused"}` |
 | Charger rejects the command | `409 {"result":"rejected"}` |
 | Charger offline or no answer | `503 {"result":"offline"}` |
@@ -110,10 +110,10 @@ The body is ignored; the caller cannot choose the card or the charger. The route
 
 * Management: `GET/POST /start-hooks` (`name`, `charge_point`, optional `connector`, `card_id`), `PATCH/DELETE /start-hooks/{id}`, `POST /start-hooks/{id}/rotate`. Creating and rotating answer with the `token`, once; it is stored only as a hash. Changes and calls (actor `hook:<name>`) are in the change log.
 * Nothing is queued: a refused call never starts a charge later. Retry `409 not_plugged_in` and `503`, for example every 10 s for 2 minutes.
-* `Finishing` counts as not plugged in, so a late retry does not restart a car that is already full.
+* `Finishing` (a charge ended, the cable is still in) is refused, so a late retry does not restart a car that is done.
 * `started` means that the charger accepted the command. The session appears with its `StartTransaction`, as for any other start.
 * A start hook does not prove which car is connected: whoever holds the token starts a charge on that card.
-* The charger has to report `Preparing` when a car is plugged in without a card. This was tested with the simulator only so far; check it on your charger before relying on a hook.
+* `Available` is accepted because not every charger reports a car on the cable before a card is used (seen on a Vestel EVC04). Without a car the charger gives up after its `ConnectionTimeOut`, so call the hook when the car is plugged in; the next start is sent 60 s later at the earliest.
 * A reverse proxy can expose only `/hooks/` to the caller; its host name must be in `ALLOWED_HOSTS`.
 * Archiving the card or its person keeps the hook listed as broken and calls answer `card_refused`. Deleting the charger deletes its hooks, so their calls answer `401` and a charger added later under the same id does not bring the old tokens back.
 

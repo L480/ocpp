@@ -47,7 +47,8 @@ func (s *Server) enter(ctx context.Context, k connKey) (*hookGate, func(), error
 	}
 }
 
-// StartByHook starts a charge with a card if a car is plugged in and nothing runs; it returns a store.Hook* result.
+// StartByHook starts a charge with a card if nothing runs; it returns a store.Hook* result. Available is good enough, not every
+// charger reports a car on the cable. Finishing is not: a late call must not restart a car that is done.
 func (s *Server) StartByHook(ctx context.Context, cp string, connector int, cardID int64) (string, error) {
 	g, leave, err := s.enter(ctx, connKey{cp, connector})
 	if err != nil {
@@ -78,11 +79,11 @@ func (s *Server) StartByHook(ctx context.Context, cp string, connector int, card
 	if err != nil {
 		return "", err
 	}
-	plugged := false
+	ready := false
 	for _, k := range c.Connectors {
-		plugged = plugged || k.ID == connector && k.Status == "Preparing"
+		ready = ready || k.ID == connector && (k.Status == "Preparing" || k.Status == "Available")
 	}
-	if !plugged {
+	if !ready {
 		return store.HookNotPluggedIn, nil
 	}
 	a, err := s.St.CheckCard(ctx, card.UID)

@@ -438,6 +438,7 @@ h1 .mono{font-size:1em}
 }
 @media(prefers-reduced-motion:reduce){#view:empty::before{animation-duration:0s}}
 /* the page behind a charging link */
+.readings .cost .measure{font-size:32px;color:var(--panel-text);margin-top:4px}
 .solo{display:block}
 .solo #topbar{display:flex}
 .solo #main{max-width:560px;margin-inline:auto;padding-bottom:16px}

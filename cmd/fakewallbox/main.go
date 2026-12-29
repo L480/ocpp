@@ -2,7 +2,7 @@
 //
 //	fakewallbox -server ws://127.0.0.1:8887 -id WB1 -control 127.0.0.1:18090
 //
-// Control port: /plug?uid=  /unplug  /tap?uid=  /offline  /online  /refuse-start?on=1|0  /state
+// Control port: /plug?uid=  /plug?quiet=1 (a car the charger does not report)  /unplug  /tap?uid=  /offline  /online  /refuse-start?on=1|0  /state
 // (/refuse-start: RemoteStartTransaction answers Rejected and starts nothing)
 package main
 
@@ -649,7 +649,16 @@ func (w *wb) state() map[string]any {
 func (w *wb) control(addr string) {
 	mux := http.NewServeMux()
 	reply := func(rw http.ResponseWriter, v any) { _ = json.NewEncoder(rw).Encode(v) }
-	mux.HandleFunc("/plug", func(rw http.ResponseWriter, r *http.Request) { w.plug(r.URL.Query().Get("uid")); reply(rw, w.state()) })
+	mux.HandleFunc("/plug", func(rw http.ResponseWriter, r *http.Request) {
+		if q := r.URL.Query(); q.Get("quiet") == "1" {
+			w.mu.Lock()
+			w.plugged = true
+			w.mu.Unlock()
+		} else {
+			w.plug(q.Get("uid"))
+		}
+		reply(rw, w.state())
+	})
 	mux.HandleFunc("/unplug", func(rw http.ResponseWriter, r *http.Request) { w.unplug(); reply(rw, w.state()) })
 	mux.HandleFunc("/tap", func(rw http.ResponseWriter, r *http.Request) {
 		res := w.tap(r.URL.Query().Get("uid"))

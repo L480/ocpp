@@ -681,8 +681,6 @@ def run(pw, kind, tag, vp):
             bodies = {json.dumps(hook_call(i, t)) for i, t in [(hid, "wrong"), (hid, None), (999999, token)]}
             assert bodies == {'[401, {"result": "unauthorized"}]'}, bodies
 
-            # nothing plugged in
-            assert hook_call(hid, token) == (409, {"result": "not_plugged_in"})
             # a car without a card; the charger refuses the command
             wb("/plug")
             until(lambda: server_status() == "Preparing", "Preparing on the server")
@@ -702,7 +700,7 @@ def run(pw, kind, tag, vp):
             until(lambda: api("GET", "/charge-points")[0]["online"], "charger online")
             time.sleep(3)
             assert not wb("/state")["charging"], "a refused call started a charge later"
-            # a finished session with the cable still in counts as not plugged in
+            # a finished session with the cable still in is not started again
             until(lambda: server_status() == "Preparing", "Preparing again")
             api("POST", "/charge-points/WB1/start", {"connector": 1, "card_id": cards[uid]})
             until(lambda: wb("/state")["charging"], "start from the UI")
@@ -714,10 +712,12 @@ def run(pw, kind, tag, vp):
             got = hook_call(hid, token)
             assert got == (409, {"result": "not_plugged_in"}), got
 
-            # plug in again: the hook starts it once
+            # plug in again, this time the charger does not report the car: the hook starts it once
             wb("/unplug")
-            wb("/plug")
-            until(lambda: server_status() == "Preparing", "Preparing after replug")
+            until(lambda: server_status() == "Available", "Available after the car left")
+            wb("/plug?quiet=1")
+            time.sleep(1)
+            assert server_status() == "Available" and wb("/state")["plugged"]
             known = {x["id"] for x in sessions_of(uid)["items"]}
             assert hook_call(hid, token) == (200, {"result": "started"})
             LAST_HOOK_START[0] = time.time()
@@ -802,6 +802,7 @@ def run(pw, kind, tag, vp):
             expect(o.get_by_test_id("charge")).to_contain_text("Car plugged in")
             o.get_by_test_id("start").click()
             expect(o.get_by_test_id("start")).to_be_disabled()
+            expect(o.get_by_test_id("charge").locator(".chip")).to_have_count(0)
             expect(o.get_by_test_id("live-kwh")).to_be_visible(timeout=15000)
             x = until(lambda: [y for y in sessions_of(dig["uid"])["items"] if y["state"] == "active"], "session of the link")[0]
             assert x["person_name"] == name, x
@@ -815,6 +816,7 @@ def run(pw, kind, tag, vp):
             expect(o.get_by_test_id("start")).to_be_visible(timeout=15000)
             # the cost stays until the car is unplugged
             expect(o.get_by_test_id("ended")).to_contain_text("finished after")
+            expect(o.get_by_test_id("charge").locator(".chip")).to_have_text("finished")
             expect(o.get_by_test_id("cost")).to_have_text(re.compile(r"^\d+\.\d\d €$"))
             oshot("ended")
             wb("/unplug")

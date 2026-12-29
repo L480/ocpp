@@ -1,6 +1,6 @@
 // The page behind a charging link: one panel, start and stop. The token is the fragment of the address and only leaves the
 // browser as a header.
-import { h, $, chip, empty, toast, eur, ui } from './lib.js';
+import { h, $, chip, empty, measured, toast, eur, ui } from './lib.js';
 import { logo } from './icons.js';
 import { chargerPanel } from './panel.js';
 
@@ -32,15 +32,16 @@ function draw(lost) {
   const s = state;
   if (!s) { if (lost) fill(h('div', { class: 'card' }, empty('No connection. Trying again.'))); return; }
   const c = { status: s.status, since: s.since };
+  const starting = waiting?.what === 'start';
   const cannot = s.refused && `This card cannot start a charge: ${s.refused}.`;
   fill(chargerPanel({ name: s.charger, online: s.online && !lost, session: s.session }, c, {
     id: 'charge',
-    owner: (x) => [x.amount_cents != null ? h('b', { 'data-testid': 'cost', text: eur(x.amount_cents) }) : null, x.amount_cents != null ? ' · ' : null, s.card, x === s.ended && cannot ? h('div', { text: cannot }) : null],
+    owner: (x) => [x.amount_cents != null ? h('div', { class: 'cost' }, measured(eur(x.amount_cents), 'cost')) : null, s.card, x === s.ended && cannot ? h('div', { text: cannot }) : null],
     title: s.busy ? 'In use' : waiting && 'Starting',
-    chip: lost ? chip('no connection', 'gray') : s.busy ? chip('in use', 'gray') : s.ended ? chip('finished', 'gray') : null,
+    chip: lost ? chip('no connection', 'gray') : s.busy ? chip('in use', 'gray') : starting ? false : s.ended || s.status === 'Finishing' ? chip('finished', 'gray') : null,
     ended: waiting ? null : s.ended,
     idle: s.busy ? 'Another card is charging.' : cannot || (waiting ? 'Waiting for the car.' : s.status === 'Available' ? 'Plug in the car, then start.' : s.card),
-    waiting: waiting && (waiting.what === 'start' ? 'Starting' : 'Stopping'),
+    waiting: waiting && (starting ? 'Starting' : 'Stopping'),
     start: s.busy || cannot ? null : () => command('start', s.wait_s * 1000 + SLACK),
     stop: () => command('stop', 2 * SLACK),
   }));
