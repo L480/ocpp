@@ -1,6 +1,6 @@
 // The page behind a charging link: one panel, start and stop. The token is the fragment of the address and only leaves the
 // browser as a header.
-import { h, $, chip, empty, toast, eur } from './lib.js';
+import { h, $, chip, empty, toast, eur, ui } from './lib.js';
 import { logo } from './icons.js';
 import { chargerPanel } from './panel.js';
 
@@ -10,7 +10,7 @@ const REFUSED = {
 };
 const SLACK = 10e3; // for the messages on their way
 
-let token, state, waiting = null, seq = 0, timer, dead = false;
+let token, state, waiting = null, timer, dead = false;
 
 class Invalid extends Error {}
 
@@ -20,20 +20,20 @@ async function call(method, what) {
   return { ok: r.ok, body: await r.json() };
 }
 
-function show(...nodes) { $('#view').replaceChildren(...nodes.filter(Boolean)); }
+function fill(...nodes) { $('#view').replaceChildren(...nodes.filter(Boolean)); }
 
 function invalid() {
   dead = true;
   clearTimeout(timer);
-  show(h('div', { class: 'card', 'data-testid': 'invalid' }, empty('This link does not work anymore. Ask for a new one.')));
+  fill(h('div', { class: 'card', 'data-testid': 'invalid' }, empty('This link does not work anymore. Ask for a new one.')));
 }
 
 function draw(lost) {
   const s = state;
-  if (!s) { if (lost) show(h('div', { class: 'card' }, empty('No connection. Trying again.'))); return; }
+  if (!s) { if (lost) fill(h('div', { class: 'card' }, empty('No connection. Trying again.'))); return; }
   const c = { status: s.status, since: s.since };
   const cannot = s.refused && `This card cannot start a charge: ${s.refused}.`;
-  show(chargerPanel({ name: s.charger, online: s.online && !lost, session: s.session }, c, {
+  fill(chargerPanel({ name: s.charger, online: s.online && !lost, session: s.session }, c, {
     id: 'charge',
     owner: (x) => [x.amount_cents != null ? h('b', { 'data-testid': 'cost', text: eur(x.amount_cents) }) : null, x.amount_cents != null ? ' · ' : null, s.card, x === s.ended && cannot ? h('div', { text: cannot }) : null],
     title: s.busy ? 'In use' : waiting && 'Starting',
@@ -49,15 +49,15 @@ function draw(lost) {
 async function poll() {
   clearTimeout(timer);
   if (dead || document.visibilityState !== 'visible') return;
-  const my = ++seq;
+  const t = ui.begin();
   let lost = false;
   try {
     const r = await call('GET', 'status');
-    if (my !== seq) return;
+    if (!ui.ok(t)) return;
     if (r.ok) state = r.body; else lost = true;
   } catch (e) {
+    if (!ui.ok(t)) return;
     if (e instanceof Invalid) return invalid();
-    if (my !== seq) return;
     lost = true;
   }
   if (waiting && !lost) {
@@ -67,21 +67,24 @@ async function poll() {
       waiting = null;
     }
   }
-  draw(lost);
+  ui.paint(t, () => draw(lost));
   timer = setTimeout(poll, waiting ? 2000 : 5000);
 }
 
 async function command(what, wait) {
+  const link = token;
   waiting = { what, until: Date.now() + wait };
-  seq++; // an answer that is on its way shows the time before the command
+  ui.end(ui.begin()); // an answer that is on its way shows the time before the command
   draw();
   try {
     const r = await call('POST', what);
+    if (link !== token) return; // another link was opened in this tab
     if (!r.ok) {
       waiting = null;
       toast(REFUSED[r.body.result] || 'Something went wrong. Try again.', 'err');
     }
   } catch (e) {
+    if (link !== token) return;
     if (e instanceof Invalid) return invalid();
     waiting = null;
     toast('No connection. Try again.', 'err');
@@ -90,6 +93,7 @@ async function command(what, wait) {
 }
 
 function open() {
+  ui.newRoute();
   token = location.hash.slice(1);
   state = waiting = null;
   dead = false;

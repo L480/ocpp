@@ -848,6 +848,12 @@ def run(pw, kind, tag, vp):
             oshot("invalid")
             o.goto(url2)
             expect(o.get_by_test_id("charge")).to_be_visible()
+            # a late 401 of the old link must not end the new one that was opened in the same tab
+            old = url.split("#")[1]
+            o.route("**/charge/status", lambda r: (time.sleep(1), r.continue_()) if old in (r.request.headers.get("authorization") or "") else r.continue_())
+            o.evaluate("""([a, b]) => { location.hash = a; setTimeout(() => { location.hash = b; }, 100); }""", [old, url2.split("#")[1]])
+            o.wait_for_timeout(2500)
+            expect(o.get_by_test_id("charge")).to_be_visible()
             row.get_by_test_id("menu").click()
             row.get_by_test_id("link-remove").click()
             pg.get_by_test_id("dlg-ok").click()
