@@ -188,6 +188,15 @@ export function qs(o) {
   return p.toString();
 }
 
+// Holds the height meanwhile: WebKit lays out a query container (#view) before its new children have boxes, the page is short
+// for that moment and jumps to the top.
+export function swap(target, ...nodes) {
+  target.style.minHeight = target.offsetHeight + 'px';
+  target.replaceChildren(...nodes);
+  void target.offsetHeight; // the new content is laid out before the height is let go
+  target.style.minHeight = '';
+}
+
 // The only way a page replaces content after a request: load first, then build the nodes directly before they go in,
 // and only if the user is still on this page, nothing newer started and no field is being edited (guard.mjs).
 export async function redraw(target, key, user, load, build) {
@@ -201,7 +210,7 @@ export async function redraw(target, key, user, load, build) {
     const kept = (target.closest('#view') || target)._kept ||= new Map();
     target.querySelectorAll('[data-keep][data-typed]').forEach((e) => kept.set(e.dataset.keep, e.value));
     const open = [...target.querySelectorAll('details[data-open][open]')].map((d) => d.dataset.open); // a redraw closes nothing the user opened
-    target.replaceChildren(...[build(data)].flat(Infinity).filter((k) => k != null && k !== false));
+    swap(target, ...[build(data)].flat(Infinity).filter((k) => k != null && k !== false));
     target.querySelectorAll('details[data-open]').forEach((d) => { if (open.includes(d.dataset.open)) d.open = true; });
     target.querySelectorAll('[data-keep]').forEach((e) => { if (kept.has(e.dataset.keep)) { e.value = kept.get(e.dataset.keep); e.dataset.typed = '1'; kept.delete(e.dataset.keep); } });
   });

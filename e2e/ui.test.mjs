@@ -78,7 +78,7 @@ test('a price start with a time is not treated as midnight', () => {
 
 // pages change the DOM after a request only through redraw() or ui.paint()
 test('no page replaces content on its own', () => {
-  const allowed = { 'sessions.js': 2, 'charge.js': 2 }; // inside the paint callback of the list; the link page is its own app, without routes and fields
+  const allowed = { 'sessions.js': 2, 'charge.js': 1 }; // inside the paint callback of the list; the brand of the link page
   for (const f of readdirSync('web').filter((n) => n.endsWith('.js') && !['lib.js', 'app.js', 'chart.js', 'icons.js'].includes(n))) {
     const src = readFileSync('web/' + f, 'utf8');
     assert.equal((src.match(/innerHTML|outerHTML|insertAdjacentHTML/g) || []).length, 0, f);
@@ -86,6 +86,12 @@ test('no page replaces content on its own', () => {
     assert.equal((src.match(/\bshow\(/g) || []).length, 0, f);
     assert.equal((src.match(/\(done\) =>/g) || []).length, 0, f + ': dialogs run their request inside the dialog');
   }
+});
+
+test('every redraw holds the height of the page', () => {
+  const lib = readFileSync('web/lib.js', 'utf8'), charge = readFileSync('web/charge.js', 'utf8');
+  assert.equal((lib.match(/replaceChildren\(/g) || []).length, 1, 'only in swap()');
+  assert.match(charge, /swap\(\$\('#view'\)/);
 });
 
 test('the link page asks the guard before it uses any answer', () => {
