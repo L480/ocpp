@@ -44,7 +44,7 @@ export async function list(root, query) {
     if (query.get('new')) setTimeout(preview, 0);
     return [tabs('Billing', ''),
       h('div', { class: 'card' }, h('h2', { text: 'New statement' }),
-        people.length ? [inlineForm([field('Person', person), field('Sessions up to and including', end)], h('button', { class: 'btn', 'data-testid': 'new-preview-btn', onclick: preview, text: 'Preview' })), out] : empty('Add a person first.')),
+        people.length ? [inlineForm([field('Person', person), field('Up to and including', end)], h('button', { class: 'btn', 'data-testid': 'new-preview-btn', onclick: preview, text: 'Preview' })), out] : empty('Add a person first.')),
       h('div', { class: 'card' }, h('h2', { text: 'Statements' }), sts.length ? h('div', { class: 'records statements', 'data-testid': 'statements' },
         h('div', { class: 'record labels', 'aria-hidden': 'true' },
           ['Number', 'Person', 'Up to', 'Sessions · kWh', 'Status', 'Amount'].map((text) => h('span', { class: text === 'Amount' ? 'num' : '', text }))),

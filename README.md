@@ -1,4 +1,4 @@
-<h1 align="center"><img src="web/logo.svg" width="36" height="36" align="center" alt=""> Plugkeeper</h1>
+<h1 align="center"><img src="web/logo.svg" width="36" height="36" align="absmiddle" alt=""> Plugkeeper</h1>
 
 <p align="center">
 A lightweight OCPP 1.6 backend for your own wallbox.<br>

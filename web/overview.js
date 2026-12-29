@@ -24,7 +24,7 @@ function chargerCard(cp, reload) {
     body.push(h('div', { class: 'idle' }, !cp.online ? 'Charger is offline' :
       ({ Available: 'Ready to charge', Preparing: 'Car plugged in', Finishing: 'Charge finished' }[status] || status),
       h('div', { class: 'sub', text: 'Connector ' + (c?.id || 1) })));
-    if (cp.online) body.push(h('div', { class: 'row end' }, h('button', { class: 'btn start', 'data-testid': 'start', text: 'Start charging…', onclick: () => startDialog(cp, reload) })));
+    if (cp.online) body.push(h('div', { class: 'row end' }, h('button', { class: 'btn start', 'data-testid': 'start', text: 'Start charging', onclick: () => startDialog(cp, reload) })));
   }
   return h('div', { class: 'card panel', 'data-testid': 'cp-' + cp.id },
     h('div', { class: 'row between' },
