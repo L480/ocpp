@@ -113,7 +113,7 @@ func main() {
 	for _, s := range servers {
 		go func() { fail <- s.ListenAndServe() }()
 	}
-	log.Printf("Plugkeeper %s: UI/API on %s, OCPP on %s, zone %s, mail %v", version, httpAddr, ocppAddr, loc, smtp.Enabled())
+	log.Printf("Plugkeeper %s: UI/API on %s, OCPP on %s, zone %s, email %v", version, httpAddr, ocppAddr, loc, smtp.Enabled())
 	select {
 	case <-ctx.Done():
 	case err := <-fail:

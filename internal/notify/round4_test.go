@@ -10,18 +10,18 @@ import (
 )
 
 // R12: BCC and schedule are validated together and stored together
-func TestMailSettingsAreStoredTogether(t *testing.T) {
+func TestEmailSettingsAreStoredTogether(t *testing.T) {
 	e := newEnv(t)
 	bcc := []string{"audit@example.org"}
-	err := e.svc.SaveMailSettings(bg, &bcc, &Schedule{Enabled: true, Day: 31, Time: "08:00"})
+	err := e.svc.SaveEmailSettings(bg, &bcc, &Schedule{Enabled: true, Day: 31, Time: "08:00"})
 	if err == nil {
 		t.Fatal("invalid schedule accepted")
 	}
-	if m := e.svc.mailSettings(bg); len(m.BCC) != 0 || m.Schedule.Enabled {
+	if m := e.svc.emailSettings(bg); len(m.BCC) != 0 || m.Schedule.Enabled {
 		t.Fatalf("a rejected request stored %+v", m)
 	}
-	e.must(e.svc.SaveMailSettings(bg, &bcc, &Schedule{Enabled: true, Day: 5, Time: "08:00"}))
-	if m := e.svc.mailSettings(bg); len(m.BCC) != 1 || m.Schedule.Day != 5 {
+	e.must(e.svc.SaveEmailSettings(bg, &bcc, &Schedule{Enabled: true, Day: 5, Time: "08:00"}))
+	if m := e.svc.emailSettings(bg); len(m.BCC) != 1 || m.Schedule.Day != 5 {
 		t.Fatalf("%+v", m)
 	}
 }
@@ -43,13 +43,13 @@ func TestDefaultStatementTextPeriodAndPaid(t *testing.T) {
 	e.charge(anna, local(2027, 2, 10, 18, 0), 10000)
 	st, err := e.st.CreateStatement(bg, anna, "2027-02-28", "")
 	e.must(err)
-	d, err := e.svc.MailStatement(bg, st.ID)
+	d, err := e.svc.EmailStatement(bg, st.ID)
 	e.must(err)
 	if !strings.Contains(d.Subject, "December 2026 – February 2027") || !strings.Contains(d.Body, "The amount due is") {
 		t.Fatalf("%q", d.Subject)
 	}
 	e.must(e.st.SetPaid(bg, st.ID, true))
-	d, err = e.svc.MailStatement(bg, st.ID)
+	d, err = e.svc.EmailStatement(bg, st.ID)
 	e.must(err)
 	if strings.Contains(d.Body, "amount due") || !strings.Contains(d.Body, "already paid") {
 		t.Fatal(d.Body)
@@ -57,7 +57,7 @@ func TestDefaultStatementTextPeriodAndPaid(t *testing.T) {
 }
 
 // R14: a cancelled statement is never queued, a channel test reaches every recipient
-func TestManualMailAndChannelTest(t *testing.T) {
+func TestManualEmailAndChannelTest(t *testing.T) {
 	e := newEnv(t)
 	e.price()
 	anna := e.person("Anna", "anna@example.org", true)
@@ -96,7 +96,7 @@ func TestFailedDeliveriesAreNeverCutOff(t *testing.T) {
 		_, err := e.st.QueueDelivery(bg, store.Delivery{Purpose: "test", Type: "email", Trigger: "test", Recipient: "a@example.org", Subject: "s", Body: "b"})
 		e.must(err)
 	}
-	l, err := e.st.ListDeliveries(bg, store.DeliveryFilter{Scope: "mail", Limit: 2})
+	l, err := e.st.ListDeliveries(bg, store.DeliveryFilter{Scope: "email", Limit: 2})
 	e.must(err)
 	found := false
 	for _, d := range l {

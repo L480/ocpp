@@ -219,8 +219,8 @@ func TestNoGapEventForAnOperatorsEdit(t *testing.T) {
 	}
 }
 
-// R8: the text of a statement mail that was being sent while the statement changed is not kept over a restart
-func TestRecoverSendingClearsAStaleStatementMail(t *testing.T) {
+// R8: the text of a statement email that was being sent while the statement changed is not kept over a restart
+func TestRecoverSendingClearsAStaleStatementEmail(t *testing.T) {
 	e := newEnv(t)
 	p := e.priced()
 	e.charge("AB12", 100000, 110000, e.now.Add(-9*time.Hour))

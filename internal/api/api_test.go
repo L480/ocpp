@@ -429,7 +429,7 @@ func TestIgnoreOrphanSession(t *testing.T) {
 // P2-4: a rejected person request leaves nothing behind
 func TestCreatePersonIsOneStep(t *testing.T) {
 	e := newEnv(t)
-	if c, _ := e.do("POST", "/api/v1/people", map[string]any{"name": "Anna", "email": "invalid", "monthly_mail": true}); c != 400 {
+	if c, _ := e.do("POST", "/api/v1/people", map[string]any{"name": "Anna", "email": "invalid", "monthly_email": true}); c != 400 {
 		t.Fatalf("%d", c)
 	}
 	var l []store.Person
@@ -437,7 +437,7 @@ func TestCreatePersonIsOneStep(t *testing.T) {
 	if len(l) != 0 {
 		t.Fatalf("%+v", l)
 	}
-	if c, _ := e.do("POST", "/api/v1/people", map[string]any{"name": "Anna", "email": "a@example.org", "monthly_mail": true}); c != 201 {
+	if c, _ := e.do("POST", "/api/v1/people", map[string]any{"name": "Anna", "email": "a@example.org", "monthly_email": true}); c != 201 {
 		t.Fatalf("%d", c)
 	}
 }

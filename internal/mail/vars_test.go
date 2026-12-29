@@ -8,9 +8,9 @@ import (
 	"testing"
 )
 
-// the variable list of the mail editor names exactly what the renderer provides
+// the variable list of the email editor names exactly what the renderer provides
 func TestEditorListsEveryStatementVariable(t *testing.T) {
-	src, err := os.ReadFile("../../web/mail.js")
+	src, err := os.ReadFile("../../web/email.js")
 	if err != nil {
 		t.Fatal(err)
 	}

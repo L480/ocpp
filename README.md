@@ -12,22 +12,44 @@ RFID cards, a gapless charging log, price history and a REST API. One container,
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/hero-dark.png">
-  <img src="docs/assets/hero-light.png" alt="Fictional demo data: the overview with the running charge, this month and the energy per month">
+  <img src="docs/assets/hero-light.png" alt="The overview with the running charge, this month and the energy per month">
 </picture>
 
 ## What you get
 
-- **Charging log**: a session is stored before the charger gets its answer. Outages, restarts and repeated messages never lose or double an energy reading.
-- **Cards and remote start**: known cards charge, unknown ones are listed so you can assign them with one click. Start or stop a charge from the UI, optional monthly kWh limit per person.
-- **Start hooks**: another system starts a charge with one HTTP call and a token that can only use one card on one connector ([docs/api.md](docs/api.md#start-hooks)).
-- **Works offline**: chargers authorize from their own card list while the backend is away (*Settings → Charger → ⋯ → OCPP configuration → Apply recommended*) and replay what they queued, with the original times.
-- **REST API** for everything, e.g. all sessions of a card in a period ([docs/api.md](docs/api.md)).
-- **Prices with history**: ct/kWh per default, person or card. A new electricity provider only applies from its start date, old sessions keep their price.
-- **Notifications and metrics**: email or signed webhook ([docs/notifications.md](docs/notifications.md)), Prometheus [metrics](docs/metrics.md).
-- **Cost statements** per person, optionally by mail ([docs/mail.md](docs/mail.md)).
-- Phone-friendly UI, light and dark. A 20 MB image that idles under 10 MB RAM.
+<table>
+<tr>
+<td width="50%" valign="top"><b>A log without gaps</b><br>Every session is stored before the charger gets its answer. Outages, restarts and repeated messages never lose or double an energy reading.<br><br>
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/sessions-dark.png"><img src="docs/assets/sessions-light.png" alt="List of charging sessions with person, card, energy, duration and cost"></picture></td>
+<td width="50%" valign="top"><b>Know who charged</b><br>Hold a new card to the reader and assign it with one click. Unknown cards don't charge, and a person can have a monthly kWh limit.<br><br>
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/cards-dark.png"><img src="docs/assets/cards-light.png" alt="People and their cards, with an unknown card that can be assigned"></picture></td>
+</tr>
+<tr>
+<td valign="top"><b>Bill it in two clicks</b><br>A statement per person with every session and the price that was valid on that day. Mark it as paid when the money is there.<br><br>
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/statement-dark.png"><img src="docs/assets/statement-light.png" alt="A cost statement with five sessions, the price per kWh and the total"></picture></td>
+<td valign="top"><b>Or let it run by itself</b><br>Once a month everybody gets their statement by email, on the day you choose and in your own words if you like (<a href="docs/email.md">docs/email.md</a>).<br><br>
+<img src="docs/assets/email.png" alt="The monthly email with the statement as a table"></td>
+</tr>
+</table>
 
-<p align="center"><img src="docs/assets/phone.png" width="240" alt="The overview on a phone"></p>
+Start, stop and check a charge from your phone, in light or dark:
+
+<p align="center">
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/phone-overview-dark.png"><img src="docs/assets/phone-overview-light.png" width="32%" alt="Phone: the running charge and this month"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/phone-start-dark.png"><img src="docs/assets/phone-start-light.png" width="32%" alt="Phone: start a charge and choose the card"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/phone-session-dark.png"><img src="docs/assets/phone-session-light.png" width="32%" alt="Phone: energy, cost, duration and power of one session"></picture>
+</p>
+
+And behind it:
+
+- **Works offline**: chargers authorize from their own card list while the backend is away (*Settings → Charger → ⋯ → OCPP configuration → Apply recommended*) and replay what they queued, with the original times.
+- **Prices with history**: ct/kWh per default, person or card. A new electricity provider only applies from its start date, old sessions keep their price.
+- **REST API** for everything, e.g. all sessions of a card in a period ([docs/api.md](docs/api.md)).
+- **Start hooks**: another system starts a charge with one HTTP call and a token that can only use one card on one connector ([docs/api.md](docs/api.md#start-hooks)).
+- **Notifications and metrics**: email or signed webhook ([docs/notifications.md](docs/notifications.md)), Prometheus [metrics](docs/metrics.md).
+- **Small**: a 20 MB image that idles under 10 MB RAM.
+
+<sub>All pictures show fictional demo data.</sub>
 
 ## Quick start
 
@@ -67,10 +89,10 @@ All sessions of a card in a period plus totals, as JSON (shortened):
 
 More in [docs/api.md](docs/api.md).
 
-## Statements by mail
+## Statements by email
 
-Set `SMTP_HOST` and `SMTP_FROM` (plus `SMTP_USERNAME`/`SMTP_PASSWORD`), switch on *Monthly mail* for a person and pick a day under *Settings → Mail → Schedule*.
-The statement arrives as an HTML table you can restyle with a Jinja2 template. Failures show up on the overview and as a metric. Details in [docs/mail.md](docs/mail.md).
+Set `SMTP_HOST` and `SMTP_FROM` (plus `SMTP_USERNAME`/`SMTP_PASSWORD`), switch on *Monthly email* for a person and pick a day under *Settings → Email → Schedule*.
+The statement arrives as an HTML table you can restyle with a Jinja2 template. Failures show up on the overview and as a metric. Details in [docs/email.md](docs/email.md).
 
 ## Try it without a charger
 
@@ -84,7 +106,7 @@ It plays a charger with six months of history; add `WB1` and the cards in the UI
 
 ## Security
 
-- The UI and API have **no login**: put them behind your own access layer (SSO proxy, VPN). Whoever reaches them can send mail through your SMTP account.
+- The UI and API have **no login**: put them behind your own access layer (SSO proxy, VPN). Whoever reaches them can send email through your SMTP account.
 - The charger port speaks plain `ws://`: keep it on your LAN, never forward it to the internet. Threat model: [SECURITY.md](SECURITY.md).
 
 ## License

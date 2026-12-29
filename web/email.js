@@ -1,4 +1,4 @@
-// Billing mails: schedule, template editor with live preview, delivery log.
+// Billing emails: schedule, template editor with live preview, delivery log.
 import { icon } from './icons.js';
 import { tabs, h, redraw, ui, get, post, put, act, field, inlineForm, chip, empty, dt, eur, toast, confirmBox, app } from './lib.js';
 
@@ -16,7 +16,7 @@ export const VARS_STATEMENT = [
   ['Filters', '{{ x|money }} cents → 6.33 €, {{ x|kwh }} → 18.42 kWh, {{ x|date }}, {{ x|datetime }}, |tojson'],
 ];
 
-// subject + body editor with a live preview; used for statement mails and for notification channels
+// subject + body editor with a live preview; used for statement emails and for notification channels
 export function templateEditor({ scope, subject, body, defaults, vars, extra }) {
   const subj = h('input', { value: subject, 'data-testid': 'tpl-subject', maxlength: 300 });
   const text = h('textarea', { rows: 14, spellcheck: 'false', 'data-testid': 'tpl-body' });
@@ -30,13 +30,13 @@ export function templateEditor({ scope, subject, body, defaults, vars, extra }) 
     const t = ui.begin(true, key);
     let r;
     try {
-      r = await post('/mail/preview', { scope, subject: subj.value, body: text.value, ...(extra ? extra() : {}) });
+      r = await post('/email/preview', { scope, subject: subj.value, body: text.value, ...(extra ? extra() : {}) });
     } catch (e) { r = { error: e.message }; }
     ui.paint(t, () => {
       if (r.error) { err.textContent = (r.line ? `Line ${r.line}: ` : '') + r.error; return; }
       err.textContent = '';
       psub.textContent = 'Subject: ' + r.subject;
-      frame.src = '/api/v1/mail/preview/' + r.token;
+      frame.src = '/api/v1/email/preview/' + r.token;
     });
   };
   const later = () => { clearTimeout(timer); timer = setTimeout(preview, 400); };
@@ -57,7 +57,7 @@ export async function render(root) {
   // each card redraws on its own: an action never throws away what is typed in another one
   const schedule = h('div', { class: 'card' });
   const text = h('div', { class: 'card' });
-  const drawSchedule = () => redraw(schedule, 'schedule', true, () => get('/mail/settings'), (set) => {
+  const drawSchedule = () => redraw(schedule, 'schedule', true, () => get('/email/settings'), (set) => {
     const sc = set.schedule;
     const on = h('input', { type: 'checkbox', checked: sc.enabled, 'data-testid': 'sch-on' });
     const day = h('select', { 'data-testid': 'sch-day' }, Array.from({ length: 28 }, (_, i) => h('option', { value: i + 1, text: String(i + 1), selected: sc.day === i + 1 })));
@@ -66,45 +66,45 @@ export async function render(root) {
     const dry = h('div', { 'data-testid': 'dry' });
     const smtp = set.smtp;
     const saveSettings = async () => {
-      if (await act(() => put('/mail/settings', { bcc: bcc.value.split(',').map((x) => x.trim()).filter(Boolean), schedule: { enabled: on.checked, day: Number(day.value), time: time.value } }), 'Saved')) drawSchedule();
+      if (await act(() => put('/email/settings', { bcc: bcc.value.split(',').map((x) => x.trim()).filter(Boolean), schedule: { enabled: on.checked, day: Number(day.value), time: time.value } }), 'Saved')) drawSchedule();
     };
     const dryRun = async () => {
-      const r = await act(() => get('/mail/dry-run'));
+      const r = await act(() => get('/email/dry-run'));
       if (!r) return;
       await redraw(dry, 'dry', true, async () => r, () => r.items.length ? h('div', { class: 'list' }, h('p', { class: 'sub', text: 'The next run would send:' }), r.items.map((i) => h('div', { class: 'item' }, h('span', { class: 't', text: `${i.person} <${i.email}>` }), h('span', { class: 'r num', text: eur(i.amount_cents) }), h('span', { class: 's', text: `${i.sessions} sessions` }))))
         : empty('Nothing to send for the next run.'));
     };
     return [h('h2', { text: 'Schedule' }),
-      !smtp.configured ? h('div', { class: 'banner bad', 'data-testid': 'smtp-missing' }, h('span', { text: 'Mail is not configured. Set ' + smtp.missing.join(', ') + ' in the container environment.' })) : null,
-      h('p', { class: 'sub', text: smtp.configured ? `Sending from ${smtp.from} via ${smtp.host}:${smtp.port} (${smtp.security}).` : 'People with “Monthly mail” on get their statement automatically.' }),
+      !smtp.configured ? h('div', { class: 'banner bad', 'data-testid': 'smtp-missing' }, h('span', { text: 'Email is not configured. Set ' + smtp.missing.join(', ') + ' in the container environment.' })) : null,
+      h('p', { class: 'sub', text: smtp.configured ? `Sending from ${smtp.from} via ${smtp.host}:${smtp.port} (${smtp.security}).` : 'People with “Monthly email” on get their statement automatically.' }),
       h('label', { class: 'check' }, on, 'Send statements automatically'),
-      h('div', { class: 'form' }, field('Day of month', day, 'Bills everything up to the end of the previous month.'), field('Time (' + app.tz + ')', time), field('BCC', bcc, 'Up to 10 addresses get a copy of every statement mail.')),
+      h('div', { class: 'form' }, field('Day of month', day, 'Bills everything up to the end of the previous month.'), field('Time (' + app.tz + ')', time), field('BCC', bcc, 'Up to 10 addresses get a copy of every statement email.')),
       set.next_run ? h('p', { 'data-testid': 'next-run' }, 'Next run: ', h('b', { text: dt(set.next_run) })) : h('p', { class: 'sub', text: 'Automatic sending is off.' }),
       h('div', { class: 'row end' }, h('button', { class: 'btn', text: 'Dry run', 'data-testid': 'dry-run', onclick: dryRun }), h('button', { class: 'btn primary', text: 'Save', 'data-testid': 'sch-save', onclick: saveSettings })), dry];
   });
-  const drawText = () => redraw(text, 'text', true, () => Promise.all([get('/mail/template'), get('/mail/settings')]), ([tpl, set]) => {
+  const drawText = () => redraw(text, 'text', true, () => Promise.all([get('/email/template'), get('/email/settings')]), ([tpl, set]) => {
     const editor = templateEditor({ scope: 'statement', subject: tpl.subject, body: tpl.body, defaults: { subject: tpl.default_subject, body: tpl.default_body }, vars: VARS_STATEMENT });
     const to = h('input', { type: 'email', placeholder: 'you@example.org', 'data-testid': 'test-to', 'data-keep': 'test-to' });
-    return [h('h2', { text: 'Mail text' }), h('p', { class: 'sub', text: 'The statement is part of the mail as a table. The preview uses fictional data.' }), editor.node,
+    return [h('h2', { text: 'Email text' }), h('p', { class: 'sub', text: 'The statement is part of the email as a table. The preview uses fictional data.' }), editor.node,
       h('div', { class: 'row end' },
         h('button', { class: 'btn', text: 'Reset to default', 'data-testid': 'tpl-reset', onclick: async () => {
-          if (await confirmBox('Reset the mail text?', 'Your changes are replaced by the default text.', 'Reset', true, async () => { await post('/mail/template/reset'); toast('Reset'); })) drawText();
+          if (await confirmBox('Reset the email text?', 'Your changes are replaced by the default text.', 'Reset', true, async () => { await post('/email/template/reset'); toast('Reset'); })) drawText();
         } }),
-        h('button', { class: 'btn primary', text: 'Save text', 'data-testid': 'tpl-save', onclick: () => act(() => put('/mail/template', { subject: editor.subject(), body: editor.body() }), 'Saved') })),
-      inlineForm([field('Send a test mail to', to)], h('button', { class: 'btn', text: 'Send test mail', 'data-testid': 'test-send', disabled: !set.smtp.configured, onclick: async () => {
-        const d = await act(() => post('/mail/test', { to: to.value, subject: editor.subject(), body: editor.body() }));
-        if (d) { toast(d.state === 'sent' ? 'Test mail sent' : 'Test mail: ' + (d.last_error || d.state), d.state === 'sent' ? 'ok' : 'err'); }
+        h('button', { class: 'btn primary', text: 'Save text', 'data-testid': 'tpl-save', onclick: () => act(() => put('/email/template', { subject: editor.subject(), body: editor.body() }), 'Saved') })),
+      inlineForm([field('Send a test email to', to)], h('button', { class: 'btn', text: 'Send test email', 'data-testid': 'test-send', disabled: !set.smtp.configured, onclick: async () => {
+        const d = await act(() => post('/email/test', { to: to.value, subject: editor.subject(), body: editor.body() }));
+        if (d) { toast(d.state === 'sent' ? 'Test email sent' : 'Test email: ' + (d.last_error || d.state), d.state === 'sent' ? 'ok' : 'err'); }
       } }))];
   });
   await Promise.all([drawSchedule(), drawText()]);
-  await redraw(root, 'page', true, async () => null, () => [tabs('Settings', 'mail'), schedule, text]);
+  await redraw(root, 'page', true, async () => null, () => [tabs('Settings', 'email'), schedule, text]);
 }
 
 export async function sent(root) {
-  const draw = () => redraw(root, 'page', true, () => get('/mail/log'), (log) => [
-    tabs('Billing', 'mail'), h('div', { class: 'card' }, h('h2', { text: 'Delivery log' }),
-      h('p', { class: 'sub' }, 'Schedule and mail text are under ', h('a', { href: '#/settings/mail', text: 'Settings → Mail' }), '.'),
-      deliveryList(log, draw, '/mail'))]);
+  const draw = () => redraw(root, 'page', true, () => get('/email/log'), (log) => [
+    tabs('Billing', 'email'), h('div', { class: 'card' }, h('h2', { text: 'Delivery log' }),
+      h('p', { class: 'sub' }, 'Schedule and email text are under ', h('a', { href: '#/settings/email', text: 'Settings → Email' }), '.'),
+      deliveryList(log, draw, '/email'))]);
   await draw();
 }
 

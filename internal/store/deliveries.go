@@ -11,7 +11,7 @@ import (
 	"time"
 )
 
-// Delivery is one outgoing message (statement mail, notification or test) on the shared queue.
+// Delivery is one outgoing message (statement email, notification or test) on the shared queue.
 type Delivery struct {
 	RenderedPaid  bool       `json:"-"`
 	ID            int64      `json:"id"`
@@ -68,7 +68,7 @@ func (d *Delivery) checkStatement(ctx context.Context, tx *sql.Tx) error {
 		return notFound(err)
 	}
 	if cancelled {
-		return Conflict("A cancelled statement cannot be mailed")
+		return Conflict("A cancelled statement cannot be emailed")
 	}
 	if paid != d.RenderedPaid {
 		d.Subject, d.Body = "", ""
@@ -127,7 +127,7 @@ func (s *Store) QueueDelivery(ctx context.Context, d Delivery) (int64, error) {
 	return l[0], nil
 }
 
-// QueueDeliveries inserts all deliveries in one transaction. A mail of a statement is refused if the statement was
+// QueueDeliveries inserts all deliveries in one transaction. An email of a statement is refused if the statement was
 // cancelled: the check belongs to the transaction that queues it.
 func (s *Store) QueueDeliveries(ctx context.Context, ds ...Delivery) ([]int64, error) {
 	var out []int64
@@ -240,7 +240,7 @@ func statKey(d Delivery) (result, errs string) {
 	switch {
 	case d.Purpose == "statement" || d.Purpose == "test" && d.ChannelID == nil:
 		kind := d.Trigger
-		return "mail:" + kind + ":%s", "mailerr"
+		return "email:" + kind + ":%s", "emailerr"
 	case d.Purpose == "notification":
 		return "notif:" + d.Type + ":%s", "notiferr:" + d.Type
 	}
@@ -267,7 +267,7 @@ func (s *Store) Finish(ctx context.Context, id int64, r Result) error {
 		if cancelled { // the statement was cancelled while this was in flight
 			switch r.Outcome {
 			case "sent":
-				r.Warning = strings.TrimSpace("The statement was cancelled while this mail was being sent. " + r.Warning)
+				r.Warning = strings.TrimSpace("The statement was cancelled while this email was being sent. " + r.Warning)
 			case "retry", "failed":
 				r.Outcome, r.Err = "dismissed", "statement cancelled"
 			}
@@ -329,7 +329,7 @@ func (s *Store) raiseFailed(ctx context.Context, tx dbq, d Delivery, errText str
 // DeliveryLife is how long a queued delivery is kept trying.
 const DeliveryLife = 24 * time.Hour
 
-// Expire drops notifications that waited longer than 24 h and gives up on old statement mails.
+// Expire drops notifications that waited longer than 24 h and gives up on old statement emails.
 func (s *Store) Expire(ctx context.Context) (int, error) {
 	n := 0
 	err := s.tx(ctx, func(tx *sql.Tx) error {
@@ -381,7 +381,7 @@ func (s *Store) GetDelivery(ctx context.Context, id int64) (Delivery, error) {
 }
 
 type DeliveryFilter struct {
-	Scope     string // "mail" (statement mails and mail tests) or "notify" (notifications and channel tests); empty: all
+	Scope     string // "email" (statement emails and email tests) or "notify" (notifications and channel tests); empty: all
 	Purpose   string
 	ChannelID int64
 	State     string
@@ -393,7 +393,7 @@ type DeliveryFilter struct {
 func (s *Store) ListDeliveries(ctx context.Context, f DeliveryFilter) ([]Delivery, error) {
 	cond, args := []string{"1=1"}, []any{}
 	switch f.Scope {
-	case "mail":
+	case "email":
 		cond = append(cond, `(purpose='statement' OR purpose='test' AND channel_id IS NULL)`)
 	case "notify":
 		cond = append(cond, `(purpose='notification' OR purpose='test' AND channel_id IS NOT NULL)`)
@@ -424,7 +424,7 @@ func (s *Store) Retry(ctx context.Context, id int64) error {
 			return notFound(err)
 		}
 		if cancelled {
-			return Conflict("The statement of this mail is cancelled")
+			return Conflict("The statement of this email is cancelled")
 		}
 		if !ready {
 			return Conflict("The message was never rendered, render it again first")
@@ -488,14 +488,14 @@ func (s *Store) Dismiss(ctx context.Context, id int64) error {
 
 // Stats holds the counters that metrics are made of; everything comes from the database.
 type Stats struct {
-	Final           map[string]int64 // "mail:scheduled:sent", "notif:webhook:failed"
-	MailUnresolved  map[string]int64 // pending, failed, unknown (statement mails)
+	Final           map[string]int64 // "email:scheduled:sent", "notif:webhook:failed"
+	EmailUnresolved map[string]int64 // pending, failed, unknown (statement emails)
 	NotifUnresolved map[string]int64 // email, webhook (pending, failed, unknown)
-	LastMailSent    *time.Time
+	LastEmailSent   *time.Time
 }
 
 func (s *Store) Stats(ctx context.Context) (Stats, error) {
-	st := Stats{Final: map[string]int64{}, MailUnresolved: map[string]int64{}, NotifUnresolved: map[string]int64{}}
+	st := Stats{Final: map[string]int64{}, EmailUnresolved: map[string]int64{}, NotifUnresolved: map[string]int64{}}
 	pairs, err := collect(func(r scanner) (x [2]any, err error) {
 		var k string
 		var n int64
@@ -519,14 +519,14 @@ func (s *Store) Stats(ctx context.Context) (Stats, error) {
 	}
 	for _, g := range groups {
 		if g.p == "statement" {
-			st.MailUnresolved[g.state] += g.n
+			st.EmailUnresolved[g.state] += g.n
 		} else {
 			st.NotifUnresolved[g.t] += g.n
 		}
 	}
 	var last sql.NullString
 	_ = s.r.QueryRowContext(ctx, `SELECT MAX(sent_at) FROM deliveries WHERE state='sent' AND (purpose='statement' OR purpose='test' AND channel_id IS NULL)`).Scan(&last)
-	st.LastMailSent = ptp(last)
+	st.LastEmailSent = ptp(last)
 	return st, nil
 }
 
@@ -742,18 +742,18 @@ func (s *Store) DeleteChannel(ctx context.Context, id int64) error {
 	})
 }
 
-// EmailRecipient is a person who wants the monthly mail.
+// EmailRecipient is a person who wants the monthly email.
 type EmailRecipient struct {
 	PersonID int64
 	Name     string
 	Email    string
 }
 
-func (s *Store) MailRecipients(ctx context.Context, period string) ([]EmailRecipient, error) {
+func (s *Store) EmailRecipients(ctx context.Context, period string) ([]EmailRecipient, error) {
 	return collect(func(r scanner) (e EmailRecipient, err error) {
 		err = r.Scan(&e.PersonID, &e.Name, &e.Email)
 		return
-	})(s.r.QueryContext(ctx, `SELECT id,name,email FROM people WHERE monthly_mail=1 AND email<>'' AND archived_at IS NULL
+	})(s.r.QueryContext(ctx, `SELECT id,name,email FROM people WHERE monthly_email=1 AND email<>'' AND archived_at IS NULL
         AND NOT EXISTS (SELECT 1 FROM deliveries WHERE purpose='statement' AND trigger='scheduled' AND person_id=people.id AND period=?)
         ORDER BY name,id`, period))
 }

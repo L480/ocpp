@@ -9,8 +9,8 @@ import (
 	"github.com/L480/plugkeeper/internal/store"
 )
 
-// Cancelling a statement takes its mail out of the queue, also while SMTP was failing.
-func TestCancelledStatementIsNotMailedAfterSMTPRecovers(t *testing.T) {
+// Cancelling a statement takes its email out of the queue, also while SMTP was failing.
+func TestCancelledStatementIsNotEmailedAfterSMTPRecovers(t *testing.T) {
 	e := newEnv(t)
 	e.price()
 	anna := e.person("Anna", "anna@example.org", false)
@@ -20,7 +20,7 @@ func TestCancelledStatementIsNotMailedAfterSMTPRecovers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	d, err := e.svc.MailStatement(bg, st.ID)
+	d, err := e.svc.EmailStatement(bg, st.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -32,13 +32,13 @@ func TestCancelledStatementIsNotMailedAfterSMTPRecovers(t *testing.T) {
 	e.now = e.now.Add(time.Hour)
 	e.svc.Work()
 	if n := len(e.smt.Messages()); n != 0 {
-		t.Fatalf("%d mails left after the cancel", n)
+		t.Fatalf("%d emails left after the cancel", n)
 	}
 	if got, _ := e.st.GetDelivery(bg, d.ID); got.State != "dismissed" {
 		t.Fatalf("%+v", got)
 	}
 	if err := e.svc.RetryDelivery(bg, d.ID); err == nil {
-		t.Fatal("retry of a cancelled statement's mail")
+		t.Fatal("retry of a cancelled statement's email")
 	}
 }
 
@@ -48,13 +48,13 @@ func TestRetryRendersAgainAndNeverSendsEmpty(t *testing.T) {
 	e.price()
 	peter := e.person("Peter", "peter@example.org", true)
 	e.charge(peter, local(2026, 11, 5, 18, 0), 10000)
-	if err := e.st.SetSettings(bg, map[string]string{"mail.subject": `{% if person.name == "Peter" %}{{ nothing.x.y }}{% endif %}Bill`, "mail.body": "<p>{{ person.name }}</p>"}, "t"); err != nil {
+	if err := e.st.SetSettings(bg, map[string]string{"email.subject": `{% if person.name == "Peter" %}{{ nothing.x.y }}{% endif %}Bill`, "email.body": "<p>{{ person.name }}</p>"}, "t"); err != nil {
 		t.Fatal(err)
 	}
 	e.schedule(1, "08:00")
 	e.now = local(2027, 1, 1, 8, 1).UTC()
 	e.svc.RunDue(bg)
-	ms := e.statementMails()
+	ms := e.statementEmails()
 	if len(ms) != 1 || ms[0].State != "failed" || ms[0].Body != "" {
 		t.Fatalf("%+v", ms)
 	}
@@ -63,9 +63,9 @@ func TestRetryRendersAgainAndNeverSendsEmpty(t *testing.T) {
 	}
 	e.svc.Work()
 	if len(e.smt.Messages()) != 0 {
-		t.Fatal("an unrendered mail was sent")
+		t.Fatal("an unrendered email was sent")
 	}
-	if err := e.st.SetSettings(bg, map[string]string{"mail.subject": "Bill for {{ person.name }}", "mail.body": "<p>{{ person.name }}</p>"}, "t"); err != nil {
+	if err := e.st.SetSettings(bg, map[string]string{"email.subject": "Bill for {{ person.name }}", "email.body": "<p>{{ person.name }}</p>"}, "t"); err != nil {
 		t.Fatal(err)
 	}
 	if err := e.svc.RetryDelivery(bg, ms[0].ID); err != nil {
@@ -98,10 +98,10 @@ func TestLostFinalAnswerIsUnknownNotResent(t *testing.T) {
 	if e.smt.DataCommands() != 1 {
 		t.Fatalf("sent again by itself: %d DATA commands", e.smt.DataCommands())
 	}
-	if st := e.metrics(); st.MailUnresolved["unknown"] != 1 {
+	if st := e.metrics(); st.EmailUnresolved["unknown"] != 1 {
 		t.Fatalf("%+v", st)
 	}
-	// a decision to send again keeps the Message-ID so mail clients can fold the duplicate
+	// a decision to send again keeps the Message-ID so email clients can fold the duplicate
 	e.smt.Configure(func(s *smtptest.Server) { s.DropAfterData = false })
 	first := e.smt.Messages()[0].Data
 	if err := e.st.Retry(bg, id); err != nil {
@@ -158,13 +158,13 @@ func TestSavingScheduleUnchangedKeepsMissedRun(t *testing.T) {
 	e.now = local(2027, 1, 1, 9, 0).UTC() // the backend was down at 08:00 and just came back
 	e.schedule(1, "08:00")                // the UI saves the unchanged schedule together with a new BCC list
 	e.svc.RunDue(bg)
-	if len(e.statementMails()) != 1 {
+	if len(e.statementEmails()) != 1 {
 		t.Fatal("the missed run was swallowed")
 	}
 	// moving it, or switching it on, still does not run a past month
 	e.schedule(2, "08:00")
 	e.svc.RunDue(bg)
-	if len(e.statementMails()) != 1 {
+	if len(e.statementEmails()) != 1 {
 		t.Fatal("moving the schedule ran a past month")
 	}
 }
@@ -181,8 +181,8 @@ func TestStartExpiresBeforeWorking(t *testing.T) {
 	}
 }
 
-// P2-6: a test mail sends only its own delivery and never drains the queue
-func TestTestMailTouchesOnlyItsOwnDelivery(t *testing.T) {
+// P2-6: a test email sends only its own delivery and never drains the queue
+func TestTestEmailTouchesOnlyItsOwnDelivery(t *testing.T) {
 	e := newEnv(t)
 	other, err := e.st.QueueDelivery(bg, store.Delivery{Purpose: "notification", Type: "email", Trigger: "event", Recipient: "x@example.org", Subject: "queued", Body: "<p>x</p>"})
 	if err != nil {
@@ -192,7 +192,7 @@ func TestTestMailTouchesOnlyItsOwnDelivery(t *testing.T) {
 		t.Fatal(err)
 	}
 	if n := len(e.smt.Messages()); n != 1 {
-		t.Fatalf("%d mails sent", n)
+		t.Fatalf("%d emails sent", n)
 	}
 	if d, _ := e.st.GetDelivery(bg, other); d.State != "pending" {
 		t.Fatalf("an unrelated delivery was sent: %+v", d)

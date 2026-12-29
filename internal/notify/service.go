@@ -14,7 +14,7 @@ import (
 	"github.com/L480/plugkeeper/internal/store"
 )
 
-// Service runs the delivery worker, the event dispatcher, the statement mail scheduler and the offline monitor.
+// Service runs the delivery worker, the event dispatcher, the statement email scheduler and the offline monitor.
 type Service struct {
 	St     *store.Store
 	SMTP   mail.Config
@@ -84,7 +84,7 @@ func (s *Service) Run(ctx context.Context, logDays int) {
 // Work sends every delivery that is due; it returns when the queue has nothing ready.
 func (s *Service) Work() { s.work(0) }
 
-// work runs on the service's own context: a browser that closes a request must not interrupt a mail in flight.
+// work runs on the service's own context: a browser that closes a request must not interrupt an email in flight.
 func (s *Service) work(only int64) {
 	s.mu.Lock()
 	ctx := s.base
@@ -143,7 +143,7 @@ func (s *Service) deliver(ctx context.Context, d store.Delivery) store.Result {
 		return s.sendWebhook(ctx, d)
 	}
 	if strings.TrimSpace(d.Subject) == "" || strings.TrimSpace(d.Body) == "" {
-		return store.Result{Outcome: "failed", Err: "the message was never rendered"} // never send an empty mail
+		return store.Result{Outcome: "failed", Err: "the message was never rendered"} // never send an empty email
 	}
 	warn, err := s.SMTP.Send(ctx, mail.Message{To: d.Recipient, BCC: d.BCC, Subject: d.Subject, HTML: d.Body, Text: mail.PlainText(d.Body), ID: d.ExtID})
 	if err == nil {
@@ -204,7 +204,7 @@ func matches(c store.Channel, e store.Event) bool {
 	return true
 }
 
-// aboutPerson: only these events belong to one person; charger, card and mail events go through regardless of the filter.
+// aboutPerson: only these events belong to one person; charger, card and email events go through regardless of the filter.
 func aboutPerson(typ string) bool {
 	return strings.HasPrefix(typ, "session.") || strings.HasPrefix(typ, "statement.") || typ == "limit.reached"
 }
@@ -218,7 +218,9 @@ func contains[T comparable](l []T, v T) bool {
 	return false
 }
 
-func (s *Service) mailSettings(ctx context.Context) MailSettings { return LoadMailSettings(ctx, s.St) }
+func (s *Service) emailSettings(ctx context.Context) EmailSettings {
+	return LoadEmailSettings(ctx, s.St)
+}
 
 func asJSON(v any) string { b, _ := json.Marshal(v); return string(b) }
 

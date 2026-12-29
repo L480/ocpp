@@ -2,16 +2,18 @@
 
 Start the server (with SMTP pointing at fakesmtp), then fakewallbox with
   -seed 8 -seed-cards 04A1B2C3,04D4E5F6,04778899
-and run
-  python3 shots.py http://127.0.0.1:18080 --control http://127.0.0.1:18090 --out DIR
+and run (needs playwright and pillow)
+  python3 shots.py http://127.0.0.1:18080 --control http://127.0.0.1:18090 --smtp http://127.0.0.1:2580 --out DIR
 """
-import argparse, datetime, json, threading, time, urllib.request
+import argparse, datetime, email, email.policy, html, io, json, threading, time, urllib.request
 from http.server import BaseHTTPRequestHandler, HTTPServer
+from PIL import Image
 from playwright.sync_api import sync_playwright
 
 ap = argparse.ArgumentParser()
 ap.add_argument("base")
 ap.add_argument("--control", default="http://127.0.0.1:18090")
+ap.add_argument("--smtp", default="http://127.0.0.1:2580", help="fakesmtp HTTP address")
 ap.add_argument("--out", required=True)
 ap.add_argument("--hook-port", type=int, default=18098)
 args = ap.parse_args()
@@ -46,9 +48,9 @@ if not api("GET", "/charge-points"):
     api("POST", "/charge-points", {"id": "WB1", "name": "Garage"})
     api("POST", "/prices", {"scope": "default", "price_e4": 3436, "valid_from": "2025-01-01", "label": "Utility A"})
     api("POST", "/prices", {"scope": "default", "price_e4": 2890, "valid_from": "2026-07-01", "label": "Utility B"})
-    for n, mail in [("Anna", "anna@example.org"), ("Ben", "ben@example.org"), ("Clara", "")]:
+    for n, addr in [("Anna", "anna@example.org"), ("Ben", "ben@example.org"), ("Clara", "")]:
         p = api("POST", "/people", {"name": n})
-        api("PATCH", f"/people/{p['id']}", {"email": mail, "monthly_mail": bool(mail)})
+        api("PATCH", f"/people/{p['id']}", {"email": addr, "monthly_email": bool(addr)})
     people = {p["name"]: p["id"] for p in api("GET", "/people")}
     api("PATCH", f"/people/{people['Clara']}", {"monthly_limit_wh": 120000})
 
@@ -75,19 +77,14 @@ if not api("GET", "/statements"):
         s_ = api("POST", "/statements", {"person_id": people[n], "end_date": oct_end.isoformat()})
         api("POST", f"/statements/{s_['id']}/paid")
     sts = {n: api("POST", "/statements", {"person_id": people[n], "end_date": prev_end}) for n in ["Anna", "Ben"]}
-    api("PUT", "/mail/settings", {"schedule": {"enabled": True, "day": 1, "time": "08:00"}, "bcc": ["archive@example.org"]})
-    api("POST", f"/statements/{sts['Ben']['id']}/mail")
-    api("POST", "/mail/test", {"to": "me@example.org"})
+    api("PUT", "/email/settings", {"schedule": {"enabled": True, "day": 1, "time": "08:00"}, "bcc": ["archive@example.org"]})
+    api("POST", f"/statements/{sts['Ben']['id']}/email")
+    api("POST", "/email/test", {"to": "me@example.org"})
     ev = ["session.completed", "limit.reached", "charge_point.offline", "charge_point.online", "card.rejected"]
     api("POST", "/notifications/channels", {"name": "Notifications inbox", "type": "email", "enabled": True, "persons": "all", "events": ev[:2] + ["statement.created"], "config": {"to": ["notify@example.org"]}})
     ch = api("POST", "/notifications/channels", {"name": "Home Assistant", "type": "webhook", "enabled": True, "persons": "all", "events": ev,
                                                   "config": {"url": f"http://127.0.0.1:{args.hook_port}/api/webhook/plugkeeper", "secret": "demo-secret"}})
     api("POST", f"/notifications/channels/{ch['id']}/test")
-
-# a charge in progress for the hero screenshot
-if not api("GET", "/overview")["charge_points"][0].get("session"):
-    call("GET", args.control + "/plug?uid=04A1B2C3")
-    time.sleep(8)
 
 # The demo charge has only just started, so its duration and energy are scaled up in the answer the page gets
 # (a screenshot of "0:00 h" says nothing). Everything else is real data.
@@ -102,24 +99,79 @@ def live(route):
     route.fulfill(response=r, json=d)
 
 
-with sync_playwright() as pw:
-    b = pw.chromium.launch()
-    for scheme in ["light", "dark"]:
-        ctx = b.new_context(viewport={"width": 1280, "height": 860}, color_scheme=scheme, locale="en-GB", timezone_id="Europe/Berlin", device_scale_factor=1)
+def save(png, name):
+    """Keeps the 256 most used colours exactly: enough for a flat UI and a third of the size (Pillow's quantize shifts white)."""
+    img = Image.open(io.BytesIO(png)).convert("RGB")
+    colours = [c for _, c in sorted(img.getcolors(img.width * img.height), reverse=True)]
+    top = colours[:256]
+    index = {c: i for i, c in enumerate(top)}
+    for c in colours[256:]:
+        index[c] = min(range(len(top)), key=lambda i: sum((x - y) ** 2 for x, y in zip(c, top[i])))
+    out = Image.frombytes("P", img.size, bytes(index[c] for c in img.getdata()))
+    out.putpalette([v for c in top for v in c])
+    out.save(f"{args.out}/{name}.png", optimize=True)
+
+
+def shoot(name, path, size, scale=2, mobile=False, tile=False, prepare=None, schemes=("light", "dark")):
+    for scheme in schemes:
+        ctx = b.new_context(viewport={"width": size[0], "height": size[1]}, color_scheme=scheme, locale="en-GB",
+                            timezone_id="Europe/Berlin", device_scale_factor=scale, is_mobile=mobile)
         pg = ctx.new_page()
         pg.route("**/api/v1/overview", live)
-        pg.goto(f"{BASE}/#/")
+        pg.goto(BASE + "/" + path)
         pg.wait_for_load_state("networkidle")
+        if tile:  # only the content, without the bars at the top and bottom
+            pg.evaluate("for (const id of ['topbar', 'tabbar']) document.getElementById(id).style.display = 'none'")
+        if prepare:
+            prepare(pg)
         pg.wait_for_timeout(1500)
-        pg.screenshot(path=f"{args.out}/hero-{scheme}.png")
+        save(pg.screenshot(), f"{name}-{scheme}")
         ctx.close()
-    ctx = b.new_context(viewport={"width": 390, "height": 844}, color_scheme="light", locale="en-GB", timezone_id="Europe/Berlin", device_scale_factor=2, is_mobile=True)
-    pg = ctx.new_page()
-    pg.route("**/api/v1/overview", live)
-    pg.goto(f"{BASE}/#/")
-    pg.wait_for_load_state("networkidle")
-    pg.wait_for_timeout(1500)
-    pg.screenshot(path=f"{args.out}/phone.png")
+
+
+def until(fn):
+    for _ in range(60):
+        if fn():
+            return
+        time.sleep(0.5)
+    raise SystemExit("timeout")
+
+
+def session():
+    return api("GET", "/overview")["charge_points"][0].get("session")
+
+
+PHONE, TILE = (390, 844), (600, 514)
+with sync_playwright() as pw:
+    b = pw.chromium.launch()
+    # a charge in progress
+    if not session():
+        call("GET", args.control + "/plug?uid=04A1B2C3")
+        time.sleep(8)
+    shoot("hero", "#/", (1280, 860))
+    shoot("phone-overview", "#/", PHONE, mobile=True)
+    call("GET", args.control + "/unplug")
+    until(lambda: not session())
+    shoot("phone-start", "#/", PHONE, mobile=True, prepare=lambda pg: pg.get_by_test_id("start").click())
+    longest = max(api("GET", "/sessions?limit=30")["items"], key=lambda x: x["duration_s"] or 0)
+    shoot("phone-session", f"#/sessions/{longest['id']}", PHONE, mobile=True)
+
+    shoot("sessions", "#/sessions", TILE, tile=True)
+    ben = next(s for s in api("GET", "/statements") if s["person_name"] == "Ben" and s["status"] == "open")
+    shoot("statement", f"#/billing/{ben['id']}", TILE, tile=True)
+    call("GET", args.control + "/tap?uid=04C7D8E9")  # a card nobody knows yet
+    until(lambda: api("GET", "/rejected-tags"))
+    shoot("cards", "#/people", TILE, tile=True)
+
+    # the email as it arrives; it looks the same in light and dark
+    raw = next(m["raw"] for m in call("GET", args.smtp + "/messages") if "[Test]" not in m["subject"])
+    msg = email.message_from_string(raw, policy=email.policy.default)
+    pg = b.new_page(viewport={"width": TILE[0], "height": TILE[1]}, device_scale_factor=2)
+    head = "".join(f"<div>{k}: {html.escape(msg[k])}</div>" for k in ("From", "To"))
+    pg.set_content(f"""<body style="margin:0;padding:16px;background:#e8eef1;font:14px/1.6 'Liberation Sans',sans-serif">
+      <div style="background:#fff;border-radius:10px;padding:20px 24px;height:{TILE[1] - 72}px">
+      <div style="border-bottom:1px solid #d6e4ea;padding-bottom:12px;color:#4a6270"><b style="font-size:19px;color:#0b2a36">{html.escape(msg["Subject"])}</b>{head}</div>
+      {msg.get_body(("html",)).get_content()}</div></body>""")
+    save(pg.screenshot(), "email")
     b.close()
-call("GET", args.control + "/unplug")
 print("done")

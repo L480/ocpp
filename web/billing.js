@@ -63,9 +63,9 @@ export async function detail(root, id) {
       pagehead(['Statement ', h('span', { class: 'mono', text: s.number })],
       h('div', { class: 'row end' },
         h('button', { class: 'btn', 'data-testid': 'st-csv', text: 'Download CSV', onclick: () => download(fileName('statement', s.number), statementCSV(s, app.tz)) }),
-        s.status !== 'cancelled' ? h('button', { class: 'btn', 'data-testid': 'st-mail', text: 'Send by mail', onclick: async () => {
-          await confirmBox('Send by mail?', `${s.person_name} gets statement ${s.number} at their saved email address.`, 'Send', false, async () => {
-            const d = await post(`/statements/${id}/mail`);
+        s.status !== 'cancelled' ? h('button', { class: 'btn', 'data-testid': 'st-email', text: 'Send by email', onclick: async () => {
+          await confirmBox('Send by email?', `${s.person_name} gets statement ${s.number} at their saved email address.`, 'Send', false, async () => {
+            const d = await post(`/statements/${id}/email`);
             toast(`Queued for ${d.recipient}`);
           });
         } }) : null,

@@ -2,7 +2,7 @@
 
 Under *Settings → Notifications*, configure email or webhook deliveries for events. Events are written to the database in the same transaction as the
 change itself and delivered afterwards by a background worker, so a slow or dead target can never delay or fail an answer to the charger.
-Deliveries use the same queue as the statement mails: retries with backoff for up to 24 hours (`Retry-After` is respected up to the rest of the delivery's 24 hours; a longer wait fails the delivery at once, with the reason), a log with *Retry*/*Dismiss*,
+Deliveries use the same queue as the statement emails: retries with backoff for up to 24 hours (`Retry-After` is respected up to the rest of the delivery's 24 hours; a longer wait fails the delivery at once, with the reason), a log with *Retry*/*Dismiss*,
 and metrics. After 24 hours a delivery is dropped as *expired* and stays listed.
 
 Pruning the event log preserves the record of gaps and monthly limits already announced. A gap first seen during an operator edit stays silent on later charger messages.
@@ -45,7 +45,7 @@ Some events add a `detail` object (for example `minutes`, `error_code`, `kwh`, `
 
 ## Email channels
 
-Recipients (and optional BCC), plus subject and body as Jinja2 templates with the same editor and preview as the statement mail. Empty means the default text.
+Recipients (and optional BCC), plus subject and body as Jinja2 templates with the same editor and preview as the statement email. Empty means the default text.
 The variable is `event` with the fields above, plus the filters `money`, `kwh`, `date`, `datetime`, `tojson`.
 
 ## Webhook channels
@@ -111,4 +111,4 @@ curl -X POST -H 'Authorization: Bearer <token>' https://plugkeeper.example.org/h
 Events and deliveries older than `LOG_DAYS` (default 90) are deleted.
 Switching a channel off, like deleting it, dismisses what is queued for it; nothing leaves through a disabled channel, except an explicit channel test.
 
-A channel's person filter applies to events about a session or statement (`session.*`, `statement.created`) and to `limit.reached`; charger, card and mail events (`card.rejected`, `charge_point.*`, `energy.unattributed`, `delivery.failed`) are delivered whatever the filter says.
+A channel's person filter applies to events about a session or statement (`session.*`, `statement.created`) and to `limit.reached`; charger, card and email events (`card.rejected`, `charge_point.*`, `energy.unattributed`, `delivery.failed`) are delivered whatever the filter says.

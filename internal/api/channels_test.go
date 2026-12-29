@@ -56,7 +56,7 @@ func itoa(n int64) string { b, _ := json.Marshal(n); return string(b) }
 func TestChannelPersonFilter(t *testing.T) {
 	e := newEnv(t)
 	mk := func(persons any) (int, []byte) {
-		b := map[string]any{"name": "mail", "type": "email", "events": []string{"session.started"}, "config": map[string]any{"to": []string{"a@example.org"}}}
+		b := map[string]any{"name": "email", "type": "email", "events": []string{"session.started"}, "config": map[string]any{"to": []string{"a@example.org"}}}
 		if persons != nil {
 			b["persons"] = persons
 		}

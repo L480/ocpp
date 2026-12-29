@@ -1,6 +1,6 @@
 # Prometheus metrics
 
-`GET /metrics` on the UI port (`:8080`), text format. All series exist from the start (at 0), and the mail and notification
+`GET /metrics` on the UI port (`:8080`), text format. All series exist from the start (at 0), and the email and notification
 counters are derived from the database, so they survive restarts.
 
 ```yaml
@@ -25,18 +25,18 @@ A host name without a dot (`plugkeeper`, a container or LAN short name) and any 
 | `plugkeeper_unattributed_energy_wh_total` | `charge_point` | Energy detected without a session (meter gaps) |
 | `plugkeeper_rejected_cards_total` | | Presentations of rejected cards |
 | `plugkeeper_start_hook_calls_total` | `result` (`started`, `already_started`, `busy`, `not_plugged_in`, `card_refused`, `rejected`, `offline`, `error`) | Authenticated [start hook](api.md#start-hooks) calls; failed tokens are not counted |
-| `plugkeeper_mails_total` | `kind` (`scheduled`, `manual`, `test`), `result` (`sent`, `failed`) | Mails that ended for good. A mail that failed and succeeds on *Retry* counts once in each |
-| `plugkeeper_mail_send_errors_total` | | Every failed attempt, temporary ones included |
-| `plugkeeper_mails_unresolved` | `state` (`pending`, `failed`, `unknown`) | Statement mails that need attention; back to 0 after a successful retry or *Dismiss* |
-| `plugkeeper_mail_last_success_timestamp_seconds` | | 0 = never |
-| `plugkeeper_mail_next_run_timestamp_seconds` | | Absent while the schedule is off |
-| `plugkeeper_mail_last_due_timestamp_seconds` | | Latest scheduled run time that has passed |
-| `plugkeeper_mail_last_completed_timestamp_seconds` | | Same time once that run has happened, else 0 |
-| `plugkeeper_mail_configured` | | 1 when SMTP is configured |
+| `plugkeeper_emails_total` | `kind` (`scheduled`, `manual`, `test`), `result` (`sent`, `failed`) | Emails that ended for good. An email that failed and succeeds on *Retry* counts once in each |
+| `plugkeeper_email_send_errors_total` | | Every failed attempt, temporary ones included |
+| `plugkeeper_emails_unresolved` | `state` (`pending`, `failed`, `unknown`) | Statement emails that need attention; back to 0 after a successful retry or *Dismiss* |
+| `plugkeeper_email_last_success_timestamp_seconds` | | 0 = never |
+| `plugkeeper_email_next_run_timestamp_seconds` | | Absent while the schedule is off |
+| `plugkeeper_email_last_due_timestamp_seconds` | | Latest scheduled run time that has passed |
+| `plugkeeper_email_last_completed_timestamp_seconds` | | Same time once that run has happened, else 0 |
+| `plugkeeper_email_configured` | | 1 when SMTP is configured |
 | `plugkeeper_notifications_total` | `channel_type` (`email`, `webhook`), `result` | Notification deliveries that ended for good |
 | `plugkeeper_notifications_unresolved` | `channel_type` | Pending, failed or unknown deliveries |
 
-Channel names, URLs and people are never used as labels of mail or notification metrics.
+Channel names, URLs and people are never used as labels of email or notification metrics.
 
 ## Alert rules
 
@@ -50,13 +50,13 @@ groups:
         labels: { severity: warning }
         annotations:
           summary: "Charger {{ $labels.charge_point }} has been disconnected for 15 minutes"
-      - alert: PlugkeeperMailNeedsAttention
-        expr: plugkeeper_mails_unresolved{state=~"failed|unknown"} > 0
+      - alert: PlugkeeperEmailNeedsAttention
+        expr: plugkeeper_emails_unresolved{state=~"failed|unknown"} > 0
         labels: { severity: warning }
         annotations:
-          summary: "A statement mail failed or is in an unknown state (open Billing → Sent mails)"
-      - alert: PlugkeeperScheduledMailRunOverdue
-        expr: (time() - plugkeeper_mail_last_due_timestamp_seconds > 3600) and (plugkeeper_mail_last_completed_timestamp_seconds < plugkeeper_mail_last_due_timestamp_seconds)
+          summary: "A statement email failed or is in an unknown state (open Billing → Sent emails)"
+      - alert: PlugkeeperScheduledEmailRunOverdue
+        expr: (time() - plugkeeper_email_last_due_timestamp_seconds > 3600) and (plugkeeper_email_last_completed_timestamp_seconds < plugkeeper_email_last_due_timestamp_seconds)
         labels: { severity: warning }
         annotations:
           summary: "The scheduled statement run is more than an hour late"

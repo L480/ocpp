@@ -9,7 +9,7 @@ from playwright.sync_api import sync_playwright, expect
 ap = argparse.ArgumentParser()
 ap.add_argument("base")
 ap.add_argument("--control", default="http://127.0.0.1:18090")
-ap.add_argument("--smtp", default="", help="fakesmtp HTTP address; mail steps are skipped when empty")
+ap.add_argument("--smtp", default="", help="fakesmtp HTTP address; email steps are skipped when empty")
 ap.add_argument("--shots", default="")
 ap.add_argument("--hook-port", type=int, default=18099)
 ap.add_argument("--views", default="desktop,phone")
@@ -341,10 +341,10 @@ def run(pw, kind, tag, vp):
         assert open(d.value.path(), "rb").read().startswith(b"\xef\xbb\xbf")
 
     if args.smtp:
-        @step(f"{kind}: mail text edit, preview, test mail arrives")
-        def mail():
+        @step(f"{kind}: email text edit, preview, test email arrives")
+        def email():
             http("DELETE", args.smtp + "/messages")
-            go("settings/mail")
+            go("settings/email")
             subj = pg.get_by_test_id("tpl-subject")
             subj.fill(f"[{tag}] Charging {{{{ month }}}}")
             expect(pg.get_by_test_id("tpl-preview-subject")).to_contain_text(f"[{tag}] Charging November 2026", timeout=8000)
@@ -353,33 +353,33 @@ def run(pw, kind, tag, vp):
             pg.get_by_test_id("tpl-body").fill("<p>Hello {{ person.name }}</p><table><tr><td>{{ statement.total|money }}</td></tr></table>")
             expect(pg.get_by_test_id("tpl-error")).to_be_empty(timeout=8000)
             pg.get_by_test_id("tpl-save").click()
-            until(lambda: api("GET", "/mail/template")["subject"].startswith(f"[{tag}]"), "template saved")
+            until(lambda: api("GET", "/email/template")["subject"].startswith(f"[{tag}]"), "template saved")
             expect(pg.get_by_test_id("tpl-reset")).to_be_visible()
             pg.wait_for_timeout(800)  # the page redraws after saving
             pg.get_by_test_id("test-to").fill("me@example.org")
             pg.get_by_test_id("test-send").click()
-            m = until(lambda: [x for x in http("GET", args.smtp + "/messages") if "[Test]" in x["subject"]], "test mail")
+            m = until(lambda: [x for x in http("GET", args.smtp + "/messages") if "[Test]" in x["subject"]], "test email")
             assert m[0]["to"] == ["me@example.org"], m[0]["to"]
-            shot("mail")
+            shot("email")
 
-        @step(f"{kind}: test mail and saving the schedule keep an edited mail text")
+        @step(f"{kind}: test email and saving the schedule keep an edited email text")
         def keep_text():
-            go("settings/mail")
+            go("settings/email")
             pg.get_by_test_id("tpl-subject").fill(f"[{tag}] unsaved subject")
             pg.get_by_test_id("test-to").fill("me@example.org")
             n = len(http("GET", args.smtp + "/messages"))
             pg.get_by_test_id("test-send").click()
-            until(lambda: len(http("GET", args.smtp + "/messages")) > n, "test mail")
+            until(lambda: len(http("GET", args.smtp + "/messages")) > n, "test email")
             pg.get_by_test_id("sch-save").click()
             expect(pg.get_by_text("Saved").first).to_be_visible()
             pg.wait_for_timeout(800)
             expect(pg.get_by_test_id("tpl-subject")).to_have_value(f"[{tag}] unsaved subject")
             expect(pg.get_by_test_id("test-to")).to_have_value("me@example.org")
 
-        @step(f"{kind}: schedule saved with next run, BCC, statement mailed to the person")
-        def mailing():
+        @step(f"{kind}: schedule saved with next run, BCC, statement emailed to the person")
+        def emailing():
             http("DELETE", args.smtp + "/messages")
-            go("settings/mail")
+            go("settings/email")
             pg.get_by_test_id("sch-on").check()
             pg.get_by_test_id("sch-day").select_option("5")
             pg.get_by_test_id("sch-time").fill("09:30")
@@ -388,20 +388,20 @@ def run(pw, kind, tag, vp):
             expect(pg.get_by_test_id("next-run")).to_be_visible()
             pg.get_by_test_id("dry-run").click()
             expect(pg.get_by_test_id("dry")).to_be_visible()
-            s = api("GET", "/mail/settings")
+            s = api("GET", "/email/settings")
             assert s["schedule"]["day"] == 5 and s["bcc"] == ["audit@example.org"], s
             st = api("POST", "/statements", {"person_id": [p for p in api("GET", "/people") if p["name"] == name][0]["id"], "end_date": today()})
             go(f"billing/{st['id']}")
-            pg.get_by_test_id("st-mail").click()
+            pg.get_by_test_id("st-email").click()
             pg.get_by_test_id("dlg-ok").click()
-            m = until(lambda: [x for x in http("GET", args.smtp + "/messages") if "[Test]" not in x["subject"]], "statement mail")
+            m = until(lambda: [x for x in http("GET", args.smtp + "/messages") if "[Test]" not in x["subject"]], "statement email")
             assert sorted(m[0]["to"]) == sorted([f"eve{tag}@example.org", "audit@example.org"]), m[0]["to"]
             assert "audit@example.org" not in m[0]["raw"].lower().split("\n\n")[0], "BCC address in the headers"
-            assert f"{st['total_cents'] // 100}.{st['total_cents'] % 100:02d} €".encode() in __import__("quopri").decodestring(m[0]["raw"].encode()), "total not in the mail"
-            go("billing/mail")
+            assert f"{st['total_cents'] // 100}.{st['total_cents'] % 100:02d} €".encode() in __import__("quopri").decodestring(m[0]["raw"].encode()), "total not in the email"
+            go("billing/email")
             expect(pg.get_by_test_id("log-row").first).to_contain_text("sent")
             api("POST", f"/statements/{st['id']}/cancel")
-            api("PUT", "/mail/settings", {"schedule": {"enabled": False, "day": 1, "time": "08:00"}, "bcc": []})
+            api("PUT", "/email/settings", {"schedule": {"enabled": False, "day": 1, "time": "08:00"}, "bcc": []})
 
     @step(f"{kind}: webhook channel receives a signed event")
     def webhook():
@@ -785,7 +785,7 @@ def run(pw, kind, tag, vp):
 
     @step(f"{kind}: every page renders without console errors or sideways scroll")
     def pages():
-        for r in ["", "sessions", "billing", "billing/mail", "people", "settings", "settings/charger", "settings/prices", "settings/mail", "settings/notifications"]:
+        for r in ["", "sessions", "billing", "billing/email", "people", "settings", "settings/charger", "settings/prices", "settings/email", "settings/notifications"]:
             go(r)
             pg.wait_for_timeout(300)
             sw = pg.evaluate("document.documentElement.scrollWidth")
@@ -795,9 +795,9 @@ def run(pw, kind, tag, vp):
     for f in (setup, person, remote, unknown, block, price, statement, sessions_csv):
         f()
     if args.smtp:
-        mail()
+        email()
         keep_text()
-        mailing()
+        emailing()
     webhook()
     review()
     ignore_restore()

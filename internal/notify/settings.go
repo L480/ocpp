@@ -11,8 +11,8 @@ import (
 	"github.com/L480/plugkeeper/internal/store"
 )
 
-// MailSettings is stored as separate keys so the template editor and the schedule stay independent.
-type MailSettings struct {
+// EmailSettings is stored as separate keys so the template editor and the schedule stay independent.
+type EmailSettings struct {
 	BCC      []string
 	Subject  string
 	Body     string
@@ -20,21 +20,21 @@ type MailSettings struct {
 	LastRun  string
 }
 
-func LoadMailSettings(ctx context.Context, st *store.Store) MailSettings {
-	m := MailSettings{BCC: []string{}, Subject: mailpkg.DefaultSubject, Body: mailpkg.DefaultBody, Schedule: DefaultSchedule}
-	if v, ok := st.GetSetting(ctx, "mail.bcc"); ok {
+func LoadEmailSettings(ctx context.Context, st *store.Store) EmailSettings {
+	m := EmailSettings{BCC: []string{}, Subject: mailpkg.DefaultSubject, Body: mailpkg.DefaultBody, Schedule: DefaultSchedule}
+	if v, ok := st.GetSetting(ctx, "email.bcc"); ok {
 		_ = json.Unmarshal([]byte(v), &m.BCC)
 	}
-	if v, ok := st.GetSetting(ctx, "mail.subject"); ok {
+	if v, ok := st.GetSetting(ctx, "email.subject"); ok {
 		m.Subject = v
 	}
-	if v, ok := st.GetSetting(ctx, "mail.body"); ok {
+	if v, ok := st.GetSetting(ctx, "email.body"); ok {
 		m.Body = v
 	}
-	if v, ok := st.GetSetting(ctx, "mail.schedule"); ok {
+	if v, ok := st.GetSetting(ctx, "email.schedule"); ok {
 		_ = json.Unmarshal([]byte(v), &m.Schedule)
 	}
-	m.LastRun, _ = st.GetSetting(ctx, "mail.last_run")
+	m.LastRun, _ = st.GetSetting(ctx, "email.last_run")
 	return m
 }
 

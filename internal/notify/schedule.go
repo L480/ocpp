@@ -1,4 +1,4 @@
-// Package notify owns everything that leaves the process on its own: scheduled statement mails,
+// Package notify owns everything that leaves the process on its own: scheduled statement emails,
 // event notifications and webhooks, all on one delivery queue.
 package notify
 
@@ -9,7 +9,7 @@ import (
 	"time"
 )
 
-// Schedule is the monthly statement mail: day 1-28 at HH:MM local time.
+// Schedule is the monthly statement email: day 1-28 at HH:MM local time.
 type Schedule struct {
 	Enabled bool   `json:"enabled"`
 	Day     int    `json:"day"`

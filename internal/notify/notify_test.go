@@ -85,7 +85,7 @@ func (e *env) person(name, email string, monthly bool) int64 {
 	if _, err := e.st.CreateCard(bg, "UID"+strconv.FormatInt(id, 10), name+" card", "rfid", id, nil, time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC)); err != nil {
 		e.t.Fatal(err)
 	}
-	if err := e.st.UpdatePerson(bg, id, store.PersonPatch{Email: &email, MonthlyMail: &monthly}); err != nil {
+	if err := e.st.UpdatePerson(bg, id, store.PersonPatch{Email: &email, MonthlyEmail: &monthly}); err != nil {
 		e.t.Fatal(err)
 	}
 	return id
@@ -158,7 +158,7 @@ func TestScheduleDSTAndMonths(t *testing.T) {
 	}
 }
 
-func (e *env) statementMails() []store.Delivery {
+func (e *env) statementEmails() []store.Delivery {
 	l, err := e.st.ListDeliveries(bg, store.DeliveryFilter{Purpose: "statement"})
 	if err != nil {
 		e.t.Fatal(err)
@@ -166,7 +166,7 @@ func (e *env) statementMails() []store.Delivery {
 	return l
 }
 
-func TestScheduledRunMailsFrozenStatementOnce(t *testing.T) {
+func TestScheduledRunEmailsFrozenStatementOnce(t *testing.T) {
 	e := newEnv(t)
 	e.price()
 	anna := e.person("Anna", "anna@example.org", true)
@@ -178,13 +178,13 @@ func TestScheduledRunMailsFrozenStatementOnce(t *testing.T) {
 	e.schedule(1, "08:00")
 	e.now = local(2026, 12, 1, 7, 59).UTC()
 	e.svc.RunDue(bg)
-	if len(e.statementMails()) != 0 {
+	if len(e.statementEmails()) != 0 {
 		t.Fatal("ran before its time")
 	}
 	e.now = local(2026, 12, 1, 8, 1).UTC()
 	e.svc.RunDue(bg)
 	e.svc.RunDue(bg) // second call changes nothing
-	ms := e.statementMails()
+	ms := e.statementEmails()
 	if len(ms) != 1 || ms[0].Recipient != "anna@example.org" || ms[0].Period != "2026-11" || ms[0].Trigger != "scheduled" {
 		t.Fatalf("%+v", ms)
 	}
@@ -202,7 +202,7 @@ func TestScheduledRunMailsFrozenStatementOnce(t *testing.T) {
 	}
 	d, _ := e.st.GetDelivery(bg, ms[0].ID)
 	if d.State != "sent" || !strings.Contains(d.Body, strconv.FormatFloat(float64(sts[0].TotalCents)/100, 'f', 2, 64)+" €") {
-		t.Fatalf("mailed total differs from the statement: state %s\n%s", d.State, d.Body)
+		t.Fatalf("emailed total differs from the statement: state %s\n%s", d.State, d.Body)
 	}
 	// the December session stays open for the next run
 	var unbilled int
@@ -215,15 +215,15 @@ func TestScheduledRunMailsFrozenStatementOnce(t *testing.T) {
 
 func ptrBool(b bool) *bool { return &b }
 
-func TestNoSessionsNoStatementNoMail(t *testing.T) {
+func TestNoSessionsNoStatementNoEmail(t *testing.T) {
 	e := newEnv(t)
 	e.price()
 	e.person("Anna", "anna@example.org", true)
 	e.schedule(1, "08:00")
 	e.now = local(2027, 1, 1, 8, 1).UTC()
 	e.svc.RunDue(bg)
-	if len(e.statementMails()) != 0 {
-		t.Fatal("mail without sessions")
+	if len(e.statementEmails()) != 0 {
+		t.Fatal("email without sessions")
 	}
 	if l, _ := e.st.ListStatements(bg, 0); len(l) != 0 {
 		t.Fatal("statement without sessions")
@@ -240,14 +240,14 @@ func TestCatchUpOnlyLatestAndNoRetroactiveRunOnChange(t *testing.T) {
 	e.now = local(2026, 12, 20, 12, 0).UTC()
 	e.schedule(1, "08:00")
 	e.svc.RunDue(bg)
-	if len(e.statementMails()) != 0 {
+	if len(e.statementEmails()) != 0 {
 		t.Fatal("past run triggered by saving the schedule")
 	}
 	// the service was down over two run times: only the latest one runs
 	e.now = local(2027, 2, 10, 12, 0).UTC()
 	e.svc.RunDue(bg)
 	e.svc.RunDue(bg)
-	ms := e.statementMails()
+	ms := e.statementEmails()
 	if len(ms) != 1 || ms[0].Period != "2027-01" {
 		t.Fatalf("%+v", ms)
 	}
@@ -270,14 +270,14 @@ func TestRestartMidRunIsIdempotent(t *testing.T) {
 	e.now = local(2026, 12, 1, 8, 1).UTC()
 	// first part of the run: only Anna is on the list when the process dies
 	e.svc.RunDue(bg)
-	_ = e.st.UpdatePerson(bg, ben, store.PersonPatch{MonthlyMail: ptrBool(true)})
+	_ = e.st.UpdatePerson(bg, ben, store.PersonPatch{MonthlyEmail: ptrBool(true)})
 	// restart: the run is not marked done in the database (crash before that), so it runs again
 	e.reopen()
-	_ = e.st.SetSettings(bg, map[string]string{"mail.last_run": "2026-11"}, "")
+	_ = e.st.SetSettings(bg, map[string]string{"email.last_run": "2026-11"}, "")
 	e.svc.RunDue(bg)
-	ms := e.statementMails()
+	ms := e.statementEmails()
 	if len(ms) != 2 {
-		t.Fatalf("%d mails: %+v", len(ms), ms)
+		t.Fatalf("%d emails: %+v", len(ms), ms)
 	}
 	for _, p := range []int64{anna, ben} {
 		if l, _ := e.st.ListStatements(bg, p); len(l) != 1 {
@@ -296,11 +296,11 @@ func TestSMTPUnconfiguredDoesNotRun(t *testing.T) {
 	e.schedule(1, "08:00")
 	e.now = local(2026, 12, 2, 8, 0).UTC()
 	e.svc.RunDue(bg)
-	if len(e.statementMails()) != 0 {
+	if len(e.statementEmails()) != 0 {
 		t.Fatal("ran without SMTP")
 	}
-	if _, err := e.svc.MailStatement(bg, 1); err == nil {
-		t.Fatal("manual mail without SMTP")
+	if _, err := e.svc.EmailStatement(bg, 1); err == nil {
+		t.Fatal("manual email without SMTP")
 	}
 }
 
@@ -322,7 +322,7 @@ func TestRetryBackoffFailureRetryAndCounters(t *testing.T) {
 		t.Fatal(err)
 	}
 	e.smt.Configure(func(s *smtptest.Server) { s.OnData = func() string { return "451 busy" } })
-	d, err := e.svc.MailStatement(bg, sts.ID)
+	d, err := e.svc.EmailStatement(bg, sts.ID)
 	if err != nil || d.Trigger != "manual" {
 		t.Fatal(err)
 	}
@@ -331,7 +331,7 @@ func TestRetryBackoffFailureRetryAndCounters(t *testing.T) {
 	if d.State != "pending" || d.Attempts != 1 || !d.NextAttemptAt.After(e.now) {
 		t.Fatalf("temporary failure: %+v", d)
 	}
-	if st := e.metrics(); st.Final["mailerr"] != 1 || st.MailUnresolved["pending"] != 1 {
+	if st := e.metrics(); st.Final["emailerr"] != 1 || st.EmailUnresolved["pending"] != 1 {
 		t.Fatalf("%+v", st)
 	}
 	e.svc.Work() // not due yet
@@ -347,7 +347,7 @@ func TestRetryBackoffFailureRetryAndCounters(t *testing.T) {
 		t.Fatalf("%+v", d)
 	}
 	st := e.metrics()
-	if st.Final["mail:manual:failed"] != 1 || st.Final["mailerr"] != 2 || st.MailUnresolved["failed"] != 1 {
+	if st.Final["email:manual:failed"] != 1 || st.Final["emailerr"] != 2 || st.EmailUnresolved["failed"] != 1 {
 		t.Fatalf("%+v", st)
 	}
 	// "Retry" after the server recovered: counted once as failed and once as sent
@@ -360,13 +360,13 @@ func TestRetryBackoffFailureRetryAndCounters(t *testing.T) {
 		t.Fatalf("%+v", d)
 	}
 	st = e.metrics()
-	if st.Final["mail:manual:failed"] != 1 || st.Final["mail:manual:sent"] != 1 || st.MailUnresolved["failed"] != 0 || st.LastMailSent == nil {
+	if st.Final["email:manual:failed"] != 1 || st.Final["email:manual:sent"] != 1 || st.EmailUnresolved["failed"] != 0 || st.LastEmailSent == nil {
 		t.Fatalf("%+v", st)
 	}
 	// all of it survives a restart
 	e.reopen()
 	st2 := e.metrics()
-	if st2.Final["mail:manual:failed"] != 1 || st2.Final["mail:manual:sent"] != 1 || st2.Final["mailerr"] != 2 {
+	if st2.Final["email:manual:failed"] != 1 || st2.Final["email:manual:sent"] != 1 || st2.Final["emailerr"] != 2 {
 		t.Fatalf("after reopen: %+v", st2)
 	}
 }
@@ -386,13 +386,13 @@ func TestDismissAndUnknownAfterCrash(t *testing.T) {
 	if got, _ := e.st.GetDelivery(bg, id); got.State != "unknown" || len(e.smt.Messages()) != 0 {
 		t.Fatalf("must not resend automatically: %+v", got)
 	}
-	if st := e.metrics(); st.MailUnresolved["unknown"] != 1 {
+	if st := e.metrics(); st.EmailUnresolved["unknown"] != 1 {
 		t.Fatalf("%+v", st)
 	}
 	if err := e.st.Dismiss(bg, id); err != nil {
 		t.Fatal(err)
 	}
-	if st := e.metrics(); st.MailUnresolved["unknown"] != 0 {
+	if st := e.metrics(); st.EmailUnresolved["unknown"] != 0 {
 		t.Fatalf("%+v", st)
 	}
 	if err := e.st.Dismiss(bg, id); err == nil {
@@ -406,8 +406,8 @@ func TestBCCRules(t *testing.T) {
 	anna := e.person("Anna", "anna@example.org", true)
 	e.charge(anna, local(2026, 11, 5, 18, 0), 10000)
 	saveBCC := func(l []string) ([]string, error) {
-		err := e.svc.SaveMailSettings(bg, &l, nil)
-		return e.svc.mailSettings(bg).BCC, err
+		err := e.svc.SaveEmailSettings(bg, &l, nil)
+		return e.svc.emailSettings(bg).BCC, err
 	}
 	got, err := saveBCC([]string{"Audit@example.org", "audit@example.org", "anna@example.org", "  ", "other@example.org"})
 	if err != nil || strings.Join(got, ",") != "Audit@example.org,anna@example.org,other@example.org" {
@@ -425,7 +425,7 @@ func TestBCCRules(t *testing.T) {
 	}
 	saveBCC([]string{"audit@example.org", "anna@example.org"})
 	sts, _ := e.st.CreateStatement(bg, anna, "2026-11-30", "")
-	d, err := e.svc.MailStatement(bg, sts.ID)
+	d, err := e.svc.EmailStatement(bg, sts.ID)
 	if err != nil || strings.Join(d.BCC, ",") != "audit@example.org" { // the recipient itself is removed
 		t.Fatalf("%+v %v", d, err)
 	}
@@ -434,7 +434,7 @@ func TestBCCRules(t *testing.T) {
 	if len(m) != 1 || strings.Join(m[0].Rcpt, ",") != "anna@example.org,audit@example.org" || strings.Contains(strings.ToLower(m[0].Data), "bcc") || strings.Contains(m[0].Data, "audit@") {
 		t.Fatalf("%+v", m)
 	}
-	// a refused BCC address only produces a warning, the mail counts as sent
+	// a refused BCC address only produces a warning, the email counts as sent
 	e.smt.Configure(func(s *smtptest.Server) {
 		s.OnRcpt = func(a string) string {
 			if a == "audit@example.org" {
@@ -443,7 +443,7 @@ func TestBCCRules(t *testing.T) {
 			return ""
 		}
 	})
-	d, _ = e.svc.MailStatement(bg, sts.ID)
+	d, _ = e.svc.EmailStatement(bg, sts.ID)
 	e.svc.Work()
 	d, _ = e.st.GetDelivery(bg, d.ID)
 	if d.State != "sent" || !strings.Contains(d.Warning, "audit@example.org") || strings.Join(d.BCC, ",") != "audit@example.org" {
@@ -452,13 +452,13 @@ func TestBCCRules(t *testing.T) {
 	// a refused main recipient sends nothing
 	datas := e.smt.DataCommands()
 	e.smt.Configure(func(s *smtptest.Server) { s.OnRcpt = func(a string) string { return "550 unknown" } })
-	d, _ = e.svc.MailStatement(bg, sts.ID)
+	d, _ = e.svc.EmailStatement(bg, sts.ID)
 	e.svc.Work()
 	d, _ = e.st.GetDelivery(bg, d.ID)
 	if d.State != "failed" || e.smt.DataCommands() != datas {
 		t.Fatalf("%+v", d)
 	}
-	// test mails go to the given address only
+	// test emails go to the given address only
 	e.smt.Configure(func(s *smtptest.Server) { s.OnRcpt = nil })
 	td, err := e.svc.SendTest(bg, "me@example.org", nil, nil)
 	if err != nil || td.State != "sent" || len(td.BCC) != 0 {
@@ -491,7 +491,7 @@ func TestTemplateValidationAndInjection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	d, err := e.svc.MailStatement(bg, sts.ID)
+	d, err := e.svc.EmailStatement(bg, sts.ID)
 	if err != nil || strings.ContainsAny(d.Subject, "\r\n") {
 		t.Fatalf("%q %v", d.Subject, err)
 	}
@@ -504,7 +504,7 @@ func TestTemplateValidationAndInjection(t *testing.T) {
 	if err := e.svc.ResetTemplate(bg); err != nil {
 		t.Fatal(err)
 	}
-	if m := LoadMailSettings(bg, e.st); m.Subject != mail.DefaultSubject || m.Body != mail.DefaultBody {
+	if m := LoadEmailSettings(bg, e.st); m.Subject != mail.DefaultSubject || m.Body != mail.DefaultBody {
 		t.Fatal("reset did not restore the default")
 	}
 }
@@ -740,7 +740,7 @@ func TestWebhookTemplatesAndValidation(t *testing.T) {
 		"header":   {Name: "x", Type: "webhook", Events: []string{"session.started"}, Config: store.ChannelConfig{URL: h.srv.URL, Headers: map[string]string{"X-A": "b\r\nX-B: c"}}},
 		"reserved": {Name: "x", Type: "webhook", Events: []string{"session.started"}, Config: store.ChannelConfig{URL: h.srv.URL, Headers: map[string]string{"X-Plugkeeper-Signature": "fake"}}},
 		"norcpt":   {Name: "x", Type: "email", Events: []string{"session.started"}},
-		"badmail":  {Name: "x", Type: "email", Events: []string{"session.started"}, Config: store.ChannelConfig{To: []string{"nope"}}},
+		"bademail": {Name: "x", Type: "email", Events: []string{"session.started"}, Config: store.ChannelConfig{To: []string{"nope"}}},
 	} {
 		if err := e.svc.ValidateChannel(&c); err == nil {
 			t.Errorf("%s accepted", name)
@@ -770,7 +770,7 @@ func TestEmailChannelDefaultTemplateAndFilters(t *testing.T) {
 	e.pump()
 	m := e.smt.Messages()
 	if len(m) != 2 {
-		t.Fatalf("%d mails", len(m))
+		t.Fatalf("%d emails", len(m))
 	}
 	if !strings.Contains(m[0].Data, "Anna charged 10.00 kWh") && !strings.Contains(m[0].Data, "Anna=20charged") {
 		t.Logf("%s", m[0].Data)
@@ -1012,7 +1012,7 @@ func TestDryRunSharesFrozenRanges(t *testing.T) {
 	e.charge(b, local(2026, 11, 3, 8, 0), 10000)
 	dry, err := e.svc.DryRun(bg)
 	e.must(err)
-	e.must(e.svc.runMonth(bg, local(2026, 12, 1, 8, 0), e.svc.mailSettings(bg)))
+	e.must(e.svc.runMonth(bg, local(2026, 12, 1, 8, 0), e.svc.emailSettings(bg)))
 	created, err := e.st.ListStatements(bg, 0)
 	e.must(err)
 	if len(created) != 1 || created[0].TotalWh != 30000 || len(dry) != 1 || dry[0].Person != "Alice" || dry[0].Cents != created[0].TotalCents {
