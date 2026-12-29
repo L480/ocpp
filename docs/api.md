@@ -53,6 +53,7 @@ A session without a price has `amount_cents: null`. The price is the one valid w
 |---|---|
 | `GET /people`, `POST /people` | `{name, note, email, monthly_mail, monthly_limit_wh}` |
 | `PATCH /people/{id}` | Same fields plus `active`, `archived`. Archiving answers 409 while the person has unbilled or running sessions |
+| `DELETE /people/{id}` | Only for a person without any session or statement (`deletable` in `GET /people`), otherwise 409. Their cards, prices and the start hooks that use the cards go too |
 | `GET /cards`, `POST /cards` | `{uid, label, person_id, valid_until, assign_earlier}`; `valid_until` as a date (`2026-01-31`) is valid through that whole local day, stored as the next local midnight; `assign_earlier` also gives the person the earlier unassigned sessions of this card |
 | `POST /cards/digital` | A card number for remote start from the UI (no physical card) |
 | `PATCH /cards/{id}` | `label`, `person_id`, `status` (`active`/`blocked`), `valid_until`, `archived` |

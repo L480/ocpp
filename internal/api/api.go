@@ -75,6 +75,7 @@ func (s *Server) Handler() http.Handler {
 	h("GET", "/people", s.people)
 	h("POST", "/people", s.createPerson)
 	h("PATCH", "/people/{id}", s.patchPerson)
+	h("DELETE", "/people/{id}", s.deletePerson)
 	h("GET", "/cards", s.cards)
 	h("POST", "/cards", s.createCard)
 	h("POST", "/cards/digital", s.createDigital)

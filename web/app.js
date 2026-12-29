@@ -75,7 +75,7 @@ async function main() {
     document.body.dataset.ocppPort = m.ocpp_port;
   } catch (e) { toast(e.message, 'err'); }
   addEventListener('hashchange', route);
-  document.addEventListener('input', (e) => { if (e.target.closest('#view')) { ui.touch(); e.target.dataset.typed = '1'; } });
+  document.addEventListener('input', (e) => { if (e.target.closest('#view')) ui.touch(); e.target.dataset.typed = '1'; });
   setInterval(() => {
     if (document.visibilityState !== 'visible' || !page || !page.poll) return;
     // the guard drops the redraw if the user is in or has changed a field, or has left the page

@@ -179,9 +179,10 @@ def run(pw, kind, tag, vp):
     def setup():
         go("settings/charger")
         if not api("GET", "/charge-points"):
+            pg.get_by_test_id("cp-add").click()
             pg.get_by_test_id("cp-new-id").fill("WB1")
             pg.get_by_test_id("cp-new-name").fill("Garage")
-            pg.get_by_test_id("cp-add").click()
+            pg.get_by_test_id("dlg-ok").click()
         until(lambda: api("GET", "/charge-points")[0]["last_seen_at"], "charger connected")
         go("settings/prices")
         if not api("GET", "/prices?scope=default&ref=0"):
@@ -200,10 +201,14 @@ def run(pw, kind, tag, vp):
         pg.get_by_test_id("add-person").click()
         card = pg.get_by_test_id(f"person-{name}")
         expect(card).to_be_visible()
-        pid = [p for p in api("GET", "/people") if p["name"] == name][0]["id"]
-        pg.get_by_test_id(f"card-uid-{pid}").fill(uid)
-        pg.get_by_test_id(f"card-label-{pid}").fill("Blue fob")
+        card.get_by_test_id("menu").first.click()
         card.get_by_test_id("add-card").click()
+        pg.get_by_test_id("card-label").fill("Blue fob")
+        pg.get_by_test_id("dlg-ok").click()  # no number yet: the dialog stays with its input
+        expect(pg.get_by_test_id("dlg-error")).to_be_visible()
+        expect(pg.get_by_test_id("card-label")).to_have_value("Blue fob")
+        pg.get_by_test_id("card-uid").fill(uid)
+        pg.get_by_test_id("dlg-ok").click()
         expect(card.get_by_test_id("card-row")).to_have_count(1)
         card.get_by_test_id("menu").first.click()
         card.get_by_test_id("edit-person").click()
@@ -284,8 +289,11 @@ def run(pw, kind, tag, vp):
         api("POST", "/prices", {"scope": "person", "ref_id": pid, "price_e4": 2000, "valid_from": end, "label": "Special"})
         go("people")
         card = pg.get_by_test_id(f"person-{name}")
-        card.locator("summary", has_text="Price for").click()
+        card.get_by_test_id("menu").first.click()
+        card.get_by_test_id("price-person").click()
         expect(pg.get_by_test_id(f"prices-person-{pid}")).to_contain_text("20.00")
+        shot("price-dialog")
+        pg.get_by_test_id("dlg-cancel").click()
         time.sleep(2)
         charge(pg, uid)
         known = {s["id"] for s in before}
@@ -508,40 +516,91 @@ def run(pw, kind, tag, vp):
         pg.get_by_test_id("dlg-cancel").click()
         expect(pg.get_by_test_id("dialog")).to_have_count(0)
 
-    @step(f"{kind}: a typed price and date survive other actions, the card price says what applies after it")
-    def price_form():
-        go("people")
-        card = pg.get_by_test_id(f"person-{name}")
-        row = card.get_by_test_id("card-row").first
-        row.locator("summary", has_text="Price").click()
-        expect(row).to_contain_text(__import__("re").compile(r"Using the (price of .+|default price): \d"))
-        expect(row.get_by_text("End card price")).to_be_visible()
-        row.get_by_test_id("price-input").fill("19,99")
-        row.get_by_test_id("price-from").fill("2030-02-01")
-        pg.get_by_test_id("new-person-name").fill(f"Other {tag}")
-        pg.get_by_test_id("add-person").click()  # redraws the page
-        expect(pg.get_by_test_id(f"person-Other {tag}")).to_be_visible()
-        row = pg.get_by_test_id(f"person-{name}").get_by_test_id("card-row").first
-        expect(row.get_by_test_id("price-input")).to_have_value("19,99")
-        expect(row.get_by_test_id("price-from")).to_have_value("2030-02-01")
+    def open_price(row, item):
+        row.get_by_test_id("menu").first.click()
+        row.get_by_test_id(item).click()
+        d = pg.get_by_test_id("dialog").first
+        expect(d).to_be_visible()
+        return d
 
-    @step(f"{kind}: a price change shows in the history of the cards that inherit it, typed input elsewhere stays")
+    @step(f"{kind}: a card gets its own price in a dialog, an empty price ends it again")
+    def price_card():
+        import re
+        go("people")
+        person = pg.get_by_test_id(f"person-{name}")
+        row = person.get_by_test_id("card-row").first
+        cid = [c for c in api("GET", "/cards") if c["uid"] == uid][0]["id"]
+        d = open_price(row, "price-card")
+        expect(d).to_contain_text(re.compile(r"Now the (price of .+|default price) \(\d"))
+        pg.get_by_test_id("dlg-ok").click()
+        expect(pg.get_by_test_id("dlg-error")).to_contain_text("Enter the price")
+        pg.get_by_test_id("price-input").fill("19,99")
+        pg.get_by_test_id("dlg-ok").click()
+        expect(pg.get_by_test_id("dialog")).to_have_count(0)
+        expect(row).to_contain_text("own price 19.99")
+        # a start in the past asks first; stepping back keeps the dialog and its input
+        open_price(row, "price-card")
+        pg.get_by_test_id("price-input").fill("18")
+        pg.get_by_test_id("price-from").fill("2025-03-01")
+        pg.get_by_test_id("dlg-ok").click()
+        expect(pg.get_by_test_id("dialog")).to_have_count(2)
+        pg.get_by_test_id("dlg-cancel").last.click()
+        expect(pg.get_by_test_id("dialog")).to_have_count(1)
+        expect(pg.get_by_test_id("price-input")).to_have_value("18")
+        assert len(api("GET", f"/prices?scope=card&ref={cid}")) == 1
+        # empty ends the override
+        pg.get_by_test_id("price-input").fill("")
+        pg.get_by_test_id("price-from").fill(today())
+        pg.get_by_test_id("dlg-ok").click()
+        expect(pg.get_by_test_id("dialog")).to_have_count(0)
+        expect(row).not_to_contain_text("own price")
+        # deleting entries redraws the open dialog and the page behind it
+        d = open_price(row, "price-card")
+        expect(d.get_by_test_id("price-row")).to_have_count(2)
+        expect(d).to_contain_text(re.compile(r"Now the (price of .+|default price) \(\d"))
+        while (n := d.get_by_test_id("price-row").count()):
+            d.get_by_test_id("price-row").first.get_by_text("Delete").click()
+            pg.get_by_test_id("dlg-ok").last.click()
+            expect(d.get_by_test_id("price-row")).to_have_count(n - 1)
+        pg.get_by_test_id("dlg-cancel").click()
+
+    @step(f"{kind}: a new price of a person shows on the page and in the dialogs of the cards that inherit it, typed input elsewhere stays")
     def price_inherit():
         pid = [p for p in api("GET", "/people") if p["name"] == name][0]["id"]
         for x in api("GET", f"/prices?scope=person&ref={pid}"):
             api("DELETE", f"/prices/{x['id']}")
         go("people")
-        card = pg.get_by_test_id(f"person-{name}")
-        row = card.get_by_test_id("card-row").first
-        row.locator("summary", has_text="Price").click()
-        card.locator("summary", has_text="Price for").click()
+        person = pg.get_by_test_id(f"person-{name}")
         pg.get_by_test_id("new-person-name").fill("Unfinished name")  # unfinished, must survive
-        box = pg.get_by_test_id(f"prices-person-{pid}")
-        box.get_by_test_id("price-input").fill("40")
-        box.get_by_test_id("price-save").click()
-        expect(row).to_contain_text(__import__("re").compile(r"Using the price of .+: 40\.00"))
+        open_price(person, "price-person")
+        pg.get_by_test_id("price-input").fill("40")
+        pg.get_by_test_id("dlg-ok").click()
+        expect(person).to_contain_text("40.00 ct/kWh")
         expect(pg.get_by_test_id("new-person-name")).to_have_value("Unfinished name")
-        expect(row.get_by_test_id("price-input")).to_be_visible()  # the details the user opened stay open
+        expect(open_price(person.get_by_test_id("card-row").first, "price-card")).to_contain_text(f"Now the price of {name} (40.00")
+        pg.get_by_test_id("dlg-cancel").click()
+
+    @step(f"{kind}: a person who never charged can be deleted with their cards, the others only archived")
+    def delete_person():
+        go("people")
+        pg.get_by_test_id("new-person-name").fill(f"Other {tag}")
+        pg.get_by_test_id("add-person").click()
+        other = pg.get_by_test_id(f"person-Other {tag}")
+        other.get_by_test_id("menu").first.click()
+        other.get_by_test_id("add-card").click()
+        pg.get_by_test_id("card-digital").check()
+        expect(pg.get_by_test_id("card-uid")).to_be_hidden()
+        pg.get_by_test_id("dlg-ok").click()
+        expect(other.get_by_test_id("card-row")).to_have_count(1)
+        shot("people")
+        other.get_by_test_id("menu").first.click()
+        other.get_by_test_id("delete-person").click()
+        pg.get_by_test_id("dlg-ok").click()
+        expect(other).to_have_count(0)
+        assert not [c for c in api("GET", "/cards?archived=1") if c["person_name"] == f"Other {tag}"]
+        person = pg.get_by_test_id(f"person-{name}")
+        expect(person.get_by_test_id("archive-person")).to_have_count(1)
+        expect(person.get_by_test_id("delete-person")).to_have_count(0)
 
     @step(f"{kind}: a cleared field drops its correction, a required one is refused, a note saves during a review")
     def clear_and_save():
@@ -699,6 +758,15 @@ def run(pw, kind, tag, vp):
     @step(f"{kind}: the charger page shows a usable server URL")
     def server_url():
         go("settings/charger")
+        box = pg.get_by_test_id("charger-WB1")
+        for item in ("cp-config", "cp-log"):
+            box.get_by_test_id("menu").first.click()
+            box.get_by_test_id(item).click()
+            expect(pg.get_by_test_id("dialog").locator("table, pre").first).to_be_visible()
+            shot(item)
+            pg.get_by_test_id("dlg-ok").click()
+        box.get_by_test_id("menu").first.click()
+        box.get_by_test_id("cp-connection").click()
         expect(pg.get_by_test_id("server-url").first).to_contain_text("ws://")
         host = pg.evaluate("location.hostname")
         txt = pg.get_by_test_id("server-url").first.inner_text()
@@ -734,8 +802,9 @@ def run(pw, kind, tag, vp):
     review()
     ignore_restore()
     dialog_error()
-    price_form()
+    price_card()
     price_inherit()
+    delete_person()
     use_reported()
     clear_and_save()
     start_hook()

@@ -54,7 +54,10 @@ export const del = (p) => api('DELETE', p);
 
 export function toast(msg, kind = 'ok') {
   const t = h('div', { class: 'toast ' + kind, role: kind === 'err' ? 'alert' : 'status' }, icon(kind === 'err' ? 'warn' : 'check'), msg);
-  $('#toasts').append(t);
+  const box = $('#toasts');
+  box.append(t);
+  if (box.matches(':popover-open')) box.hidePopover();
+  box.showPopover(); // above an open dialog
   setTimeout(() => t.remove(), kind === 'err' ? 7000 : 3500);
 }
 
@@ -72,18 +75,22 @@ export async function act(fn, okMsg, onError) {
 }
 
 // A dialog stays open until its request worked: submit() runs on the OK button, a failure shows inside the dialog and the
-// input stays. Resolves true after success, false on cancel (noCancel leaves the button out; Escape still cancels).
-export function dialog(title, body, okText, submit = async () => {}, danger = false, noCancel = false) {
+// input stays; it also stays when submit() resolves to false. Resolves true after success, false on cancel (cancelText null
+// leaves the button out; Escape still cancels).
+let dialogs = 0;
+export function dialog(title, body, okText, submit = async () => {}, danger = false, cancelText = 'Cancel') {
   return new Promise((resolve) => {
-    const d = h('dialog', { class: 'dlg', 'aria-labelledby': 'dialog-title', 'data-testid': 'dialog' });
+    const id = 'dialog-title-' + ++dialogs; // a dialog can open another one
+    const d = h('dialog', { class: 'dlg', 'aria-labelledby': id, 'data-testid': 'dialog' });
     const err = h('p', { class: 'err', role: 'alert', hidden: true, 'data-testid': 'dlg-error' });
     const close = (v) => { d.close(); d.remove(); resolve(v); };
     const ok = h('button', { class: 'btn ' + (danger ? 'danger' : 'primary'), 'data-testid': 'dlg-ok', text: okText, onclick: async () => {
       ok.disabled = true;
       err.hidden = true;
-      try { await submit(); close(true); } catch (e) { err.textContent = e.message; err.hidden = false; ok.disabled = false; }
+      try { if (await submit() !== false) return close(true); } catch (e) { err.textContent = e.message; err.hidden = false; }
+      ok.disabled = false;
     } });
-    d.append(h('h2', { id: 'dialog-title', text: title }), h('div', { class: 'stack dialog-body' }, body, err), h('div', { class: 'row end' }, noCancel ? null : h('button', { class: 'btn', 'data-testid': 'dlg-cancel', onclick: () => close(false), text: 'Cancel' }), ok));
+    d.append(h('h2', { id, text: title }), h('div', { class: 'stack dialog-body' }, body, err), h('div', { class: 'row end' }, cancelText && h('button', { class: 'btn', 'data-testid': 'dlg-cancel', onclick: () => close(false), text: cancelText }), ok));
     d.addEventListener('cancel', () => { d.remove(); resolve(false); });
     document.body.append(d);
     d.showModal();
@@ -113,7 +120,7 @@ export function menu(label, items) {
   btn.popoverTargetElement = pop; // the browser closes it on Escape and on a click elsewhere
   pop.addEventListener('beforetoggle', (e) => {
     if (e.newState !== 'open') return;
-    const r = btn.getBoundingClientRect(), up = innerHeight - r.bottom < 220; // room for three entries above the tab bar
+    const r = btn.getBoundingClientRect(), up = innerHeight - r.bottom < items.length * 44 + 80; // room above the tab bar
     pop.style.right = document.documentElement.clientWidth - r.right + 'px';
     pop.style.top = scrollY + (up ? r.top - 4 : r.bottom + 4) + 'px';
     pop.style.translate = up ? '0 -100%' : '';
@@ -195,8 +202,8 @@ const sections = {
   Settings: [['charger', 'Charger'], ['prices', 'Prices'], ['mail', 'Mail', 'mail-settings'], ['notifications', 'Notifications']],
 };
 
-export function tabs(section, active) {
-  return [pagehead(section), h('nav', { class: 'tabs', 'aria-label': section },
+export function tabs(section, active, actions) {
+  return [pagehead(section, actions), h('nav', { class: 'tabs', 'aria-label': section },
     sections[section].map(([key, text, id = key]) => h('a', {
       href: '#/' + section.toLowerCase() + (key ? '/' + key : ''), text, 'data-testid': 'tab-' + id,
       'aria-current': key === active ? 'page' : null,

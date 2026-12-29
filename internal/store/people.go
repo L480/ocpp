@@ -4,9 +4,11 @@ import (
 	"context"
 	"crypto/rand"
 	"database/sql"
+	"encoding/json"
 	"fmt"
 	"net/mail"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 )
@@ -22,6 +24,7 @@ type Person struct {
 	ArchivedAt     *time.Time `json:"archived_at"`
 	CreatedAt      time.Time  `json:"created_at"`
 	PriceE4        *int64     `json:"price_e4"`
+	Deletable      bool       `json:"deletable"`
 }
 
 type Card struct {
@@ -74,7 +77,7 @@ func (s *Store) ListPeople(ctx context.Context, archived bool) ([]Person, error)
 	if err != nil {
 		return nil, err
 	}
-	q := `SELECT id,name,note,active,monthly_limit_wh,email,monthly_mail,archived_at,created_at FROM people`
+	q := `SELECT id,name,note,active,monthly_limit_wh,email,monthly_mail,archived_at,created_at,NOT ` + personUsed + ` FROM people`
 	if !archived {
 		q += ` WHERE archived_at IS NULL`
 	}
@@ -82,7 +85,7 @@ func (s *Store) ListPeople(ctx context.Context, archived bool) ([]Person, error)
 		var lim sql.NullInt64
 		var arch sql.NullString
 		var cr string
-		err = r.Scan(&p.ID, &p.Name, &p.Note, &p.Active, &lim, &p.Email, &p.MonthlyMail, &arch, &cr)
+		err = r.Scan(&p.ID, &p.Name, &p.Note, &p.Active, &lim, &p.Email, &p.MonthlyMail, &arch, &cr, &p.Deletable)
 		p.MonthlyLimitWh, p.ArchivedAt, p.CreatedAt = nullInt(lim), ptp(arch), pt(cr)
 		_, p.PriceE4 = pb.lookup("person", p.ID, s.Now())
 		return
@@ -127,7 +130,9 @@ func (s *Store) CreatePerson(ctx context.Context, in PersonIn) (int64, error) {
 	}
 	var id int64
 	err = s.tx(ctx, func(tx *sql.Tx) error {
-		r, err := tx.ExecContext(ctx, `INSERT INTO people(name,note,monthly_limit_wh,email,monthly_mail,created_at) VALUES(?,?,?,?,?,?)`,
+		// the id of a deleted person is never given out again: the change log, events and mails still name it
+		r, err := tx.ExecContext(ctx, `INSERT INTO people(id,name,note,monthly_limit_wh,email,monthly_mail,created_at) VALUES(
+			1+MAX((SELECT COALESCE(MAX(id),0) FROM people),(SELECT COALESCE(MAX(CAST(entity_id AS INTEGER)),0) FROM changes WHERE entity='person')),?,?,?,?,?,?)`,
 			in.Name, in.Note, in.MonthlyLimitWh, in.Email, in.MonthlyMail, ts(s.Now()))
 		if err != nil {
 			return err
@@ -226,6 +231,66 @@ func (s *Store) UpdatePerson(ctx context.Context, id int64, p PersonPatch) error
 		return Conflict("A person with this name already exists")
 	}
 	return err
+}
+
+// personUsed is true for a person with any session or statement, also one that is ignored, was moved to someone else or
+// only falls into the time the person owned the card.
+const personUsed = `(EXISTS(SELECT 1 FROM sessions WHERE person_id=people.id)
+	OR EXISTS(SELECT 1 FROM statements WHERE person_id=people.id)
+	OR EXISTS(SELECT 1 FROM corrections WHERE person_id=people.id)
+	OR EXISTS(SELECT 1 FROM card_owners o JOIN sessions s ON s.owner_id=o.id OR o.uid=s.uid AND s.started_at>=o.from_at AND (o.until_at IS NULL OR s.started_at<o.until_at) WHERE o.person_id=people.id)
+	OR EXISTS(SELECT 1 FROM card_owners o JOIN corrections c ON c.owner_id=o.id WHERE o.person_id=people.id))`
+
+// DeletePerson removes a person who never charged, with their cards, prices and the start hooks that use the cards.
+func (s *Store) DeletePerson(ctx context.Context, id int64) error {
+	return s.tx(ctx, func(tx *sql.Tx) error {
+		var name string
+		var used bool
+		if err := tx.QueryRowContext(ctx, `SELECT name,`+personUsed+` FROM people WHERE id=?`, id).Scan(&name, &used); err != nil {
+			return notFound(err)
+		}
+		if used {
+			return Conflict("%s has sessions or statements and can only be archived", name)
+		}
+		r := &run{ctx: ctx, tx: tx}
+		channels, err := collect(scanChannel)(tx.QueryContext(ctx, `SELECT `+chCols+` FROM channels WHERE deleted_at IS NULL`))
+		if err != nil {
+			return err
+		}
+		for _, c := range channels {
+			rest := slices.DeleteFunc(slices.Clone(c.PersonIDs), func(p int64) bool { return p == id })
+			if len(rest) == len(c.PersonIDs) {
+				continue
+			}
+			if len(rest) == 0 { // an empty list means everybody
+				return Conflict("The notification channel %q is only for %s: change or delete it first", c.Name, name)
+			}
+			pe, _ := json.Marshal(rest)
+			r.x(`UPDATE channels SET person_ids=? WHERE id=?`, string(pe), c.ID)
+		}
+		hooks, err := collect(func(r scanner) (h [2]any, err error) { err = r.Scan(&h[0], &h[1]); return })(tx.QueryContext(ctx, `SELECT h.id,h.name FROM start_hooks h JOIN cards c ON c.id=h.card_id WHERE c.person_id=?`, id))
+		if err != nil {
+			return err
+		}
+		for _, h := range hooks {
+			r.x(`DELETE FROM start_hooks WHERE id=?`, h[0])
+			if err := audit(ctx, tx, s.Now(), "start_hook", h[0], "delete", map[string]any{"name": h[1], "reason": "person deleted"}); err != nil {
+				return err
+			}
+		}
+		cards, err := collect(func(r scanner) (uid string, err error) { err = r.Scan(&uid); return })(tx.QueryContext(ctx, `SELECT uid FROM cards WHERE person_id=? ORDER BY id`, id))
+		if err != nil {
+			return err
+		}
+		r.x(`DELETE FROM prices WHERE scope='person' AND ref_id=?1 OR scope='card' AND ref_id IN (SELECT id FROM cards WHERE person_id=?1)`, id)
+		r.x(`DELETE FROM card_owners WHERE person_id=?`, id)
+		r.x(`DELETE FROM cards WHERE person_id=?`, id)
+		r.x(`DELETE FROM people WHERE id=?`, id)
+		if r.err != nil {
+			return r.err
+		}
+		return audit(ctx, tx, s.Now(), "person", id, "delete", map[string]any{"name": name, "cards": cards})
+	})
 }
 
 const cardCols = `c.id,c.uid,c.label,c.kind,c.person_id,p.name,c.status,c.valid_until,c.archived_at,c.created_at`

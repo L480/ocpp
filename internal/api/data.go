@@ -212,6 +212,18 @@ func (s *Server) patchPerson(r *http.Request) (any, error) {
 	return s.person(r, id)
 }
 
+func (s *Server) deletePerson(r *http.Request) (any, error) {
+	id, err := pathID(r)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.St.DeletePerson(r.Context(), id); err != nil {
+		return nil, err
+	}
+	s.WB.NotifyCardsChanged(true)
+	return map[string]bool{"ok": true}, nil
+}
+
 func (s *Server) cards(r *http.Request) (any, error) {
 	return s.St.ListCards(r.Context(), r.URL.Query().Get("archived") == "1")
 }
