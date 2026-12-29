@@ -1,4 +1,4 @@
-import { tabs, measured, redraw, clear, h, get, post, patch, del, act, toast, dialog, confirmBox, field, inlineForm, empty, ctkwh, app, F } from './lib.js';
+import { tabs, measured, redraw, clear, h, get, post, put, patch, del, act, toast, dialog, confirmBox, field, inlineForm, empty, money, perKwh, app, F } from './lib.js';
 
 export const currentPrice = (entries) => {
   const now = Date.now();
@@ -10,7 +10,22 @@ export async function render(root) {
   await drawDefault(box);
   await redraw(root, 'page', true, async () => null, () => [
     tabs('Settings', 'prices'), box,
-    h('p', { class: 'sub' }, 'A person or a single card can have its own price: choose Price in its menu under ', h('a', { href: '#/people', text: 'People & cards' }), '.')]);
+    h('p', { class: 'sub' }, 'A person or a single card can have its own price: choose Price in its menu under ', h('a', { href: '#/people', text: 'People & cards' }), '.'),
+    h('div', { class: 'card', 'data-testid': 'currency' }, h('h2', { text: 'Currency' }),
+      h('div', { class: 'row between' }, h('span', {}, `${app.currency.name} (${app.currency.code})`, h('div', { class: 'sub', text: `Amounts look like ${money(633)}, prices are in ${app.currency.unit}.` })),
+        h('button', { class: 'btn', 'data-testid': 'currency-change', text: 'Change', onclick: () => currencyDialog(() => render(root)) })))]);
+}
+
+async function currencyDialog(reload) {
+  const c = await act(() => get('/currency'));
+  if (!c) return;
+  const sel = h('select', { 'data-testid': 'currency-select' }, c.currencies.map((k) => h('option', { value: k.code, text: `${k.name} (${k.code})`, selected: k.code === c.code })));
+  const ok = await dialog('Change currency', h('div', { class: 'stack' }, field('Currency', sel),
+    h('p', { class: 'sub', text: 'Nothing is converted: prices, sessions and statements keep their numbers and show the new currency, older ones too.' })), 'Save', async () => {
+    app.currency = await put('/currency', { code: sel.value });
+    toast('Currency saved');
+  });
+  if (ok) reload();
 }
 
 const today = () => F.dateOnly(new Date().toISOString(), app.tz);
@@ -20,7 +35,7 @@ async function savePrice(b) {
   if (b.valid_from < today()) {
     const pv = await post('/prices?dry_run=1', b);
     const msg = pv.changed
-      ? `${pv.changed} unbilled session${pv.changed > 1 ? 's' : ''} will be recalculated: ${F.euro(pv.old_cents)} € becomes ${F.euro(pv.new_cents)} €. Sessions on statements never change.`
+      ? `${pv.changed} unbilled session${pv.changed > 1 ? 's' : ''} will be recalculated: ${money(pv.old_cents)} becomes ${money(pv.new_cents)}. Sessions on statements never change.`
       : 'No unbilled session is affected. Sessions on statements never change.';
     if (!await confirmBox('Price starts in the past', msg, 'Save price', false, () => post('/prices', b))) return false;
   } else await post('/prices', b);
@@ -40,7 +55,7 @@ function inputs() {
 function history(l, scope, again) {
   const end = (p) => (p.valid_to ? F.dateOnly(new Date(Date.parse(p.valid_to) - 1000).toISOString(), app.tz) : 'now');
   return h('div', { class: 'list' }, l.map((p) => h('div', { class: 'item', 'data-testid': 'price-row' },
-    h('span', { class: 't' }, `${F.dateOnly(p.valid_from, app.tz)} – ${end(p)}`), h('span', { class: 'r num', text: p.price_e4 == null ? 'no override' : ctkwh(p.price_e4) }),
+    h('span', { class: 't' }, `${F.dateOnly(p.valid_from, app.tz)} – ${end(p)}`), h('span', { class: 'r num', text: p.price_e4 == null ? 'no override' : perKwh(p.price_e4) }),
     h('span', { class: 's' }, p.label || '',
       h('span', { class: 'row' },
         h('button', { class: 'btn small', text: 'Edit', onclick: () => edit(p, scope, again) }),
@@ -53,14 +68,14 @@ function drawDefault(box) {
     return [
       h('div', { class: 'card' }, h('h2', { text: 'Default price' }),
         h('p', { class: 'sub', text: 'Used when neither the person nor the card has its own price. Old sessions keep the price that was valid when they started.' }),
-        price ? h('div', { class: 'row' }, measured(ctkwh(price.price_e4)),
+        price ? h('div', { class: 'row' }, measured(perKwh(price.price_e4)),
           h('span', { class: 'sub' }, 'since ' + F.dateOnly(price.valid_from, app.tz) + (price.label ? ' · ' + price.label : ''))) : null,
         l.length ? history(l, 'default', draw) : empty('No price yet.')),
       h('div', { class: 'card' }, h('h2', { text: 'Add a price' }),
-        inlineForm([field('New price (ct/kWh)', f.price), field('Valid from', f.from), field('Label', f.label)],
+        inlineForm([field(`New price (${app.currency.unit})`, f.price), field('Valid from', f.from), field('Label', f.label)],
           h('button', { class: 'btn primary', 'data-testid': 'price-save', text: 'Add price', onclick: async () => {
             const e4 = F.parsePriceCt(f.price.value);
-            if (e4 == null) { toast('Enter the price like 34,36 (ct per kWh)', 'err'); return; }
+            if (e4 == null) { toast(`Enter the price like 34,36 (${app.currency.unit})`, 'err'); return; }
             if (await act(() => savePrice({ scope: 'default', ref_id: 0, price_e4: e4, valid_from: f.from.value, label: f.label.value }))) { clear(...Object.values(f)); draw(); }
           } })))];
   });
@@ -71,14 +86,14 @@ function drawDefault(box) {
 export async function priceDialog(title, scope, ref, inherit, reload) {
   const f = inputs();
   const box = h('div', { class: 'stack', 'data-testid': 'prices-' + scope + '-' + ref });
-  const other = inherit.text + (inherit.price_e4 != null ? ` (${ctkwh(inherit.price_e4)})` : '');
+  const other = inherit.text + (inherit.price_e4 != null ? ` (${perKwh(inherit.price_e4)})` : '');
   let own = false, changed = false;
   const draw = () => redraw(box, 'prices-' + scope + ref, true, () => get(`/prices?scope=${scope}&ref=${ref}`), (l) => {
     own = l.length > 0 && l[0].price_e4 != null;
     return [
       currentPrice(l)?.price_e4 == null ? h('p', { class: 'sub', text: `Now ${other} applies.` }) : null,
       l.length ? history(l, scope, () => { changed = true; return draw(); }) : null,
-      h('div', { class: 'form separate' }, field('New price (ct/kWh)', f.price), field('Valid from', f.from), field('Label', f.label)),
+      h('div', { class: 'form separate' }, field(`New price (${app.currency.unit})`, f.price), field('Valid from', f.from), field('Label', f.label)),
       own ? h('p', { class: 'sub', text: `Leave the price empty to go back to ${other}.` }) : null];
   });
   if (!await act(draw)) return;
@@ -98,10 +113,10 @@ async function edit(p, scope, again) {
   // a start that is not local midnight keeps its time; the dialog never changes what it did not touch
   const midnight = F.isLocalMidnight(p.valid_from, app.tz);
   const origFrom = midnight ? F.dateOnly(p.valid_from, app.tz) : F.toLocalInput(p.valid_from, app.tz, true);
-  const price = h('input', { value: p.price_e4 == null ? '' : F.ct(p.price_e4), inputmode: 'decimal', placeholder: 'ct/kWh' });
+  const price = h('input', { value: p.price_e4 == null ? '' : F.ct(p.price_e4), inputmode: 'decimal', placeholder: app.currency.unit });
   const from = h('input', { type: midnight ? 'date' : 'datetime-local', step: midnight ? null : 1, value: origFrom });
   const label = h('input', { value: p.label, maxlength: 80 });
-  const ok = await dialog('Edit price entry', h('div', { class: 'stack' }, field('Price (ct/kWh)', price, scope !== 'default' ? 'Empty ends the override' : ''), field('Valid from', from), field('Label', label),
+  const ok = await dialog('Edit price entry', h('div', { class: 'stack' }, field(`Price (${app.currency.unit})`, price, scope !== 'default' ? 'Empty ends the override' : ''), field('Valid from', from), field('Label', label),
     h('p', { class: 'sub', text: 'Billed sessions keep their frozen price.' })), 'Save', async () => {
     const e4 = price.value.trim() === '' && scope !== 'default' ? null : F.parsePriceCt(price.value);
     if (e4 === null && price.value.trim() !== '' || price.value.trim() === '' && scope === 'default') throw new Error('Enter the price like 34,36');

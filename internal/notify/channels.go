@@ -122,7 +122,7 @@ func (s *Service) ValidateChannel(c *store.Channel) error {
 			return err
 		}
 		cfg.To, cfg.BCC = to, bcc
-		for _, e := range mail.SampleEvents() {
+		for _, e := range mail.SampleEvents(store.Currencies[0]) {
 			if _, _, err := s.renderEmail(cfg.Subject, cfg.Body, mail.DefaultEventSubject, mail.DefaultEventBody, mail.EventContext(e)); err != nil {
 				return store.Bad("Template does not render for %s: %v", e.Type, err)
 			}
@@ -151,7 +151,7 @@ func (s *Service) ValidateChannel(c *store.Channel) error {
 		if len(cfg.Secret) > 200 || strings.ContainsAny(cfg.Secret, "\r\n") {
 			return store.Bad("The signing secret is too long")
 		}
-		for _, e := range mail.SampleEvents() {
+		for _, e := range mail.SampleEvents(store.Currencies[0]) {
 			if _, err := s.webhookBody(*cfg, cfg.ContentType, e, mail.EventContext(e)); err != nil {
 				return store.Bad("Body template does not work for %s: %v", e.Type, err)
 			}

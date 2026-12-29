@@ -70,6 +70,8 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("POST /charge/", links)
 	h := func(method, path string, f handler) { mux.HandleFunc(method+" /api/v1"+path, s.wrap(f)) }
 	h("GET", "/meta", s.meta)
+	h("GET", "/currency", s.currency)
+	h("PUT", "/currency", s.putCurrency)
 	h("GET", "/overview", s.overview)
 	h("GET", "/sessions", s.sessions)
 	h("GET", "/sessions/{id}", s.session)
@@ -246,5 +248,5 @@ func pathID(r *http.Request) (int64, error) {
 }
 
 func (s *Server) meta(r *http.Request) (any, error) {
-	return map[string]any{"version": s.Version, "tz": s.St.Loc.String(), "ocpp_port": s.OCPPPort}, nil
+	return map[string]any{"version": s.Version, "tz": s.St.Loc.String(), "ocpp_port": s.OCPPPort, "currency": s.St.Currency(r.Context())}, nil
 }

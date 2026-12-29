@@ -11,7 +11,7 @@ const dec = (v, scale) => {
 
 export const kwh = (wh) => dec(Math.floor((wh + 5) / 10), 2);
 export const kwh3 = (wh) => dec(wh, 3);
-export const euro = (cents) => dec(cents, 2);
+export const amount = (cents) => dec(cents, 2);
 export const ct = (e4) => dec(e4, 2);
 export const duration = (sec) => `${Math.floor(sec / 3600)}:${String(Math.floor((sec % 3600) / 60)).padStart(2, '0')}`;
 
@@ -46,7 +46,7 @@ export function isoLocal(iso, tz) {
   return `${p.year}-${p.month}-${p.day}T${p.hour}:${p.minute}:${p.second}${off}`;
 }
 
-// "34,36" or "34.36" ct/kWh with up to 2 decimals -> price_e4, or null when invalid
+// "34,36" or "34.36" (hundredths per kWh) with up to 2 decimals -> price_e4, or null when invalid
 export function parsePriceCt(s) {
   const m = /^\s*(\d{1,4})(?:[.,](\d{1,2}))?\s*(?:ct(?:\/kwh)?)?\s*$/i.exec(String(s));
   if (!m) return null;

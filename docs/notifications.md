@@ -36,7 +36,7 @@ An event that is reported after the fact (a charger replaying its queue) has `la
   "occurred_at": "2026-12-27T10:17:08Z", "recorded_at": "2026-12-27T10:17:09Z", "late": false,
   "charge_point": "WB1", "connector": 1, "person": "Anna", "card": "Blue fob",
   "session": { "id": 62672771, "start": "2026-12-27T09:41:08Z", "end": "2026-12-27T10:17:08Z",
-               "energy_wh": 6588, "amount_cents": 190, "price_ct_kwh": 28.9, "reason": "EVDisconnected" },
+               "energy_wh": 6588, "amount_cents": 190, "price_ct_kwh": 28.9, "currency": "EUR", "reason": "EVDisconnected" },
   "summary": "Anna charged 6.59 kWh on Garage (1.90 €)."
 }
 ```

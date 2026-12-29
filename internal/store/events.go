@@ -25,6 +25,7 @@ type EvSession struct {
 	EnergyWh    int64      `json:"energy_wh"`
 	AmountCents *int64     `json:"amount_cents"`
 	PriceCtKWh  *float64   `json:"price_ct_kwh"`
+	Currency    string     `json:"currency,omitempty"`
 	Reason      string     `json:"reason,omitempty"`
 }
 
@@ -54,7 +55,7 @@ func newEventID() string {
 
 func kwhText(wh int64) string { return fmt.Sprintf("%.2f kWh", float64(wh)/1000) }
 
-func (e *Event) summarize(cpName string) string {
+func (e *Event) summarize(cpName string, cur Currency) string {
 	who := e.Person
 	if who == "" {
 		who = "Someone"
@@ -70,7 +71,7 @@ func (e *Event) summarize(cpName string) string {
 	case "session.completed":
 		s := who + " charged " + kwhText(e.Session.EnergyWh) + " on " + cp
 		if e.Session.AmountCents != nil {
-			s += fmt.Sprintf(" (%.2f €)", float64(*e.Session.AmountCents)/100)
+			s += " (" + cur.Format(*e.Session.AmountCents) + ")"
 		}
 		return s + "."
 	case "session.corrected":
@@ -97,7 +98,7 @@ func (e *Event) summarize(cpName string) string {
 	case "energy.unattributed":
 		return d("kwh") + " kWh were drawn on " + cp + " outside any recorded session."
 	case "statement.created":
-		return "Statement " + d("number") + " for " + e.Person + " was created: " + d("total") + " €."
+		return "Statement " + d("number") + " for " + e.Person + " was created: " + strings.Replace(cur.Money, "#", d("total"), 1) + "."
 	case "delivery.failed":
 		return "A " + d("channel_type") + " delivery failed for good: " + d("error") + "."
 	}
@@ -130,7 +131,11 @@ func emit(ctx context.Context, q dbq, now time.Time, e Event, key string, within
 	}
 	e.OccurredAt = e.OccurredAt.UTC().Truncate(time.Second)
 	e.Late = e.RecordedAt.Sub(e.OccurredAt) > 5*time.Minute
-	e.Summary = e.summarize(cpName)
+	cur := currency(ctx, q)
+	if e.Session != nil {
+		e.Session.Currency = cur.Code
+	}
+	e.Summary = e.summarize(cpName, cur)
 	b, _ := json.Marshal(e)
 	_, err := q.ExecContext(ctx, `INSERT INTO events(id,type,occurred_at,recorded_at,cp_id,person_id,key,data) VALUES(?,?,?,?,?,?,?,?)`,
 		e.ID, e.Type, ts(e.OccurredAt), ts(e.RecordedAt), e.ChargePoint, e.PersonID, key, string(b))

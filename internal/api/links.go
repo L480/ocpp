@@ -83,16 +83,18 @@ type linkSession struct {
 }
 
 type linkView struct {
-	Charger string       `json:"charger"`
-	Card    string       `json:"card"`
-	Online  bool         `json:"online"`
-	Busy    bool         `json:"busy"` // a session of another card; nothing more is told about it
-	Status  string       `json:"status"`
-	Since   *time.Time   `json:"since"`
-	Refused string       `json:"refused"` // why the card cannot start now
-	WaitS   int          `json:"wait_s"`  // how long the charger waits for a car after a start
-	Session *linkSession `json:"session"`
-	Ended   *linkSession `json:"ended"` // the charge of this card that is over while its car is still on the cable
+	Charger  string         `json:"charger"`
+	Person   string         `json:"person"` // whose card it is, empty while busy
+	Card     string         `json:"card"`
+	Online   bool           `json:"online"`
+	Busy     bool           `json:"busy"` // a session of another card; nothing more is told about it
+	Status   string         `json:"status"`
+	Since    *time.Time     `json:"since"`
+	Refused  string         `json:"refused"` // why the card cannot start now
+	Currency store.Currency `json:"currency"`
+	WaitS    int            `json:"wait_s"` // how long the charger waits for a car after a start
+	Session  *linkSession   `json:"session"`
+	Ended    *linkSession   `json:"ended"` // the charge of this card that is over while its car is still on the cable
 }
 
 // stillPlugged tells whether the car of an ended charge is still on the cable: Finishing means just that, and some chargers
@@ -108,7 +110,7 @@ func (s *Server) linkStatus(w http.ResponseWriter, r *http.Request, c store.Card
 		s.linkError(w, r, err)
 		return
 	}
-	v := linkView{Charger: cp.Name, Card: c.Label, Online: s.WB.Online(cp.ID), WaitS: 60}
+	v := linkView{Charger: cp.Name, Card: c.Label, Online: s.WB.Online(cp.ID), Currency: s.St.Currency(ctx), WaitS: 60}
 	for _, k := range cp.Config {
 		if n, err := strconv.Atoi(k.Value); err == nil && k.Key == "ConnectionTimeOut" {
 			v.WaitS = min(max(n, 10), 300)
@@ -120,6 +122,7 @@ func (s *Server) linkStatus(w http.ResponseWriter, r *http.Request, c store.Card
 		writeJSON(w, http.StatusOK, v)
 		return
 	}
+	v.Person = c.PersonName
 	for _, k := range cp.Connectors {
 		if k.ID == 1 {
 			v.Status, v.Since = k.Status, k.Since

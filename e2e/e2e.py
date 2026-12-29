@@ -580,6 +580,28 @@ def run(pw, kind, tag, vp):
         expect(open_price(person.get_by_test_id("card-row").first, "price-card")).to_contain_text(f"Now the price of {name} (40.00")
         pg.get_by_test_id("dlg-cancel").click()
 
+    @step(f"{kind}: the currency changes everywhere and converts nothing")
+    def currency():
+        def change(code, sample):
+            go("settings/prices")
+            pg.get_by_test_id("currency-change").click()
+            pg.get_by_test_id("currency-select").select_option(code)
+            shot("currency-dialog")
+            pg.get_by_test_id("dlg-ok").click()
+            expect(pg.get_by_test_id("currency")).to_contain_text(sample)
+        cents = api("GET", "/sessions")["totals"]["amount_cents"]
+        change("USD", "$6.33")
+        expect(pg.get_by_test_id("prices-default")).to_contain_text("¢/kWh")
+        shot("prices-usd")
+        pg.reload()
+        expect(pg.get_by_test_id("currency")).to_contain_text("$6.33")
+        go("sessions")
+        expect(pg.locator("#view")).to_contain_text(f"${cents // 100}.{cents % 100:02d}")
+        assert "€" not in pg.locator("#view").inner_text()
+        change("CHF", "6.33 CHF")
+        change("EUR", "6.33 €")
+        assert api("GET", "/sessions")["totals"]["amount_cents"] == cents
+
     @step(f"{kind}: a person who never charged can be deleted with their cards, the others only archived")
     def delete_person():
         go("people")
@@ -808,6 +830,7 @@ def run(pw, kind, tag, vp):
             assert x["person_name"] == name, x
             time.sleep(7)  # past the provisional power-loss stop
             expect(o.get_by_test_id("cost")).to_have_text(re.compile(r"^\d+\.\d\d €$"))
+            expect(o.get_by_test_id("charge")).to_contain_text(f"{name} · Phone {tag}")
             oshot("charging")
             sw = o.evaluate("document.documentElement.scrollWidth")
             assert sw <= vp["width"], f"link page: scrollWidth {sw} > {vp['width']}"
@@ -914,6 +937,7 @@ def run(pw, kind, tag, vp):
     dialog_error()
     price_card()
     price_inherit()
+    currency()
     delete_person()
     use_reported()
     clear_and_save()

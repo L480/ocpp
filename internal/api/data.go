@@ -439,3 +439,17 @@ func earlierFrom(earlier bool) (t time.Time) {
 	}
 	return
 }
+
+func (s *Server) currency(r *http.Request) (any, error) {
+	return map[string]any{"code": s.St.Currency(r.Context()).Code, "currencies": store.Currencies}, nil
+}
+
+func (s *Server) putCurrency(r *http.Request) (any, error) {
+	var b struct {
+		Code string `json:"code"`
+	}
+	if err := decode(r, &b); err != nil {
+		return nil, err
+	}
+	return s.St.SetCurrency(r.Context(), b.Code)
+}

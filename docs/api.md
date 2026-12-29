@@ -27,7 +27,7 @@ curl 'http://127.0.0.1:8080/api/v1/sessions?card=04A1B2C3&from=2026-11-01&to=202
 }
 ```
 
-(Fields shortened. `price_e4` is the price in 1/10000 € per kWh: 2890 = 28.90 ct/kWh.)
+(Fields shortened. `price_e4` is the price in 1/10000 of the [currency](#people-cards-prices) per kWh: 2890 = 28.90 ct/kWh.)
 
 ## Sessions
 
@@ -44,7 +44,7 @@ curl 'http://127.0.0.1:8080/api/v1/sessions?card=04A1B2C3&from=2026-11-01&to=202
 
 `review_reasons` lists why a session needs review: `start_ts`, `stop_ts`, `estimated`, `negative`, `orphan`, `relative`, `extended`, `lower-stop`, `no-meter-start`, `no-meter-stop`, `late-energy`, `implausible` (more than 200 kWh in one session), `overlap` (the end is above the start of a later session that began at a higher reading, or the session starts below the frozen end of a billed session since the register last restarted; a confirmation cannot close it, cancel the statement or correct the numbers. Two sessions with the same start reading are an ordinary review). `changed-after-review` appears when facts changed after a review was confirmed. A session with missing or unordered values never has a closed review. `late_energy_wh` is the difference (can be negative) between what the statement billed and what the facts say now (kept for the case the statement is cancelled); `last_meter_wh` is the highest reading seen.
 
-Money is integer cents, energy integer Wh, prices integer 1/10000 €. `amount_cents = round_half_up(energy_wh × price_e4 / 100000)` per session.
+Money is integer cents, energy integer Wh, prices integer 1/10000 of the currency. `amount_cents = round_half_up(energy_wh × price_e4 / 100000)` per session.
 A session without a price has `amount_cents: null`. The price is the one valid when the session **started**, looked up card → person → default.
 
 ## People, cards, prices
@@ -62,6 +62,7 @@ A session without a price has `amount_cents: null`. The price is the one valid w
 | `GET /prices?scope=default\|person\|card&ref=<id>` | Price history of a scope |
 | `POST /prices` | `{scope, ref_id, price_e4, valid_from, label}`. `price_e4: null` ends a person/card override. Add `?dry_run=1` to see which unbilled sessions would change |
 | `PATCH /prices/{id}`, `DELETE /prices/{id}` | Edit or remove an entry |
+| `GET /currency`, `PUT /currency` | `{code}`, e.g. `CHF`; `GET` also lists the `currencies` there are. One for everything, default `EUR`. It only changes how numbers are shown, nothing is converted |
 
 Old prices stay in the history, so changing the electricity provider only affects sessions that start from the new `valid_from`.
 Sessions on a statement keep their price forever.
@@ -119,7 +120,7 @@ The body is ignored; the caller cannot choose the card or the charger. The route
 
 ## Charging links
 
-Let a person start and stop their own charges from the phone, without a login: *People & cards → ⋯ of a digital card → Create charging link*. The page shows the charger, the energy and cost of the charge until the car is unplugged, and one button.
+Let a person start and stop their own charges from the phone, without a login: *People & cards → ⋯ of a digital card → Create charging link*. The page shows the charger, the person and card, the energy and cost of the charge until the car is unplugged, and one button.
 
 ```
 https://plugkeeper.example.org/charge/#<token>
@@ -134,7 +135,7 @@ The page uses these calls, with `Authorization: Bearer <token>` and no other inp
 
 | | |
 |---|---|
-| `GET /charge/status` | `charger`, `card`, `online`, `status`, `since`, `session` (`energy_wh`, `power_w`, `duration_s`, `amount_cents`) of this card, `ended` (the same for its charge that is over, until the charger reports that the car is gone), `busy` (another card charges, no details), `refused` (why the card cannot start), `wait_s` (the charger's `ConnectionTimeOut`) |
+| `GET /charge/status` | `charger`, `person` (whose card it is, empty while `busy`), `card`, `online`, `status`, `since`, `session` (`energy_wh`, `power_w`, `duration_s`, `amount_cents`) of this card, `ended` (the same for its charge that is over, until the charger reports that the car is gone), `busy` (another card charges, no details), `refused` (why the card cannot start), `wait_s` (the charger's `ConnectionTimeOut`), `currency` |
 | `POST /charge/start` | `200 started` or `already_started`, `409 busy`, `card_refused` or `rejected`, `429 wait` (3 s after a command, 30 s after a start), `503 offline` |
 | `POST /charge/stop` | `200 stopped`, `409 not_running` (also for the session of another card) or `rejected`, `429 wait`, `503 offline` |
 

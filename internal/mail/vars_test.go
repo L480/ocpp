@@ -28,7 +28,7 @@ func TestEditorListsEveryStatementVariable(t *testing.T) {
 		}
 	}
 	st, email := SampleStatement(berlin)
-	var real []string
+	real := []string{"currency.code", "currency.unit"} // from the renderer
 	for k, v := range StatementContext(st, email, berlin, 1) {
 		if m, ok := v.(map[string]any); ok {
 			for k2 := range m {

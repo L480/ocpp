@@ -60,7 +60,7 @@ Once a month everybody gets their statement by email, on the day you choose and 
 ### And behind it
 
 - **Works offline**: chargers authorize from their own card list while the backend is away (*Settings → Charger → ⋯ → OCPP configuration → Apply recommended*) and replay what they queued, with the original times.
-- **Prices with history**: ct/kWh per default, person or card. A new electricity provider only applies from its start date, old sessions keep their price.
+- **Prices with history**: per kWh as default, for a person or a card, in euros, Swiss francs, US dollars and other currencies. A new electricity provider only applies from its start date, old sessions keep their price.
 - **REST API** for everything, e.g. all sessions of a card in a period ([docs/api.md](docs/api.md)).
 - **Charging links** have a path of their own, the only one that has to be reachable without your login ([docs/api.md](docs/api.md#charging-links)).
 - **Start hooks**: another system starts a charge with one HTTP call and a token that can only use one card on one connector ([docs/api.md](docs/api.md#start-hooks)).

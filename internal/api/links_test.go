@@ -265,7 +265,7 @@ func TestLinkStatusTellsLittle(t *testing.T) {
 				t.Errorf("%s: no %s", r.body, w)
 			}
 		}
-		for _, leak := range []string{"SECRET-CP-ID", "Anna", "Bob", e.card.UID, "Bobcard"} {
+		for _, leak := range []string{"SECRET-CP-ID", e.card.UID, "Bobcard"} {
 			if strings.Contains(r.body, leak) {
 				t.Errorf("%s: leaks %s", r.body, leak)
 			}
@@ -278,7 +278,14 @@ func TestLinkStatusTellsLittle(t *testing.T) {
 	if err := e.st.SetConfig(bg, "SECRET-CP-ID", []store.ConfigKey{{Key: "ConnectionTimeOut", Value: "90"}}); err != nil {
 		t.Fatal(err)
 	}
-	check(`"charger":"Garage"`, `"card":"Remote"`, `"online":true`, `"session":null`, `"busy":false`, `"refused":""`, `"wait_s":90`)
+	check(`"charger":"Garage"`, `"person":"Anna"`, `"card":"Remote"`, `"online":true`, `"session":null`, `"busy":false`, `"refused":""`, `"wait_s":90`)
+	if _, err := e.st.SetCurrency(bg, "XXX"); err == nil {
+		t.Error("unknown currency accepted")
+	}
+	if _, err := e.st.SetCurrency(bg, "CHF"); err != nil {
+		t.Fatal(err)
+	}
+	check(`"money":"# CHF"`)
 
 	bob, _ := e.st.CreatePerson(bg, store.PersonIn{Name: "Bob"})
 	if _, err := e.st.CreateCard(bg, "04D4E5F6", "Bobcard", "rfid", bob, nil, time.Time{}); err != nil {
@@ -292,7 +299,7 @@ func TestLinkStatusTellsLittle(t *testing.T) {
 		}
 	}
 	charge("04D4E5F6")
-	check(`"busy":true`, `"session":null`, `"status":""`, `"since":null`)
+	check(`"busy":true`, `"person":""`, `"session":null`, `"status":""`, `"since":null`)
 	charge(e.card.UID)
 	check(`"busy":false`, `"session":{"energy_wh":0,"power_w":null,"duration_s":0,"amount_cents":null}`, `"status":"Charging"`)
 	if _, err := e.st.AddPrice(bg, "default", 0, i64(3000), time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC), ""); err != nil {
@@ -329,5 +336,5 @@ func TestLinkStatusTellsLittle(t *testing.T) {
 		t.Fatal(err)
 	}
 	e.tok = e.create()
-	check(`"ended":null`)
+	check(`"person":"Bob"`, `"ended":null`)
 }

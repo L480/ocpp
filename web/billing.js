@@ -1,5 +1,5 @@
 import { icon } from './icons.js';
-import { pagehead, tabs, back, tile, redraw, h, get, post, act, toast, confirmBox, field, inlineForm, chip, empty, kwh, eur, ctkwh, dt, download, app, F } from './lib.js';
+import { pagehead, tabs, back, tile, redraw, h, get, post, act, toast, confirmBox, field, inlineForm, chip, empty, kwh, money, perKwh, dt, download, app, F } from './lib.js';
 import { statementCSV, fileName } from './csv.mjs';
 
 export const statusChip = (s) => chip({ open: 'open', paid: 'paid', cancelled: 'cancelled' }[s] || s, { open: 'warn', paid: 'ok', cancelled: 'gray' }[s]);
@@ -13,8 +13,8 @@ function linesTable(items, total) {
   return h('div', { class: 'scroll' }, h('table', { 'data-testid': 'lines' },
     h('thead', {}, h('tr', {}, ['Start', 'Card', 'kWh', 'Price', 'Amount'].map((t, i) => h('th', { class: i > 1 ? 'r' : '', text: t })))),
     h('tbody', {}, items.map((i) => h('tr', {}, h('td', { class: 'num', text: dt(i.started_at) }), h('td', {}, i.card_label, i.late_energy_wh ? h('div', { class: 'sub', 'data-testid': 'late', text: `${F.signedKwh(i.late_energy_wh)} kWh after billing` }) : null), h('td', { class: 'r num', text: F.kwh(i.energy_wh) }),
-      h('td', { class: 'r num', text: F.ct(i.price_e4) }), h('td', { class: 'r num', text: F.euro(i.amount_cents) }))),
-    h('tr', { class: 'total' }, h('td', { text: 'Total' }), h('td'), h('td', { class: 'r num', text: F.kwh(total.wh) }), h('td'), h('td', { class: 'r num', text: F.euro(total.cents) })))));
+      h('td', { class: 'r num', text: F.ct(i.price_e4) }), h('td', { class: 'r num', text: F.amount(i.amount_cents) }))),
+    h('tr', { class: 'total' }, h('td', { text: 'Total' }), h('td'), h('td', { class: 'r num', text: F.kwh(total.wh) }), h('td'), h('td', { class: 'r num', text: F.amount(total.cents) })))));
 }
 
 export async function list(root, query) {
@@ -51,7 +51,7 @@ export async function list(root, query) {
         sts.map((s) => h('a', { class: 'record statement', href: '#/billing/' + s.id, 'data-testid': 'statement-row' },
           h('span', { class: 'mono', text: s.number }), h('span', { class: 'who', text: s.person_name }),
           h('span', {}, h('span', { class: 'prefix', text: 'up to ' }), s.period_end), h('span', { text: `${s.count} sessions · ${kwh(s.total_wh)}` }),
-          statusChip(s.status), h('span', { class: 'num energy', text: eur(s.total_cents) }), icon('next', 16)))) : empty('No statements yet.'))];
+          statusChip(s.status), h('span', { class: 'num energy', text: money(s.total_cents) }), icon('next', 16)))) : empty('No statements yet.'))];
   });
 }
 
@@ -62,7 +62,7 @@ export async function detail(root, id) {
       back('Billing'),
       pagehead(['Statement ', h('span', { class: 'mono', text: s.number })],
       h('div', { class: 'row end' },
-        h('button', { class: 'btn', 'data-testid': 'st-csv', text: 'Download CSV', onclick: () => download(fileName('statement', s.number), statementCSV(s, app.tz)) }),
+        h('button', { class: 'btn', 'data-testid': 'st-csv', text: 'Download CSV', onclick: () => download(fileName('statement', s.number), statementCSV(s, app.tz, app.currency)) }),
         s.status !== 'cancelled' ? h('button', { class: 'btn', 'data-testid': 'st-email', text: 'Send by email', onclick: async () => {
           await confirmBox('Send by email?', `${s.person_name} gets statement ${s.number} at their saved email address.`, 'Send', false, async () => {
             const d = await post(`/statements/${id}/email`);
@@ -72,7 +72,7 @@ export async function detail(root, id) {
         s.status === 'open' ? h('button', { class: 'btn primary', 'data-testid': 'st-paid', text: 'Mark as paid', onclick: act_('paid', 'Marked as paid') }) : null,
         s.status === 'paid' ? h('button', { class: 'btn', 'data-testid': 'st-unpaid', text: 'Mark as unpaid', onclick: act_('unpaid', 'Marked as unpaid') }) : null),
       statusChip(s.status), h('div', { class: 'sub' }, h('b', { text: s.person_name }), ` · Sessions up to ${s.period_end} · created ${dt(s.created_at)}`)),
-      h('div', { class: 'totals' }, tile('Amount', eur(s.total_cents), null, 'st-total'), tile('Energy', kwh(s.total_wh)), tile('Sessions', s.count)),
+      h('div', { class: 'totals' }, tile('Amount', money(s.total_cents), null, 'st-total'), tile('Energy', kwh(s.total_wh)), tile('Sessions', s.count)),
       h('div', { class: 'card' },
         linesTable(s.items, { wh: s.total_wh, cents: s.total_cents }),
         s.status !== 'cancelled' ? h('div', { class: 'row separate' }, h('button', { class: 'btn small danger', 'data-testid': 'st-cancel', text: 'Cancel statement', onclick: async () => {

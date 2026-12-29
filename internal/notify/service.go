@@ -31,7 +31,7 @@ type Service struct {
 }
 
 func New(st *store.Store, smtp mail.Config, online func(string) bool) *Service {
-	return &Service{St: st, SMTP: smtp, R: &mail.Renderer{Loc: st.Loc}, Online: online, Now: st.Now,
+	return &Service{St: st, SMTP: smtp, R: &mail.Renderer{Loc: st.Loc, Currency: st.Currency}, Online: online, Now: st.Now,
 		HTTP:   &http.Client{Timeout: 10 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
 		lastOn: map[string]time.Time{}, previews: map[string]preview{}}
 }

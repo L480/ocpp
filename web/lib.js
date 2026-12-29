@@ -3,7 +3,7 @@ import { icon } from './icons.js';
 import * as F from './format.mjs';
 import { createGuard } from './guard.mjs';
 
-export const app = { tz: 'UTC', version: '', stop: [] };
+export const app = { tz: 'UTC', version: '', stop: [], currency: { code: 'EUR', name: 'Euro', money: '# €', unit: 'ct/kWh' } };
 export { F };
 
 export const ui = createGuard(() => !!document.querySelector('dialog[open], #view input:focus, #view select:focus, #view textarea:focus'));
@@ -119,8 +119,8 @@ export function secretDialog(title, text, secret, id) {
 
 export const dt = (iso) => F.datetime(iso, app.tz);
 export const kwh = (wh) => F.kwh(wh) + ' kWh';
-export const eur = (c) => F.euro(c) + ' €';
-export const ctkwh = (e4) => F.ct(e4) + ' ct/kWh';
+export const money = (c) => (c < 0 ? '-' : '') + app.currency.money.replace('#', F.amount(Math.abs(c)));
+export const perKwh = (e4) => F.ct(e4) + ' ' + app.currency.unit;
 
 export function field(label, input, hint) {
   return h('label', { class: 'field' }, h('span', { text: label }), input, hint && h('small', { class: 'sub', text: hint }));

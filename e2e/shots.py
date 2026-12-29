@@ -157,7 +157,7 @@ with sync_playwright() as pw:
     call("GET", args.control + "/unplug")
     until(lambda: not session())
     # the page behind a charging link
-    card = api("POST", "/cards/digital", {"person_id": people["Anna"], "label": "Anna's phone"})
+    card = api("POST", "/cards/digital", {"person_id": people["Anna"], "label": "Phone"})
     token = api("POST", f"/cards/{card['id']}/link", {})["token"]
     call("GET", args.control + "/plug")
     api("POST", "/charge-points/WB1/start", {"connector": 1, "card_id": card["id"]})

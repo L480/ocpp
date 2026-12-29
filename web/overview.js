@@ -1,5 +1,5 @@
 import { icon } from './icons.js';
-import { pagehead, tile, monthName, redraw, h, get, post, act, toast, dialog, field, chip, empty, kwh, eur, F } from './lib.js';
+import { app, pagehead, tile, monthName, redraw, h, get, post, act, toast, dialog, field, chip, empty, kwh, money, F } from './lib.js';
 import { personColor, monthsChart } from './chart.js';
 import { chargerPanel, connector } from './panel.js';
 
@@ -57,19 +57,19 @@ export async function render(root) {
       h('div', { class: 'panels' }, o.charge_points.length ? o.charge_points.map((cp) => chargerCard(cp, () => draw(true))) : h('div', { class: 'card' }, empty('No charger yet.'), h('a', { class: 'btn', href: '#/settings/charger', text: 'Add a charger' }))),
       h('div', { class: 'tiles' },
         tile('Energy this month', kwh(energy), sessions(sum(people, 'count'))),
-        tile('Cost this month', eur(cost), energy ? 'avg ' + (cost * 1000 / energy).toFixed(2) + ' ct/kWh' : null),
+        tile('Cost this month', money(cost), energy ? 'avg ' + (cost * 1000 / energy).toFixed(2) + ' ' + app.currency.unit : null),
         tile('Last month', kwh(previous), monthName(o.months.keys.at(-2))),
-        tile('Not billed yet', eur(sum(o.unbilled, 'amount_cents')), sessions(sum(o.unbilled, 'count'))))),
+        tile('Not billed yet', money(sum(o.unbilled, 'amount_cents')), sessions(sum(o.unbilled, 'count'))))),
     h('div', { class: 'pair' },
       h('div', { class: 'card' }, h('h2', { text: 'Energy per month' }), monthsChart(o.months)),
     h('div', { class: 'card', 'data-testid': 'this-month' }, h('h2', { text: 'This month' }),
       o.month.people.length ? h('div', { class: 'list' }, o.month.people.map((m) => h('div', { class: 'item' },
         h('span', { class: 't', text: m.name }), h('span', { class: 'r num', text: kwh(m.energy_wh) }),
-        h('span', { class: 's' }, `${m.count} session${m.count === 1 ? '' : 's'} · ${eur(m.amount_cents)}` + (m.limit_wh ? ` · limit ${kwh(m.limit_wh)}` : '')),
+        h('span', { class: 's' }, `${m.count} session${m.count === 1 ? '' : 's'} · ${money(m.amount_cents)}` + (m.limit_wh ? ` · limit ${kwh(m.limit_wh)}` : '')),
         bar(m, energy, o.months)))) : empty('Nothing charged yet this month.'))),
     h('div', { class: 'card', 'data-testid': 'unbilled' }, h('h2', { text: 'Not billed yet' }),
       o.unbilled.length ? h('div', { class: 'list' }, o.unbilled.map((u) => h('div', { class: 'item unbilled' },
-        h('span', { class: 't', text: u.name }), h('span', { class: 'r num', text: eur(u.amount_cents) }),
+        h('span', { class: 't', text: u.name }), h('span', { class: 'r num', text: money(u.amount_cents) }),
         h('span', { class: 's' }, `${u.count} session${u.count === 1 ? '' : 's'} · ${kwh(u.energy_wh)}`), u.no_price ? chip(`${u.no_price} no price`, 'warn') : null,
           h('a', { class: 'btn small ghost', href: '#/billing?new=' + u.person_id, text: 'Create statement' })))) : empty('Everything is billed.'))];
   });

@@ -72,6 +72,7 @@ async function main() {
     const m = await get('/meta');
     app.tz = m.tz;
     app.version = m.version;
+    app.currency = m.currency;
     document.body.dataset.ocppPort = m.ocpp_port;
   } catch (e) { toast(e.message, 'err'); }
   addEventListener('hashchange', route);
