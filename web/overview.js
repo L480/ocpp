@@ -13,7 +13,7 @@ function chargerCard(cp, reload) {
   if (x) {
     body.push(h('div', { class: 'row between readings' },
       h('div', {}, measured(kwh(x.energy_wh), 'live-kwh'), h('div', { class: 'sub', }, x.person_name || 'Unassigned', ' · ', x.card_label || h('span', { class: 'mono', text: x.uid }))),
-      h('div', { class: 'r' }, measured(x.power_w != null ? (x.power_w / 1000).toFixed(1) + ' kW' : '– kW', 'live-kw'), h('div', { class: 'sub', text: 'for ' + F.duration(x.duration_s) + ' h' }))));
+      h('div', { class: 'r' }, measured(x.power_w != null ? (x.power_w / 1000).toFixed(1) + ' kW' : '– kW', 'live-kw'), h('div', { class: 'sub', text: 'for ' + F.duration(F.powerSeconds(x, c, Date.now())) + ' h' }))));
     body.push(h('div', { class: 'row end' },
       h('a', { class: 'btn ghost', href: '#/sessions/' + x.id, text: 'Details' }),
       h('button', { class: 'btn danger', 'data-testid': 'stop', disabled: !cp.online, text: 'Stop charging', onclick: async () => {

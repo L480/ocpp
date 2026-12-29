@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { createGuard } from '../web/guard.mjs';
-import { formDiff, sessionPatch, signedKwh, isLocalMidnight, chargerURL, statusText } from '../web/format.mjs';
+import { formDiff, sessionPatch, signedKwh, isLocalMidnight, chargerURL, statusText, powerSeconds } from '../web/format.mjs';
 
 test('a redraw of a page the user left is dropped', () => {
   const g = createGuard();
@@ -159,4 +159,13 @@ test('a full car is not shown as a warning', () => {
   assert.equal(statusText.SuspendedEV, 'Car full or paused');
   const src = readFileSync(new URL('../web/overview.js', import.meta.url), 'utf8');
   assert.match(src, /SuspendedEV: 'gray'/);
+});
+
+test('the time next to the power is the pause while the car takes nothing', () => {
+  const x = { duration_s: 10500 }, now = Date.parse('2026-12-29T12:45:43Z'), since = '2026-12-29T12:37:43Z';
+  assert.equal(powerSeconds(x, { status: 'SuspendedEV', since }, now), 480);
+  assert.equal(powerSeconds(x, { status: 'SuspendedEV', since }, now - 3600e3), 0); // the browser's clock is behind
+  assert.equal(powerSeconds(x, { status: 'Charging', since }, now), 10500);
+  assert.equal(powerSeconds(x, { status: 'SuspendedEV', since: null }, now), 10500);
+  assert.equal(powerSeconds(x, undefined, now), 10500);
 });
