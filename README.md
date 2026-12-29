@@ -49,7 +49,7 @@ A statement per person with every session and the price that was valid on that d
 
 <br clear="both"><br>
 
-<img align="right" width="54%" src="docs/assets/email.png" alt="The monthly email with the statement as a table">
+<picture><img align="right" width="54%" src="docs/assets/email.png" alt="The monthly email with the statement as a table"></picture>
 
 ### Or let it run by itself
 
