@@ -83,6 +83,15 @@ export const stopReason = {
   UnlockCommand: 'connector unlocked', Other: 'other',
 };
 
+// SuspendedEV is the normal end of every charge until the car is unplugged, so it must not look like a fault
+export const statusText = { SuspendedEV: 'Car full or paused', SuspendedEVSE: 'Paused by charger' };
+
+// How long the shown power has been flowing: the whole session, or while paused only the pause ("0.0 kW for 2:55 h" would be wrong)
+export function powerSeconds(session, connector, now) {
+  const paused = connector?.status?.startsWith('Suspended') && Date.parse(connector.since);
+  return paused ? Math.max(0, Math.floor((now - paused) / 1000)) : session.duration_s;
+}
+
 // value for <input type="datetime-local"> in the given zone; with seconds when asked (step="1" inputs)
 export function toLocalInput(iso, tz, seconds = false) {
   if (!iso) return '';
