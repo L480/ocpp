@@ -20,18 +20,18 @@ func (s *Server) svc() (*notify.Service, error) {
 }
 
 func (s *Server) notifyRoutes(h func(method, path string, f handler), mux *http.ServeMux) {
-	h("GET", "/mail/settings", s.mailSettings)
-	h("PUT", "/mail/settings", s.putMailSettings)
-	h("GET", "/mail/dry-run", s.mailDryRun)
-	h("GET", "/mail/template", s.mailTemplate)
-	h("PUT", "/mail/template", s.putMailTemplate)
-	h("POST", "/mail/template/reset", s.resetMailTemplate)
-	h("POST", "/mail/preview", s.mailPreview)
-	h("POST", "/mail/test", s.mailTest)
-	h("GET", "/mail/log", s.mailLog)
-	h("POST", "/mail/{id}/retry", s.deliveryAction("retry", true))
-	h("POST", "/mail/{id}/dismiss", s.deliveryAction("dismiss", true))
-	h("POST", "/statements/{id}/mail", s.mailStatement)
+	h("GET", "/email/settings", s.emailSettings)
+	h("PUT", "/email/settings", s.putEmailSettings)
+	h("GET", "/email/dry-run", s.emailDryRun)
+	h("GET", "/email/template", s.emailTemplate)
+	h("PUT", "/email/template", s.putEmailTemplate)
+	h("POST", "/email/template/reset", s.resetEmailTemplate)
+	h("POST", "/email/preview", s.emailPreview)
+	h("POST", "/email/test", s.emailTest)
+	h("GET", "/email/log", s.emailLog)
+	h("POST", "/email/{id}/retry", s.deliveryAction("retry", true))
+	h("POST", "/email/{id}/dismiss", s.deliveryAction("dismiss", true))
+	h("POST", "/statements/{id}/email", s.emailStatement)
 	h("GET", "/notifications/settings", s.notifySettings)
 	h("PUT", "/notifications/settings", s.putNotifySettings)
 	h("GET", "/notifications/channels", s.channels)
@@ -45,7 +45,7 @@ func (s *Server) notifyRoutes(h func(method, path string, f handler), mux *http.
 	h("POST", "/notifications/deliveries/{id}/dismiss", s.deliveryAction("dismiss", false))
 	h("GET", "/events", s.events)
 	// the HTML of a preview is served on its own with a locked-down policy
-	mux.HandleFunc("GET /api/v1/mail/preview/{token}", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET /api/v1/email/preview/{token}", func(w http.ResponseWriter, r *http.Request) {
 		if s.Notify == nil {
 			writeErr(w, store.ErrNotFound)
 			return
@@ -63,12 +63,12 @@ func (s *Server) notifyRoutes(h func(method, path string, f handler), mux *http.
 	})
 }
 
-func (s *Server) mailSettings(r *http.Request) (any, error) {
+func (s *Server) emailSettings(r *http.Request) (any, error) {
 	n, err := s.svc()
 	if err != nil {
 		return nil, err
 	}
-	m := notify.LoadMailSettings(r.Context(), s.St)
+	m := notify.LoadEmailSettings(r.Context(), s.St)
 	out := map[string]any{"smtp": n.SMTP.Public(), "bcc": m.BCC, "schedule": m.Schedule, "last_run": m.LastRun}
 	if m.Schedule.Enabled {
 		out["next_run"] = m.Schedule.Next(s.St.Now(), s.St.Loc)
@@ -76,7 +76,7 @@ func (s *Server) mailSettings(r *http.Request) (any, error) {
 	return out, nil
 }
 
-func (s *Server) putMailSettings(r *http.Request) (any, error) {
+func (s *Server) putEmailSettings(r *http.Request) (any, error) {
 	n, err := s.svc()
 	if err != nil {
 		return nil, err
@@ -88,13 +88,13 @@ func (s *Server) putMailSettings(r *http.Request) (any, error) {
 	if err := decode(r, &b); err != nil {
 		return nil, err
 	}
-	if err := n.SaveMailSettings(r.Context(), b.BCC, b.Schedule); err != nil {
+	if err := n.SaveEmailSettings(r.Context(), b.BCC, b.Schedule); err != nil {
 		return nil, err
 	}
-	return s.mailSettings(r)
+	return s.emailSettings(r)
 }
 
-func (s *Server) mailDryRun(r *http.Request) (any, error) {
+func (s *Server) emailDryRun(r *http.Request) (any, error) {
 	n, err := s.svc()
 	if err != nil {
 		return nil, err
@@ -103,17 +103,17 @@ func (s *Server) mailDryRun(r *http.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	m := notify.LoadMailSettings(r.Context(), s.St)
+	m := notify.LoadEmailSettings(r.Context(), s.St)
 	return map[string]any{"run_at": m.Schedule.Next(s.St.Now(), s.St.Loc), "items": l}, nil
 }
 
-func (s *Server) mailTemplate(r *http.Request) (any, error) {
-	m := notify.LoadMailSettings(r.Context(), s.St)
+func (s *Server) emailTemplate(r *http.Request) (any, error) {
+	m := notify.LoadEmailSettings(r.Context(), s.St)
 	return map[string]any{"subject": m.Subject, "body": m.Body, "is_default": m.Subject == mail.DefaultSubject && m.Body == mail.DefaultBody,
 		"default_subject": mail.DefaultSubject, "default_body": mail.DefaultBody}, nil
 }
 
-func (s *Server) putMailTemplate(r *http.Request) (any, error) {
+func (s *Server) putEmailTemplate(r *http.Request) (any, error) {
 	n, err := s.svc()
 	if err != nil {
 		return nil, err
@@ -125,10 +125,10 @@ func (s *Server) putMailTemplate(r *http.Request) (any, error) {
 	if err := n.SaveTemplate(r.Context(), b.Subject, b.Body); err != nil {
 		return nil, err
 	}
-	return s.mailTemplate(r)
+	return s.emailTemplate(r)
 }
 
-func (s *Server) resetMailTemplate(r *http.Request) (any, error) {
+func (s *Server) resetEmailTemplate(r *http.Request) (any, error) {
 	n, err := s.svc()
 	if err != nil {
 		return nil, err
@@ -136,10 +136,10 @@ func (s *Server) resetMailTemplate(r *http.Request) (any, error) {
 	if err := n.ResetTemplate(r.Context()); err != nil {
 		return nil, err
 	}
-	return s.mailTemplate(r)
+	return s.emailTemplate(r)
 }
 
-func (s *Server) mailPreview(r *http.Request) (any, error) {
+func (s *Server) emailPreview(r *http.Request) (any, error) {
 	n, err := s.svc()
 	if err != nil {
 		return nil, err
@@ -157,7 +157,7 @@ func (s *Server) mailPreview(r *http.Request) (any, error) {
 	return n.PreviewTemplate(r.Context(), b.Scope, b.Subject, b.Body, b.StatementID, b.EventType), nil
 }
 
-func (s *Server) mailTest(r *http.Request) (any, error) {
+func (s *Server) emailTest(r *http.Request) (any, error) {
 	n, err := s.svc()
 	if err != nil {
 		return nil, err
@@ -172,8 +172,8 @@ func (s *Server) mailTest(r *http.Request) (any, error) {
 	return n.SendTest(r.Context(), b.To, b.Subject, b.Body)
 }
 
-func (s *Server) mailLog(r *http.Request) (any, error) {
-	l, err := s.St.ListDeliveries(r.Context(), store.DeliveryFilter{Scope: "mail", Limit: 200})
+func (s *Server) emailLog(r *http.Request) (any, error) {
+	l, err := s.St.ListDeliveries(r.Context(), store.DeliveryFilter{Scope: "email", Limit: 200})
 	if err != nil {
 		return nil, err
 	}
@@ -183,7 +183,7 @@ func (s *Server) mailLog(r *http.Request) (any, error) {
 	return l, nil
 }
 
-func (s *Server) mailStatement(r *http.Request) (any, error) {
+func (s *Server) emailStatement(r *http.Request) (any, error) {
 	n, err := s.svc()
 	if err != nil {
 		return nil, err
@@ -192,7 +192,7 @@ func (s *Server) mailStatement(r *http.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	d, err := n.MailStatement(r.Context(), id)
+	d, err := n.EmailStatement(r.Context(), id)
 	if err != nil {
 		return nil, err
 	}
@@ -200,7 +200,7 @@ func (s *Server) mailStatement(r *http.Request) (any, error) {
 	return created{d}, nil
 }
 
-func (s *Server) deliveryAction(name string, mailOnly bool) handler {
+func (s *Server) deliveryAction(name string, emailOnly bool) handler {
 	return func(r *http.Request) (any, error) {
 		id, err := pathID(r)
 		if err != nil {
@@ -210,7 +210,7 @@ func (s *Server) deliveryAction(name string, mailOnly bool) handler {
 		if err != nil {
 			return nil, err
 		}
-		if mailOnly != (d.Purpose == "statement" || d.Purpose == "test" && d.ChannelID == nil) {
+		if emailOnly != (d.Purpose == "statement" || d.Purpose == "test" && d.ChannelID == nil) {
 			return nil, store.ErrNotFound
 		}
 		if name == "retry" {

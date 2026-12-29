@@ -44,7 +44,7 @@ CREATE TABLE people(
   active INTEGER NOT NULL DEFAULT 1,
   monthly_limit_wh INTEGER CHECK(monthly_limit_wh IS NULL OR monthly_limit_wh>0),
   email TEXT NOT NULL DEFAULT '',
-  monthly_mail INTEGER NOT NULL DEFAULT 0,
+  monthly_email INTEGER NOT NULL DEFAULT 0,
   archived_at TEXT,
   created_at TEXT NOT NULL);
 CREATE TABLE cards(

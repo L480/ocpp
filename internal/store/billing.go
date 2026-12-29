@@ -195,7 +195,7 @@ func (s *Store) CreateStatement(ctx context.Context, person int64, end, hash str
 	return s.CreateStatementWith(ctx, person, end, hash, nil)
 }
 
-// CreateStatementWith also runs after() in the same transaction, e.g. to queue its mail.
+// CreateStatementWith also runs after() in the same transaction, e.g. to queue its email.
 func (s *Store) CreateStatementWith(ctx context.Context, person int64, end, hash string, after func(tx *sql.Tx, st Statement) error) (Statement, error) {
 	var id int64
 	err := s.tx(ctx, func(tx *sql.Tx) error {
@@ -292,7 +292,7 @@ func (s *Store) SetPaid(ctx context.Context, id int64, paid bool) error {
 		if _, err := tx.ExecContext(ctx, `UPDATE statements SET paid_at=? WHERE id=?`, v, id); err != nil {
 			return err
 		}
-		// a mail that did not leave yet must show the state of now: it is rendered again when it is sent. The one being sent
+		// an email that did not leave yet must show the state of now: it is rendered again when it is sent. The one being sent
 		// right now may go out as it is, but its retry must not.
 		if _, err := tx.ExecContext(ctx, `UPDATE deliveries SET subject='',body='' WHERE statement_id=? AND state IN ('pending','failed','unknown','expired')`, id); err != nil {
 			return err
@@ -327,9 +327,9 @@ func (s *Store) CancelStatement(ctx context.Context, id int64) error {
 			return err
 		}
 		r.x(`UPDATE sessions SET statement_id=NULL WHERE statement_id=?`, id)
-		// mails of this statement that did not leave yet must not go out; one that is being sent right now is flagged
+		// emails of this statement that did not leave yet must not go out; one that is being sent right now is flagged
 		r.x(`UPDATE deliveries SET state='dismissed',last_error='statement cancelled' WHERE statement_id=? AND state IN ('pending','failed','unknown')`, id)
-		r.x(`UPDATE deliveries SET warning='The statement was cancelled while this mail was being sent' WHERE statement_id=? AND state='sending'`, id)
+		r.x(`UPDATE deliveries SET warning='The statement was cancelled while this email was being sent' WHERE statement_id=? AND state='sending'`, id)
 		if r.err != nil {
 			return r.err
 		}

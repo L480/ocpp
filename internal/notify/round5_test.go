@@ -9,8 +9,8 @@ import (
 	"github.com/L480/plugkeeper/internal/store"
 )
 
-// R3: a mail that waits for its retry says what is true when it goes out, not what was true when it was queued
-func TestQueuedStatementMailShowsPaymentNow(t *testing.T) {
+// R3: an email that waits for its retry says what is true when it goes out, not what was true when it was queued
+func TestQueuedStatementEmailShowsPaymentNow(t *testing.T) {
 	e := newEnv(t)
 	e.price()
 	anna := e.person("Anna", "anna@example.org", true)
@@ -18,7 +18,7 @@ func TestQueuedStatementMailShowsPaymentNow(t *testing.T) {
 	st, err := e.st.CreateStatement(bg, anna, "2026-11-30", "")
 	e.must(err)
 	e.smt.Configure(func(s *smtptest.Server) { s.OnData = func() string { return "451 busy" } })
-	d, err := e.svc.MailStatement(bg, st.ID)
+	d, err := e.svc.EmailStatement(bg, st.ID)
 	e.must(err)
 	e.svc.Work()
 	if d, _ = e.st.GetDelivery(bg, d.ID); d.State != "pending" || !strings.Contains(d.Body, "amount due") {
@@ -30,11 +30,11 @@ func TestQueuedStatementMailShowsPaymentNow(t *testing.T) {
 	e.svc.Work()
 	d, _ = e.st.GetDelivery(bg, d.ID)
 	if d.State != "sent" || strings.Contains(d.Body, "amount due") || !strings.Contains(d.Body, "already paid") {
-		t.Fatalf("the mail asks for money that was paid: %s\n%s", d.State, d.Body)
+		t.Fatalf("the email asks for money that was paid: %s\n%s", d.State, d.Body)
 	}
-	// the same way back, and for a failed mail that is retried by hand
+	// the same way back, and for a failed email that is retried by hand
 	e.smt.Configure(func(s *smtptest.Server) { s.OnData = func() string { return "554 no" } })
-	d2, err := e.svc.MailStatement(bg, st.ID)
+	d2, err := e.svc.EmailStatement(bg, st.ID)
 	e.must(err)
 	e.svc.Work()
 	if d2, _ = e.st.GetDelivery(bg, d2.ID); d2.State != "failed" || !strings.Contains(d2.Body, "already paid") {
@@ -57,7 +57,7 @@ func TestPaidWhileSendingRendersAgainOnRetry(t *testing.T) {
 	e.charge(anna, local(2026, 11, 5, 18, 0), 10000)
 	st, err := e.st.CreateStatement(bg, anna, "2026-11-30", "")
 	e.must(err)
-	d, err := e.svc.MailStatement(bg, st.ID)
+	d, err := e.svc.EmailStatement(bg, st.ID)
 	e.must(err)
 	c, err := e.st.Claim(bg, d.ID) // in flight with the old text
 	e.must(err)
@@ -75,7 +75,7 @@ func TestPaidWhileSendingRendersAgainOnRetry(t *testing.T) {
 		t.Fatalf("%s %s", got.State, got.Body)
 	}
 	// a delivery that went out as it was keeps its text
-	d3, err := e.svc.MailStatement(bg, st.ID)
+	d3, err := e.svc.EmailStatement(bg, st.ID)
 	e.must(err)
 	c, _ = e.st.Claim(bg, d3.ID)
 	e.must(e.st.SetPaid(bg, st.ID, false))
@@ -86,7 +86,7 @@ func TestPaidWhileSendingRendersAgainOnRetry(t *testing.T) {
 }
 
 // R10: a field that is explicitly empty is the default, as in the preview; one that is absent is the saved text
-func TestTestMailTreatsEmptyFieldLikeThePreview(t *testing.T) {
+func TestTestEmailTreatsEmptyFieldLikeThePreview(t *testing.T) {
 	e := newEnv(t)
 	custom := "Custom subject"
 	e.must(e.svc.SaveTemplate(bg, custom, "<p>custom body</p>"))

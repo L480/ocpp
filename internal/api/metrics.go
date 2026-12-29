@@ -165,15 +165,15 @@ func (s *Server) buildMetrics(r *http.Request) (string, error) {
 		e.add("plugkeeper_start_hook_calls_total", "Authenticated start hook calls by result.", "counter", []string{"result", res}, calls[res])
 	}
 	if s.Notify != nil {
-		if err := s.mailMetrics(ctx, &e); err != nil {
+		if err := s.emailMetrics(ctx, &e); err != nil {
 			return "", err
 		}
 	}
 	return e.String(), nil
 }
 
-// mailMetrics are all derived from the database, so they survive restarts; every series exists from the start.
-func (s *Server) mailMetrics(ctx context.Context, e *exposition) error {
+// emailMetrics are all derived from the database, so they survive restarts; every series exists from the start.
+func (s *Server) emailMetrics(ctx context.Context, e *exposition) error {
 	m, err := s.Notify.Metrics(ctx)
 	if err != nil {
 		return err
@@ -181,34 +181,34 @@ func (s *Server) mailMetrics(ctx context.Context, e *exposition) error {
 	st := m.Stats
 	for _, k := range []string{"scheduled", "manual", "test"} {
 		for _, res := range []string{"sent", "failed"} {
-			e.add("plugkeeper_mails_total", "Statement and test mails that ended for good, by kind and result.", "counter", []string{"kind", k, "result", res}, st.Final["mail:"+k+":"+res])
+			e.add("plugkeeper_emails_total", "Statement and test emails that ended for good, by kind and result.", "counter", []string{"kind", k, "result", res}, st.Final["email:"+k+":"+res])
 		}
 	}
-	e.add("plugkeeper_mail_send_errors_total", "Every failed mail attempt, temporary ones included.", "counter", nil, st.Final["mailerr"])
+	e.add("plugkeeper_email_send_errors_total", "Every failed email attempt, temporary ones included.", "counter", nil, st.Final["emailerr"])
 	for _, state := range []string{"pending", "failed", "unknown"} {
-		e.add("plugkeeper_mails_unresolved", "Statement mails that need attention (tests excluded).", "gauge", []string{"state", state}, st.MailUnresolved[state])
+		e.add("plugkeeper_emails_unresolved", "Statement emails that need attention (tests excluded).", "gauge", []string{"state", state}, st.EmailUnresolved[state])
 	}
 	last := 0
-	if st.LastMailSent != nil {
-		last = int(st.LastMailSent.Unix())
+	if st.LastEmailSent != nil {
+		last = int(st.LastEmailSent.Unix())
 	}
-	e.add("plugkeeper_mail_last_success_timestamp_seconds", "Time of the last mail that was accepted by the server (0 = never).", "gauge", nil, last)
+	e.add("plugkeeper_email_last_success_timestamp_seconds", "Time of the last email that was accepted by the server (0 = never).", "gauge", nil, last)
 	if m.NextRun != nil {
-		e.add("plugkeeper_mail_next_run_timestamp_seconds", "Next scheduled statement run; absent while the schedule is off.", "gauge", nil, m.NextRun.Unix())
+		e.add("plugkeeper_email_next_run_timestamp_seconds", "Next scheduled statement run; absent while the schedule is off.", "gauge", nil, m.NextRun.Unix())
 	}
 	if m.LastDue != nil {
 		done := 0
 		if m.LastDone {
 			done = int(m.LastDue.Unix())
 		}
-		e.add("plugkeeper_mail_last_due_timestamp_seconds", "Latest scheduled statement run time that has passed; absent while the schedule is off.", "gauge", nil, m.LastDue.Unix())
-		e.add("plugkeeper_mail_last_completed_timestamp_seconds", "The run time of the last completed scheduled run if it is the latest due one, else 0.", "gauge", nil, done)
+		e.add("plugkeeper_email_last_due_timestamp_seconds", "Latest scheduled statement run time that has passed; absent while the schedule is off.", "gauge", nil, m.LastDue.Unix())
+		e.add("plugkeeper_email_last_completed_timestamp_seconds", "The run time of the last completed scheduled run if it is the latest due one, else 0.", "gauge", nil, done)
 	}
 	cfg := 0
 	if m.Configured {
 		cfg = 1
 	}
-	e.add("plugkeeper_mail_configured", "1 when SMTP is configured.", "gauge", nil, cfg)
+	e.add("plugkeeper_email_configured", "1 when SMTP is configured.", "gauge", nil, cfg)
 	for _, t := range []string{"email", "webhook"} {
 		for _, res := range []string{"sent", "failed"} {
 			e.add("plugkeeper_notifications_total", "Notification deliveries that ended for good.", "counter", []string{"channel_type", t, "result", res}, st.Final["notif:"+t+":"+res])

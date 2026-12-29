@@ -165,16 +165,16 @@ func (s *Server) overview(r *http.Request) (any, error) {
 		"months":        map[string]any{"keys": months, "people": seriesList},
 		"warnings": map[string]any{
 			"needs_review": review, "gaps": gaps, "gap_wh": gapWh, "unassigned": unassigned,
-			"unknown_charge_points": len(unknown), "rejected_cards": len(rej), "default_price_missing": dp == nil, "mail_unresolved": s.mailUnresolved(ctx),
+			"unknown_charge_points": len(unknown), "rejected_cards": len(rej), "default_price_missing": dp == nil, "email_unresolved": s.emailUnresolved(ctx),
 		},
 	}, nil
 }
 
-// mailUnresolved counts statement mails that failed or are in an unknown state.
-func (s *Server) mailUnresolved(ctx context.Context) int64 {
+// emailUnresolved counts statement emails that failed or are in an unknown state.
+func (s *Server) emailUnresolved(ctx context.Context) int64 {
 	st, err := s.St.Stats(ctx)
 	if err != nil {
 		return 0
 	}
-	return st.MailUnresolved["failed"] + st.MailUnresolved["unknown"]
+	return st.EmailUnresolved["failed"] + st.EmailUnresolved["unknown"]
 }

@@ -51,7 +51,7 @@ A session without a price has `amount_cents: null`. The price is the one valid w
 
 | | |
 |---|---|
-| `GET /people`, `POST /people` | `{name, note, email, monthly_mail, monthly_limit_wh}` |
+| `GET /people`, `POST /people` | `{name, note, email, monthly_email, monthly_limit_wh}` |
 | `PATCH /people/{id}` | Same fields plus `active`, `archived`. Archiving answers 409 while the person has unbilled or running sessions |
 | `DELETE /people/{id}` | Only for a person without any session or statement (`deletable` in `GET /people`), otherwise 409. Their cards, prices and the start hooks that use the cards go too |
 | `GET /cards`, `POST /cards` | `{uid, label, person_id, valid_until, assign_earlier}`; `valid_until` as a date (`2026-01-31`) is valid through that whole local day, stored as the next local midnight; `assign_earlier` also gives the person the earlier unassigned sessions of this card |
@@ -73,7 +73,7 @@ Sessions on a statement keep their price forever.
 | `POST /statements/preview` | `{person_id, end_date}`: what `POST /statements` would take right now: it runs the same code and rolls it back. The `hash` covers the lines that are taken; `excluded_review` counts those left out |
 | `POST /statements` | Same body: bills all unbilled sessions up to and including `end_date` |
 | `POST /statements/{id}/paid`, `/unpaid`, `/cancel` | Cancelling frees the sessions again |
-| `POST /statements/{id}/mail` | Queue the statement mail to the person |
+| `POST /statements/{id}/email` | Queue the statement email to the person |
 
 `POST /statements` takes `{person_id, end_date, hash}`; with the hash of the preview it answers 409 only if the lines are not the ones of that preview. Sessions that need a review or have no price are left out and reported.
 
@@ -116,17 +116,17 @@ The body is ignored; the caller cannot choose the card or the charger. The route
 * A reverse proxy can expose only `/hooks/` to the caller; its host name must be in `ALLOWED_HOSTS`.
 * Archiving the card or its person keeps the hook listed as broken and calls answer `card_refused`. Deleting the charger deletes its hooks, so their calls answer `401` and a charger added later under the same id does not bring the old tokens back.
 
-## Mail and notifications
+## Email and notifications
 
-See [mail.md](mail.md) and [notifications.md](notifications.md).
+See [email.md](email.md) and [notifications.md](notifications.md).
 
 | | |
 |---|---|
-| `GET/PUT /mail/settings` | Schedule (`enabled`, `day` 1–28, `time` `HH:MM`) and `bcc` |
-| `GET /mail/dry-run` | What the next scheduled run would send |
-| `GET/PUT /mail/template`, `POST /mail/template/reset` | Subject and body (Jinja2) |
-| `POST /mail/preview`, `POST /mail/test` | Render with sample data, send a test mail |
-| `GET /mail/log`, `POST /mail/{id}/retry`, `POST /mail/{id}/dismiss` | Delivery log and its actions |
+| `GET/PUT /email/settings` | Schedule (`enabled`, `day` 1–28, `time` `HH:MM`) and `bcc` |
+| `GET /email/dry-run` | What the next scheduled run would send |
+| `GET/PUT /email/template`, `POST /email/template/reset` | Subject and body (Jinja2) |
+| `POST /email/preview`, `POST /email/test` | Render with sample data, send a test email |
+| `GET /email/log`, `POST /email/{id}/retry`, `POST /email/{id}/dismiss` | Delivery log and its actions |
 | `GET/POST /notifications/channels`, `GET/PUT/DELETE /notifications/channels/{id}`, `POST …/{id}/test` | Channels. `persons` is `"all"` or a non-empty list of person ids; it is required on create, and absent on update keeps the stored filter (an empty list is 400, so an empty filter can only be stored with `"all"`); `cp_ids` absent keeps the stored filter. The type and the server (scheme, host, port) of a webhook cannot change after creation (400, create a new channel); deleting is permanent for the channel but its deliveries stay in the log |
 | `GET /notifications/deliveries`, `POST …/{id}/retry`, `POST …/{id}/dismiss` | Delivery log |
 | `GET /events?type=&from=&to=&limit=` | The event history |

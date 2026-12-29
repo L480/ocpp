@@ -110,14 +110,14 @@ func TestArchiveBlockedByUnbilledZeroEnergy(t *testing.T) {
 // P2-4: a person is created completely or not at all
 func TestCreatePersonIsAtomic(t *testing.T) {
 	e := newEnv(t)
-	_, err := e.CreatePerson(ctx, PersonIn{Name: "Anna", Email: "invalid", MonthlyMail: true})
+	_, err := e.CreatePerson(ctx, PersonIn{Name: "Anna", Email: "invalid", MonthlyEmail: true})
 	mustErr(t, err, 400, "email")
 	if l, _ := e.ListPeople(ctx, true); len(l) != 0 {
 		t.Fatalf("a rejected request left %+v", l)
 	}
-	id, err := e.CreatePerson(ctx, PersonIn{Name: "Anna", Email: "a@example.org", MonthlyMail: true})
+	id, err := e.CreatePerson(ctx, PersonIn{Name: "Anna", Email: "a@example.org", MonthlyEmail: true})
 	e.must(err)
-	if l, _ := e.ListPeople(ctx, true); len(l) != 1 || l[0].ID != id || !l[0].MonthlyMail || l[0].Email != "a@example.org" {
+	if l, _ := e.ListPeople(ctx, true); len(l) != 1 || l[0].ID != id || !l[0].MonthlyEmail || l[0].Email != "a@example.org" {
 		t.Fatalf("%+v", l)
 	}
 }
@@ -350,12 +350,12 @@ func TestLateEnergyAnnouncedPerStatement(t *testing.T) {
 }
 
 // P2-12 and l): nothing leaves for a deleted channel, no delivery.failed for it
-func TestDeletedChannelDismissesQueuedMail(t *testing.T) {
+func TestDeletedChannelDismissesQueuedEmail(t *testing.T) {
 	e := newEnv(t)
-	cid, err := e.SaveChannel(ctx, Channel{Name: "Mail", Type: "email", Enabled: true, Events: []string{"session.started"}, Config: ChannelConfig{To: []string{"a@example.org"}}})
+	cid, err := e.SaveChannel(ctx, Channel{Name: "Email", Type: "email", Enabled: true, Events: []string{"session.started"}, Config: ChannelConfig{To: []string{"a@example.org"}}})
 	e.must(err)
 	q := func() int64 {
-		id, err := e.QueueDelivery(ctx, Delivery{Purpose: "notification", Type: "email", Trigger: "event", ChannelID: &cid, ChannelName: "Mail", Recipient: "a@example.org", Subject: "s", Body: "b"})
+		id, err := e.QueueDelivery(ctx, Delivery{Purpose: "notification", Type: "email", Trigger: "event", ChannelID: &cid, ChannelName: "Email", Recipient: "a@example.org", Subject: "s", Body: "b"})
 		e.must(err)
 		return id
 	}

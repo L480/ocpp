@@ -20,7 +20,7 @@ type Person struct {
 	Active         bool       `json:"active"`
 	MonthlyLimitWh *int64     `json:"monthly_limit_wh"`
 	Email          string     `json:"email"`
-	MonthlyMail    bool       `json:"monthly_mail"`
+	MonthlyEmail   bool       `json:"monthly_email"`
 	ArchivedAt     *time.Time `json:"archived_at"`
 	CreatedAt      time.Time  `json:"created_at"`
 	PriceE4        *int64     `json:"price_e4"`
@@ -77,7 +77,7 @@ func (s *Store) ListPeople(ctx context.Context, archived bool) ([]Person, error)
 	if err != nil {
 		return nil, err
 	}
-	q := `SELECT id,name,note,active,monthly_limit_wh,email,monthly_mail,archived_at,created_at,NOT ` + personUsed + ` FROM people`
+	q := `SELECT id,name,note,active,monthly_limit_wh,email,monthly_email,archived_at,created_at,NOT ` + personUsed + ` FROM people`
 	if !archived {
 		q += ` WHERE archived_at IS NULL`
 	}
@@ -85,7 +85,7 @@ func (s *Store) ListPeople(ctx context.Context, archived bool) ([]Person, error)
 		var lim sql.NullInt64
 		var arch sql.NullString
 		var cr string
-		err = r.Scan(&p.ID, &p.Name, &p.Note, &p.Active, &lim, &p.Email, &p.MonthlyMail, &arch, &cr, &p.Deletable)
+		err = r.Scan(&p.ID, &p.Name, &p.Note, &p.Active, &lim, &p.Email, &p.MonthlyEmail, &arch, &cr, &p.Deletable)
 		p.MonthlyLimitWh, p.ArchivedAt, p.CreatedAt = nullInt(lim), ptp(arch), pt(cr)
 		_, p.PriceE4 = pb.lookup("person", p.ID, s.Now())
 		return
@@ -105,7 +105,7 @@ type PersonIn struct {
 	Note           string `json:"note"`
 	MonthlyLimitWh *int64 `json:"monthly_limit_wh"`
 	Email          string `json:"email"`
-	MonthlyMail    bool   `json:"monthly_mail"`
+	MonthlyEmail   bool   `json:"monthly_email"`
 }
 
 func cleanEmail(e string) (string, error) {
@@ -130,10 +130,10 @@ func (s *Store) CreatePerson(ctx context.Context, in PersonIn) (int64, error) {
 	}
 	var id int64
 	err = s.tx(ctx, func(tx *sql.Tx) error {
-		// the id of a deleted person is never given out again: the change log, events and mails still name it
-		r, err := tx.ExecContext(ctx, `INSERT INTO people(id,name,note,monthly_limit_wh,email,monthly_mail,created_at) VALUES(
+		// the id of a deleted person is never given out again: the change log, events and emails still name it
+		r, err := tx.ExecContext(ctx, `INSERT INTO people(id,name,note,monthly_limit_wh,email,monthly_email,created_at) VALUES(
 			1+MAX((SELECT COALESCE(MAX(id),0) FROM people),(SELECT COALESCE(MAX(CAST(entity_id AS INTEGER)),0) FROM changes WHERE entity='person')),?,?,?,?,?,?)`,
-			in.Name, in.Note, in.MonthlyLimitWh, in.Email, in.MonthlyMail, ts(s.Now()))
+			in.Name, in.Note, in.MonthlyLimitWh, in.Email, in.MonthlyEmail, ts(s.Now()))
 		if err != nil {
 			return err
 		}
@@ -152,7 +152,7 @@ type PersonPatch struct {
 	Active         *bool      `json:"active"`
 	MonthlyLimitWh Opt[int64] `json:"monthly_limit_wh"`
 	Email          *string    `json:"email"`
-	MonthlyMail    *bool      `json:"monthly_mail"`
+	MonthlyEmail   *bool      `json:"monthly_email"`
 	Archived       *bool      `json:"archived"`
 }
 
@@ -189,8 +189,8 @@ func (s *Store) UpdatePerson(ctx context.Context, id int64, p PersonPatch) error
 			}
 			set("email", e)
 		}
-		if p.MonthlyMail != nil {
-			set("monthly_mail", *p.MonthlyMail)
+		if p.MonthlyEmail != nil {
+			set("monthly_email", *p.MonthlyEmail)
 		}
 		if r.err != nil {
 			return r.err

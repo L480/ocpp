@@ -44,7 +44,7 @@ async function startDialog(cp, reload) {
 const warnings = (w) => {
   const out = [];
   const add = (text, href, label, bad) => out.push(h('div', { class: 'notice' + (bad ? ' bad' : ''), 'data-testid': 'warning' }, icon('warn', 32), h('span', { text }), h('a', { class: 'btn small ghost', href, text: label })));
-  if (w.mail_unresolved) add(`${w.mail_unresolved} mail${w.mail_unresolved > 1 ? 's need' : ' needs'} attention.`, '#/billing/mail', 'Open mails', true);
+  if (w.email_unresolved) add(`${w.email_unresolved} email${w.email_unresolved > 1 ? 's need' : ' needs'} attention.`, '#/billing/email', 'Open emails', true);
   if (w.default_price_missing) add('No default price set: sessions cannot be billed.', '#/settings/prices', 'Set price');
   if (w.needs_review) add(`${w.needs_review} unbilled session${w.needs_review > 1 ? 's need' : ' needs'} a review (missing or odd data).`, '#/sessions?review=1', 'Review');
   if (w.gaps) add(`${F.kwh(w.gap_wh)} kWh were drawn between sessions without a recorded session.`, '#/sessions?billed=0', 'Show sessions');

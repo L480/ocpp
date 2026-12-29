@@ -198,8 +198,8 @@ export function pagehead(title, actions, badges, sub) {
 }
 
 const sections = {
-  Billing: [['', 'Statements', 'statements'], ['mail', 'Sent mails']],
-  Settings: [['charger', 'Charger'], ['prices', 'Prices'], ['mail', 'Mail', 'mail-settings'], ['notifications', 'Notifications']],
+  Billing: [['', 'Statements', 'statements'], ['email', 'Sent emails']],
+  Settings: [['charger', 'Charger'], ['prices', 'Prices'], ['email', 'Email', 'email-settings'], ['notifications', 'Notifications']],
 };
 
 export function tabs(section, active, actions) {

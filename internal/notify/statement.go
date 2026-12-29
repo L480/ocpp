@@ -21,7 +21,7 @@ type DryRunItem struct {
 
 func (s *Service) DryRun(ctx context.Context) ([]DryRunItem, error) {
 	period, end := BilledMonth(s.Schedule(ctx).Next(s.Now(), s.St.Loc), s.St.Loc)
-	rcpt, err := s.St.MailRecipients(ctx, period)
+	rcpt, err := s.St.EmailRecipients(ctx, period)
 	if err != nil {
 		return nil, err
 	}
@@ -43,39 +43,39 @@ func (s *Service) DryRun(ctx context.Context) ([]DryRunItem, error) {
 	return out, nil
 }
 
-func (s *Service) Schedule(ctx context.Context) Schedule { return s.mailSettings(ctx).Schedule }
+func (s *Service) Schedule(ctx context.Context) Schedule { return s.emailSettings(ctx).Schedule }
 
 // SaveSchedule stores the schedule. Turning it on or moving it never runs a past month: the latest
 // run time that has already passed counts as done. Saving it unchanged keeps a missed run due.
 func (s *Service) SaveSchedule(ctx context.Context, sc Schedule) error {
-	return s.SaveMailSettings(ctx, nil, &sc)
+	return s.SaveEmailSettings(ctx, nil, &sc)
 }
 
-// SaveMailSettings validates everything first and stores BCC and schedule in one transaction: a rejected part
+// SaveEmailSettings validates everything first and stores BCC and schedule in one transaction: a rejected part
 // leaves the other unsaved too.
-func (s *Service) SaveMailSettings(ctx context.Context, bcc *[]string, sc *Schedule) error {
+func (s *Service) SaveEmailSettings(ctx context.Context, bcc *[]string, sc *Schedule) error {
 	kv := map[string]string{}
 	if bcc != nil {
 		l, err := CleanAddresses(*bcc, "")
 		if err != nil {
 			return err
 		}
-		kv["mail.bcc"] = asJSON(l)
+		kv["email.bcc"] = asJSON(l)
 	}
 	if sc != nil {
 		if err := sc.Validate(); err != nil {
 			return store.Bad("%v", err)
 		}
-		kv["mail.schedule"] = asJSON(*sc)
+		kv["email.schedule"] = asJSON(*sc)
 		old := s.Schedule(ctx)
 		if sc.Enabled && !(old.Enabled && old.Day == sc.Day && old.Time == sc.Time) {
-			kv["mail.last_run"] = RunKey(sc.Latest(s.Now(), s.St.Loc), s.St.Loc)
+			kv["email.last_run"] = RunKey(sc.Latest(s.Now(), s.St.Loc), s.St.Loc)
 		}
 	}
 	if len(kv) == 0 {
 		return nil
 	}
-	return s.St.SetSettings(ctx, kv, "mail-settings")
+	return s.St.SetSettings(ctx, kv, "email-settings")
 }
 
 // RunDue runs the latest scheduled run if it has not happened yet (also catching up after downtime).
@@ -83,7 +83,7 @@ func (s *Service) RunDue(ctx context.Context) {
 	if !s.SMTP.Enabled() {
 		return
 	}
-	m := s.mailSettings(ctx)
+	m := s.emailSettings(ctx)
 	if !m.Schedule.Enabled {
 		return
 	}
@@ -96,14 +96,14 @@ func (s *Service) RunDue(ctx context.Context) {
 		s.logf("scheduled run: %v", err)
 		return
 	}
-	_ = s.St.SetSettings(ctx, map[string]string{"mail.last_run": key}, "")
+	_ = s.St.SetSettings(ctx, map[string]string{"email.last_run": key}, "")
 }
 
-// runMonth bills the previous month for everyone who wants the mail; each person is one transaction,
+// runMonth bills the previous month for everyone who wants the email; each person is one transaction,
 // so a crash in between is repaired by running again.
-func (s *Service) runMonth(ctx context.Context, at time.Time, m MailSettings) error {
+func (s *Service) runMonth(ctx context.Context, at time.Time, m EmailSettings) error {
 	period, end := BilledMonth(at, s.St.Loc)
-	rcpt, err := s.St.MailRecipients(ctx, period)
+	rcpt, err := s.St.EmailRecipients(ctx, period)
 	if err != nil {
 		return err
 	}
@@ -129,7 +129,7 @@ func (s *Service) runMonth(ctx context.Context, at time.Time, m MailSettings) er
 	return nil
 }
 
-func (s *Service) statementDelivery(m MailSettings, st store.Statement, to, trigger string) store.Delivery {
+func (s *Service) statementDelivery(m EmailSettings, st store.Statement, to, trigger string) store.Delivery {
 	sid, pid := st.ID, st.PersonID
 	d := store.Delivery{RenderedPaid: st.Status == "paid", Purpose: "statement", Type: "email", Trigger: trigger, StatementID: &sid, PersonID: &pid, Recipient: to}
 	bcc, _ := CleanAddresses(m.BCC, to)
@@ -142,17 +142,17 @@ func (s *Service) statementDelivery(m MailSettings, st store.Statement, to, trig
 	return d
 }
 
-// MailStatement queues the mail of an existing statement.
-func (s *Service) MailStatement(ctx context.Context, id int64) (store.Delivery, error) {
+// EmailStatement queues the email of an existing statement.
+func (s *Service) EmailStatement(ctx context.Context, id int64) (store.Delivery, error) {
 	if !s.SMTP.Enabled() {
-		return store.Delivery{}, store.Conflict("Mail is not configured (set SMTP_HOST and SMTP_FROM)")
+		return store.Delivery{}, store.Conflict("Email is not configured (set SMTP_HOST and SMTP_FROM)")
 	}
 	st, err := s.St.GetStatement(ctx, id)
 	if err != nil {
 		return store.Delivery{}, err
 	}
 	if st.Status == "cancelled" {
-		return store.Delivery{}, store.Conflict("A cancelled statement cannot be mailed")
+		return store.Delivery{}, store.Conflict("A cancelled statement cannot be emailed")
 	}
 	_, email, err := s.St.PersonEmail(ctx, st.PersonID)
 	if err != nil {
@@ -164,9 +164,9 @@ func (s *Service) MailStatement(ctx context.Context, id int64) (store.Delivery, 
 	if p, err := s.St.PreviewStatement(ctx, st.PersonID, st.PeriodEnd); err == nil {
 		st.Skipped = p.ExcludedReview + p.ExcludedNoPrice
 	}
-	d := s.statementDelivery(s.mailSettings(ctx), st, email, "manual")
+	d := s.statementDelivery(s.emailSettings(ctx), st, email, "manual")
 	if d.State == "failed" {
-		return store.Delivery{}, store.Bad("The mail template does not render: %s", d.LastError)
+		return store.Delivery{}, store.Bad("The email template does not render: %s", d.LastError)
 	}
 	did, err := s.St.QueueDelivery(ctx, d)
 	if err != nil {
@@ -178,13 +178,13 @@ func (s *Service) MailStatement(ctx context.Context, id int64) (store.Delivery, 
 // SendTest renders the sample statement with the given (or saved) templates and sends it to one address.
 func (s *Service) SendTest(ctx context.Context, to string, subject, body *string) (store.Delivery, error) {
 	if !s.SMTP.Enabled() {
-		return store.Delivery{}, store.Conflict("Mail is not configured (set SMTP_HOST and SMTP_FROM)")
+		return store.Delivery{}, store.Conflict("Email is not configured (set SMTP_HOST and SMTP_FROM)")
 	}
 	addrs, err := CleanAddresses([]string{to}, "")
 	if err != nil || len(addrs) != 1 {
 		return store.Delivery{}, store.Bad("Enter one valid email address")
 	}
-	m := s.mailSettings(ctx)
+	m := s.emailSettings(ctx)
 	if subject != nil {
 		m.Subject = *subject
 	}
@@ -216,7 +216,7 @@ func (s *Service) waitDone(ctx context.Context, id int64) (store.Delivery, error
 	}
 }
 
-// SaveTemplate stores the statement mail templates after checking that they render.
+// SaveTemplate stores the statement email templates after checking that they render.
 func (s *Service) SaveTemplate(ctx context.Context, subject, body string) error {
 	st, email := mail.SampleStatement(s.St.Loc)
 	for _, skipped := range []int{0, 2} {
@@ -224,17 +224,17 @@ func (s *Service) SaveTemplate(ctx context.Context, subject, body string) error 
 			return store.Bad("%v", err)
 		}
 	}
-	return s.St.SetSettings(ctx, map[string]string{"mail.subject": subject, "mail.body": body}, "mail-template")
+	return s.St.SetSettings(ctx, map[string]string{"email.subject": subject, "email.body": body}, "email-template")
 }
 
 func (s *Service) ResetTemplate(ctx context.Context) error {
-	return s.St.DeleteSettings(ctx, "mail-template", "mail.subject", "mail.body")
+	return s.St.DeleteSettings(ctx, "email-template", "email.subject", "email.body")
 }
 
 // TestChannel sends a sample event through one channel.
 func (s *Service) TestChannel(ctx context.Context, c store.Channel) (store.Delivery, error) {
 	if c.Type == "email" && !s.SMTP.Enabled() {
-		return store.Delivery{}, store.Conflict("Mail is not configured (set SMTP_HOST and SMTP_FROM)")
+		return store.Delivery{}, store.Conflict("Email is not configured (set SMTP_HOST and SMTP_FROM)")
 	}
 	ev := mail.SampleEvents()[1]
 	ev.Summary = "Test: " + ev.Summary
@@ -329,7 +329,7 @@ func (s *Service) Metrics(ctx context.Context) (Metrics, error) {
 		t := sc.Next(s.Now(), s.St.Loc)
 		m.NextRun = &t
 		due := sc.Latest(s.Now(), s.St.Loc)
-		m.LastDue, m.LastDone = &due, RunKey(due, s.St.Loc) <= s.mailSettings(ctx).LastRun
+		m.LastDue, m.LastDone = &due, RunKey(due, s.St.Loc) <= s.emailSettings(ctx).LastRun
 	}
 	return m, nil
 }

@@ -9,7 +9,7 @@ Please report it privately through GitHub: *Security → Report a vulnerability*
 The UI and API have **no login of their own**. Run them behind a reverse proxy or access gateway that authenticates people (for example Cloudflare Access, oauth2-proxy, Authelia),
 or publish the port only on `127.0.0.1` / your LAN. The first request that gets through is trusted completely.
 
-* **Whoever reaches the UI can send mail through your SMTP account**, to any address, with text they choose (*Send test mail*, mail templates, notification channels).
+* **Whoever reaches the UI can send email through your SMTP account**, to any address, with text they choose (*Send test email*, email templates, notification channels).
 * **Webhook channels can call any `http`/`https` address the container can reach, including your LAN.** That is deliberate (Home Assistant, ntfy and friends live there), so only give the UI to people you would also give that to.
   Redirects are not followed, the response is never stored or shown, and the URL is not logged.
 * Webhook header values and signing secrets are stored in the SQLite database in clear text (they are needed to send). They are never returned by the API or written to logs, but anyone who can read `/data` can read them. SMTP credentials come from the environment and are never stored.
@@ -19,7 +19,7 @@ or publish the port only on `127.0.0.1` / your LAN. The first request that gets 
 ## Built-in hardening
 
 * Cross-origin requests that change state are rejected; request bodies are limited to 1 MiB; JSON is parsed strictly; `ALLOWED_HOSTS` restricts the `Host` header (IP addresses and `localhost` are always accepted).
-* The page is served with a strict Content-Security-Policy (no inline script or style). Mail previews are shown in a sandboxed frame with their own policy.
+* The page is served with a strict Content-Security-Policy (no inline script or style). Email previews are shown in a sandboxed frame with their own policy.
 * Templates are rendered in a sandbox with HTML escaping, a step limit, no includes and no file or network access. Header injection through names or subjects is stripped.
 * The container runs as a non-root user on an empty (`scratch`) image with a read-only root file system and no capabilities (see `docker-compose.yml`).
 * SQLite is the only state: `/data/plugkeeper.db`. Back it up with `sqlite3 plugkeeper.db ".backup out.db"` on the volume, or stop the container and copy the `plugkeeper.db*` files (the database uses WAL).

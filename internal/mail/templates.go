@@ -58,7 +58,7 @@ const DefaultEventBody = `<div style="font-family:-apple-system,'Segoe UI',Robot
 </div>
 `
 
-// StatementContext builds the template data of a statement mail; money values are integer cents.
+// StatementContext builds the template data of a statement email; money values are integer cents.
 func StatementContext(st store.Statement, email string, loc *time.Location, skipped int) map[string]any {
 	rows := make([]any, 0, len(st.Items))
 	var first, last time.Time

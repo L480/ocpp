@@ -6,14 +6,14 @@ import * as billing from './billing.js';
 import * as people from './people.js';
 import * as prices from './prices.js';
 import * as charger from './charger.js';
-import * as mail from './mail.js';
+import * as email from './email.js';
 import * as notifications from './notifications.js';
 
 const NAV = [['', 'Overview', 'home'], ['sessions', 'Sessions', 'bolt'], ['billing', 'Billing', 'receipt'], ['people', 'People & cards', 'users'], ['settings', 'Settings', 'settings']];
 
 const SETTINGS = new Map([
   ['charger', ['Charger settings', charger]], ['prices', ['Price settings', prices]],
-  ['mail', ['Mail settings', mail]], ['notifications', ['Notification settings', notifications]],
+  ['email', ['Email settings', email]], ['notifications', ['Notification settings', notifications]],
 ]);
 
 let page = null; // {poll}
@@ -44,7 +44,7 @@ async function route() {
   const name = known ? r.name : '';
   const [settingsTitle, settingsPage] = SETTINGS.get(r.rest.join('/')) || SETTINGS.get('charger');
   const title = name === 'settings' ? settingsTitle : name === 'sessions' && r.rest.length ? 'Session' :
-    name === 'billing' && r.rest.length ? (r.rest[0] === 'mail' ? 'Sent mails' : 'Statement') : NAV.find(([k]) => k === name)[1];
+    name === 'billing' && r.rest.length ? (r.rest[0] === 'email' ? 'Sent emails' : 'Statement') : NAV.find(([k]) => k === name)[1];
   document.title = title + ' · Plugkeeper';
   drawNav(name);
   // every route gets its own container, so a slow poll of the page we left can't draw over the new one
@@ -54,7 +54,7 @@ async function route() {
   try {
     let p;
     if (name === 'sessions') p = r.rest[0] ? await sessions.detail(view, r.rest[0]) : await sessions.list(view, r.query);
-    else if (name === 'billing') p = r.rest[0] === 'mail' ? await mail.sent(view) : r.rest[0] ? await billing.detail(view, r.rest[0]) : await billing.list(view, r.query);
+    else if (name === 'billing') p = r.rest[0] === 'email' ? await email.sent(view) : r.rest[0] ? await billing.detail(view, r.rest[0]) : await billing.list(view, r.query);
     else if (name === 'people') p = await people.render(view, r.rest);
     else if (name === 'settings') p = await settingsPage.render(view);
     else p = await overview.render(view);

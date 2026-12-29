@@ -1,7 +1,7 @@
 // Notification channels (email, webhook), the delivery log and recent events.
 import { icon } from './icons.js';
 import { tabs, h, redraw, get, post, put, del, act, dialog, confirmBox, field, inlineForm, chip, empty, dt, toast } from './lib.js';
-import { templateEditor, deliveryList, stateChip } from './mail.js';
+import { templateEditor, deliveryList, stateChip } from './email.js';
 
 const VARS_EVENT = [
   ['event.type, event.summary', 'What happened, in one sentence'],
@@ -44,10 +44,10 @@ async function editChannel(c, people, cps, eventTypes, reload) {
   let editor = null;
   const firstEvent = () => (evs.find(([, i]) => i.checked) || [eventTypes[0]])[0];
   const mount = () => {
-    const mail = type.value === 'email';
-    emailBox.hidden = !mail;
-    hookBox.hidden = mail;
-    if (mail && !editor) {
+    const email = type.value === 'email';
+    emailBox.hidden = !email;
+    hookBox.hidden = email;
+    if (email && !editor) {
       editor = templateEditor({ scope: 'event', subject: c.config.subject || '', body: c.config.body || '', defaults: { subject: '', body: '' }, vars: VARS_EVENT, extra: () => ({ event_type: firstEvent() }) });
       emailBox.append(field('To', to, 'Comma separated.'), field('BCC', bcc), h('p', { class: 'sub', text: 'Leave subject and body empty to use the default text.' }), editor.node);
     }
@@ -109,9 +109,9 @@ export async function render(root) {
     add.onclick = () => editChannel(null, people, cps, set.event_types, drawChannels);
     return [h('div', { class: 'row between' }, h('h2', { text: 'Channels' }), add),
     h('p', { class: 'sub', text: 'Get an email or a webhook call when something happens. Delivery is in the background and never slows down the charger.' }),
-    h('p', { class: 'sub', text: 'A person filter applies to events about a session or statement; charger, card and mail events are always delivered.' }),
+    h('p', { class: 'sub', text: 'A person filter applies to events about a session or statement; charger, card and email events are always delivered.' }),
     chs.length ? h('div', { class: 'list', 'data-testid': 'channels' }, chs.map((c) => h('div', { class: 'item', 'data-testid': 'channel-row' },
-      h('span', { class: 't row' }, icon(c.type === 'webhook' ? 'webhook' : 'mail', 20), c.name), h('span', { class: 'r' }, c.enabled ? chip(c.type, 'ok') : chip('off · ' + c.type, 'gray')),
+      h('span', { class: 't row' }, icon(c.type === 'webhook' ? 'webhook' : 'email', 20), c.name), h('span', { class: 'r' }, c.enabled ? chip(c.type, 'ok') : chip('off · ' + c.type, 'gray')),
       h('span', { class: 's' }, `${c.events.length} event${c.events.length === 1 ? '' : 's'}`,
         h('span', { class: 'row' },
           h('button', { class: 'btn small', text: 'Send test', 'data-testid': 'ch-test', onclick: async () => {
