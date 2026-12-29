@@ -12,7 +12,7 @@
 ## Invariants
 
 - [ ] Nothing is acknowledged to the charger before it is committed to SQLite
-- [ ] Money stays integer (cents, 1/10000 €/kWh), no floats
+- [ ] Money stays integer (cents, 1/10000 of the currency per kWh), no floats
 - [ ] Billed sessions stay read-only
 - [ ] No real names, card UIDs, host names or addresses in the diff
 

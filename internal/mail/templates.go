@@ -18,7 +18,7 @@ const DefaultBody = `<div style="font-family:-apple-system,'Segoe UI',Roboto,Ari
 <th align="left" style="padding:6px 8px;border-bottom:2px solid #888">Time</th>
 <th align="left" style="padding:6px 8px;border-bottom:2px solid #888">Card</th>
 <th align="right" style="padding:6px 8px;border-bottom:2px solid #888">Energy</th>
-<th align="right" style="padding:6px 8px;border-bottom:2px solid #888">ct/kWh</th>
+<th align="right" style="padding:6px 8px;border-bottom:2px solid #888">{{ currency.unit }}</th>
 <th align="right" style="padding:6px 0 6px 8px;border-bottom:2px solid #888">Amount</th>
 </tr></thead>
 <tbody>
@@ -144,7 +144,7 @@ func EventContext(e store.Event) map[string]any {
 			amount = *e.Session.AmountCents
 		}
 		sess = map[string]any{"id": e.Session.ID, "start": e.Session.Start.Format(time.RFC3339), "end": end, "energy_wh": e.Session.EnergyWh,
-			"energy_kwh": float64(e.Session.EnergyWh) / 1000, "amount_cents": amount, "price_ct_kwh": price, "reason": e.Session.Reason}
+			"energy_kwh": float64(e.Session.EnergyWh) / 1000, "amount_cents": amount, "price_ct_kwh": price, "currency": e.Session.Currency, "reason": e.Session.Reason}
 	}
 	var conn any
 	if e.Connector != nil {
@@ -159,10 +159,10 @@ func EventContext(e store.Event) map[string]any {
 }
 
 // SampleEvents returns one fictional event per type.
-func SampleEvents() []store.Event {
+func SampleEvents(cur store.Currency) []store.Event {
 	now := time.Date(2026, 12, 27, 14, 5, 0, 0, time.UTC)
 	c := 1
-	sess := &store.EvSession{ID: 4711, Start: now.Add(-2 * time.Hour), End: ptr(now), EnergyWh: 18420, AmountCents: ptr(int64(633)), PriceCtKWh: ptr(34.36), Reason: "Local"}
+	sess := &store.EvSession{ID: 4711, Start: now.Add(-2 * time.Hour), End: ptr(now), EnergyWh: 18420, AmountCents: ptr(int64(633)), PriceCtKWh: ptr(34.36), Currency: cur.Code, Reason: "Local"}
 	base := func(typ, sum string) store.Event {
 		return store.Event{ID: "evt_sample_" + typ, Type: typ, OccurredAt: now, RecordedAt: now, ChargePoint: "WB1", Connector: &c, Summary: sum}
 	}
@@ -170,9 +170,9 @@ func SampleEvents() []store.Event {
 	add := func(e store.Event) { out = append(out, e) }
 	e := base("session.started", "Anna started charging on Garage.")
 	e.Person, e.Card = "Anna", "Blue fob"
-	e.Session = &store.EvSession{ID: 4711, Start: now}
+	e.Session = &store.EvSession{ID: 4711, Start: now, Currency: cur.Code}
 	add(e)
-	e = base("session.completed", "Anna charged 18.42 kWh on Garage (6.33 €).")
+	e = base("session.completed", "Anna charged 18.42 kWh on Garage ("+cur.Format(633)+").")
 	e.Person, e.Card, e.Session = "Anna", "Blue fob", sess
 	add(e)
 	e = base("session.corrected", "Anna's session on Garage was corrected: 16.00 kWh became 18.42 kWh.")
@@ -201,7 +201,7 @@ func SampleEvents() []store.Event {
 	e = base("energy.unattributed", "1.20 kWh were drawn on Garage outside any recorded session.")
 	e.Detail = map[string]any{"wh": 1200, "kwh": "1.20"}
 	add(e)
-	e = base("statement.created", "Statement 2026-001 for Anna was created: 16.54 €.")
+	e = base("statement.created", "Statement 2026-001 for Anna was created: "+cur.Format(1654)+".")
 	e.Person, e.ChargePoint, e.Connector = "Anna", "", nil
 	e.Detail = map[string]any{"number": "2026-001", "total": "16.54", "total_cents": 1654, "sessions": 3}
 	add(e)

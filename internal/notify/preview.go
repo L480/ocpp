@@ -31,8 +31,9 @@ func (s *Service) PreviewTemplate(ctx context.Context, scope, subject, body stri
 	defS, defB := mail.DefaultSubject, mail.DefaultBody
 	if scope == "event" {
 		defS, defB = mail.DefaultEventSubject, mail.DefaultEventBody
-		ev := mail.SampleEvents()[0]
-		for _, e := range mail.SampleEvents() {
+		samples := mail.SampleEvents(s.St.Currency(ctx))
+		ev := samples[0]
+		for _, e := range samples {
 			if e.Type == eventType {
 				ev = e
 			}

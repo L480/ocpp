@@ -12,7 +12,7 @@ go test -race -short ./...    # the race detector with a smaller sample
 node --test e2e/csv.test.mjs      # CSV helpers
 ```
 
-Money is always integer cents, prices integer 1/10000 €, energy integer Wh. Nothing may be acknowledged to a charger before it is committed.
+Money is always integer cents, prices integer 1/10000 of the currency, energy integer Wh. Nothing may be acknowledged to a charger before it is committed.
 Add a test for every bug fix, the OCPP and billing code is what matters most.
 
 ## Try it with a fake charger

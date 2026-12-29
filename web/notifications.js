@@ -7,7 +7,7 @@ const VARS_EVENT = [
   ['event.type, event.summary', 'What happened, in one sentence'],
   ['event.occurred_at, event.recorded_at, event.late', 'Times (RFC 3339) and whether it was reported late'],
   ['event.charge_point, event.connector, event.person, event.card', 'Where and who (card label)'],
-  ['event.session', 'id, start, end, energy_kwh, amount_cents, price_ct_kwh, reason (empty for other events)'],
+  ['event.session', 'id, start, end, energy_kwh, amount_cents, price_ct_kwh, currency, reason (empty for other events)'],
   ['event.detail', 'Extra values of some events, e.g. detail.kwh'],
   ['Filters', '{{ x|money }}, {{ x|kwh }}, {{ x|date }}, {{ x|datetime }}, {{ x|tojson }}'],
 ];

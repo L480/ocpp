@@ -1,13 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { toCSV, guard, sessionsCSV, statementCSV, fileName } from '../web/csv.mjs';
-import { kwh, euro, ct, parsePriceCt, parseKWh, datetime, isoLocal, duration } from '../web/format.mjs';
+import { kwh, amount, ct, parsePriceCt, parseKWh, datetime, isoLocal, duration } from '../web/format.mjs';
 
 test('formats', () => {
   assert.equal(kwh(18420), '18.42');
   assert.equal(kwh(5), '0.01');
-  assert.equal(euro(633), '6.33');
-  assert.equal(euro(5), '0.05');
+  assert.equal(amount(633), '6.33');
+  assert.equal(amount(5), '0.05');
   assert.equal(ct(3436), '34.36');
   assert.equal(duration(3900), '1:05');
 });
@@ -43,13 +43,16 @@ test('csv: BOM, CRLF, quoting, formula protection', () => {
   assert.equal(guard('plain'), 'plain');
 });
 
+const CHF = { code: 'CHF', unit: 'Rp./kWh' };
+
 const item = (o) => ({ id: 1, person_name: 'Anna', card_label: 'Fob', charge_point_name: 'Garage', started_at: '2026-03-10T08:00:00Z', stopped_at: '2026-03-10T09:30:00Z', duration_s: 5400,
   meter_start_wh: 1000, meter_stop_wh: 19420, energy_wh: 18420, price_e4: 3436, amount_cents: 633, state: 'completed', statement_number: '', review_reasons: [], note: '', ...o });
 
 test('sessions csv: decimal point, oldest first, untrusted text guarded', () => {
-  const out = sessionsCSV([item({ id: 2, note: '=HYPERLINK("x")', person_name: '@evil' }), item({ id: 1 })], 'Europe/Berlin');
+  const out = sessionsCSV([item({ id: 2, note: '=HYPERLINK("x")', person_name: '@evil' }), item({ id: 1 })], 'Europe/Berlin', CHF);
   const lines = out.split('\r\n');
   assert.equal(lines.length, 4);
+  assert.match(lines[0], /,Price \(Rp\.\/kWh\),Amount \(CHF\),/);
   assert.match(lines[1], /^1,Anna,Fob,Garage,2026-03-10T09:00:00\+01:00,2026-03-10T10:30:00\+01:00,1:30,1.000,19.420,18.42,34.36,6.33,completed,,,$/);
   assert.match(lines[2], /,'@evil,/);
   assert.ok(lines[2].endsWith('"\'=HYPERLINK(""x"")"'));
@@ -58,7 +61,8 @@ test('sessions csv: decimal point, oldest first, untrusted text guarded', () => 
 test('statement csv: frozen lines and a total row', () => {
   const st = { number: '2026-001', count: 1, total_wh: 18420, total_cents: 633, items: [{ started_at: '2026-03-10T08:00:00Z', stopped_at: '2026-03-10T09:30:00Z', meter_start_wh: 1000, meter_stop_wh: 19420,
     energy_wh: 18420, price_e4: 3436, amount_cents: 633, card_label: 'Fob', charge_point_name: 'Garage' }] };
-  const lines = statementCSV(st, 'Europe/Berlin').split('\r\n');
+  const lines = statementCSV(st, 'Europe/Berlin', CHF).split('\r\n');
+  assert.ok(lines[0].endsWith(',Price (Rp./kWh),Amount (CHF)'));
   assert.equal(lines[1], '2026-03-10T09:00:00+01:00,2026-03-10T10:30:00+01:00,1:30,Fob,Garage,1.000,19.420,18.42,34.36,6.33');
   assert.equal(lines[2], 'Total 2026-001 (1 sessions),,,,,,,18.42,,6.33');
 });

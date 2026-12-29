@@ -53,6 +53,10 @@ func TestFilters(t *testing.T) {
 	if err != nil || out != "6.33 €|-0.05 €|18.42 kWh|0.01 kWh|2026-12-28|2026-12-28 00:30" {
 		t.Fatalf("%q %v", out, err)
 	}
+	chf := &Renderer{Loc: berlin, Currency: func(context.Context) store.Currency { return store.Currencies[1] }}
+	if out, err := chf.Render("x.txt", `{{ 633|money }}|{{ currency.code }}|{{ currency.unit }}`, nil); err != nil || out != "6.33 CHF|CHF|Rp./kWh" {
+		t.Fatalf("%q %v", out, err)
+	}
 	j, err := rend().Render("body.json", `{"summary": {{ s }}, "n": {{ n }}}`, map[string]any{"s": `quote " and <b>`, "n": 3})
 	if err != nil || !strings.Contains(j, `"quote \" and \u003cb\u003e"`) && !strings.Contains(j, `"quote \" and <b>"`) {
 		t.Fatalf("%q %v", j, err)
@@ -93,7 +97,7 @@ func TestDefaultStatementTemplate(t *testing.T) {
 }
 
 func TestEveryEventRendersWithDefaults(t *testing.T) {
-	for _, e := range SampleEvents() {
+	for _, e := range SampleEvents(store.Currencies[0]) {
 		if _, err := rend().Render("subject.txt", DefaultEventSubject, EventContext(e)); err != nil {
 			t.Errorf("%s subject: %v", e.Type, err)
 		}
@@ -269,7 +273,7 @@ func TestConfigFromEnv(t *testing.T) {
 // P3-4: every event type has a sample, so a template preview never falls back to another event
 func TestSampleEventsCoverAllTypes(t *testing.T) {
 	var got []string
-	for _, e := range SampleEvents() {
+	for _, e := range SampleEvents(store.Currencies[0]) {
 		got = append(got, e.Type)
 	}
 	if len(got) != len(store.EventTypes) {

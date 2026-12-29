@@ -2,6 +2,7 @@
 package mail
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"html"
@@ -12,6 +13,8 @@ import (
 
 	minijinja "github.com/mitsuhiko/minijinja/minijinja-go/v2"
 	"github.com/mitsuhiko/minijinja/minijinja-go/v2/value"
+
+	"github.com/L480/plugkeeper/internal/store"
 )
 
 const (
@@ -33,18 +36,9 @@ func (e *RenderError) Error() string {
 }
 
 // Renderer is safe for concurrent use; every call builds a fresh environment.
-type Renderer struct{ Loc *time.Location }
-
-func euro(cents int64) string {
-	neg := cents < 0
-	if neg {
-		cents = -cents
-	}
-	s := fmt.Sprintf("%d.%02d €", cents/100, cents%100)
-	if neg {
-		s = "-" + s
-	}
-	return s
+type Renderer struct {
+	Loc      *time.Location
+	Currency func(context.Context) store.Currency // nil: the default
 }
 
 func kwhText(wh int64) string {
@@ -67,12 +61,17 @@ func (r *Renderer) env(name string) *minijinja.Environment {
 	f := uint64(fuel)
 	e.SetFuel(&f)
 	e.SetLoader(func(n string) (string, error) { return "", errors.New("includes are not available") })
+	cur := store.Currencies[0]
+	if r.Currency != nil {
+		cur = r.Currency(context.Background())
+	}
+	e.AddGlobal("currency", value.FromAny(map[string]any{"code": cur.Code, "unit": cur.Unit}))
 	e.AddFilter("money", func(_ minijinja.FilterState, v value.Value, _ []value.Value, _ map[string]value.Value) (value.Value, error) {
 		n, ok := num(v)
 		if !ok {
 			return value.Undefined(), errors.New("money needs a number of cents")
 		}
-		return value.FromString(euro(int64(math.Round(n)))), nil
+		return value.FromString(cur.Format(int64(math.Round(n)))), nil
 	})
 	e.AddFilter("kwh", func(_ minijinja.FilterState, v value.Value, _ []value.Value, _ map[string]value.Value) (value.Value, error) {
 		n, ok := num(v)

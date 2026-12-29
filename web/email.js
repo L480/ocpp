@@ -1,6 +1,6 @@
 // Billing emails: schedule, template editor with live preview, delivery log.
 import { icon } from './icons.js';
-import { tabs, h, redraw, ui, get, post, put, act, field, inlineForm, chip, empty, dt, eur, toast, confirmBox, app } from './lib.js';
+import { tabs, h, redraw, ui, get, post, put, act, field, inlineForm, chip, empty, dt, money, toast, confirmBox, app } from './lib.js';
 
 export const stateChip = (s) => chip({ sent: 'sent', pending: 'waiting', sending: 'sending', failed: 'failed', unknown: 'unknown', dismissed: 'dismissed', expired: 'expired' }[s] || s,
   { sent: 'ok', pending: 'warn', sending: 'warn', failed: 'bad', unknown: 'bad', dismissed: 'gray', expired: 'gray' }[s]);
@@ -13,6 +13,7 @@ export const VARS_STATEMENT = [
   ['month, month_iso', 'Month of the period end, e.g. "November 2026" and "2026-11"'],
   ['sessions', 'List: date, start, end, duration, energy_kwh, price_ct, amount (cents), card, charge_point'],
   ['skipped_sessions', 'Sessions not included yet (review or no price)'],
+  ['currency.code, currency.unit', 'e.g. EUR and ct/kWh, as chosen under Settings → Prices'],
   ['Filters', '{{ x|money }} cents → 6.33 €, {{ x|kwh }} → 18.42 kWh, {{ x|date }}, {{ x|datetime }}, |tojson'],
 ];
 
@@ -71,7 +72,7 @@ export async function render(root) {
     const dryRun = async () => {
       const r = await act(() => get('/email/dry-run'));
       if (!r) return;
-      await redraw(dry, 'dry', true, async () => r, () => r.items.length ? h('div', { class: 'list' }, h('p', { class: 'sub', text: 'The next run would send:' }), r.items.map((i) => h('div', { class: 'item' }, h('span', { class: 't', text: `${i.person} <${i.email}>` }), h('span', { class: 'r num', text: eur(i.amount_cents) }), h('span', { class: 's', text: `${i.sessions} sessions` }))))
+      await redraw(dry, 'dry', true, async () => r, () => r.items.length ? h('div', { class: 'list' }, h('p', { class: 'sub', text: 'The next run would send:' }), r.items.map((i) => h('div', { class: 'item' }, h('span', { class: 't', text: `${i.person} <${i.email}>` }), h('span', { class: 'r num', text: money(i.amount_cents) }), h('span', { class: 's', text: `${i.sessions} sessions` }))))
         : empty('Nothing to send for the next run.'));
     };
     return [h('h2', { text: 'Schedule' }),

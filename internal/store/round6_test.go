@@ -136,7 +136,7 @@ func TestLimitStopUsesTheMonthOfTheSession(t *testing.T) {
 		t.Fatalf("%d events", n)
 	}
 	evs, _ := e.ListEvents(ctx, "limit.reached", nil, nil, 5)
-	if len(evs) != 1 || !strings.Contains(evs[0].summarize("Garage"), "being stopped") {
+	if len(evs) != 1 || !strings.Contains(evs[0].summarize("Garage", Currencies[0]), "being stopped") {
 		t.Fatalf("%+v", evs)
 	}
 	e.stop(o.ID, 111500, e.now.Add(time.Minute))
@@ -150,7 +150,7 @@ func TestLimitStopUsesTheMonthOfTheSession(t *testing.T) {
 func TestLimitTextOfAFinishedSession(t *testing.T) {
 	end := time.Now()
 	ev := Event{Type: "limit.reached", Person: "Anna", Session: &EvSession{End: &end}}
-	if s := ev.summarize("Garage"); strings.Contains(s, "stopped") {
+	if s := ev.summarize("Garage", Currencies[0]); strings.Contains(s, "stopped") {
 		t.Fatal(s)
 	}
 }

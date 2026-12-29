@@ -236,7 +236,7 @@ func (s *Service) TestChannel(ctx context.Context, c store.Channel) (store.Deliv
 	if c.Type == "email" && !s.SMTP.Enabled() {
 		return store.Delivery{}, store.Conflict("Email is not configured (set SMTP_HOST and SMTP_FROM)")
 	}
-	ev := mail.SampleEvents()[1]
+	ev := mail.SampleEvents(s.St.Currency(ctx))[1]
 	ev.Summary = "Test: " + ev.Summary
 	ds := s.deliveriesFor(c, ev, "test", "test")
 	if len(ds) == 0 {

@@ -1,6 +1,6 @@
 import { priceDialog, currentPrice } from './prices.js';
 import { icon } from './icons.js';
-import { pagehead, redraw, clear, h, get, post, patch, del, act, toast, dialog, secretDialog, confirmBox, field, menu, chip, empty, kwh, ctkwh, dt, app, F } from './lib.js';
+import { pagehead, redraw, clear, h, get, post, patch, del, act, toast, dialog, secretDialog, confirmBox, field, menu, chip, empty, kwh, perKwh, dt, app, F } from './lib.js';
 
 async function assignDialog(t, people, reload) {
   const sel = h('select', { 'data-testid': 'as-person' }, people.map((p) => h('option', { value: p.id, text: p.name })));
@@ -116,7 +116,7 @@ export async function render(root, args, extra = emailExtra) {
               h('button', { class: 'btn small', text: 'Dismiss', onclick: async () => { if (await act(() => del('/rejected-tags/' + encodeURIComponent(t.uid)))) draw(); } }))))))) : null,
       people.length ? people.map((p) => personCard(p, cards.filter((c) => c.person_id === p.id), people, draw, extra, def)) : h('div', { class: 'card' }, empty('No people yet.'))];
     const add = h('div', { class: 'row add-person' }, newName, h('button', { class: 'btn primary', 'data-testid': 'add-person', text: 'Add person', onclick: addPerson }));
-    const price = h('p', { class: 'sub' }, def != null ? 'Default price ' + ctkwh(def) : 'No default price set', ' ',
+    const price = h('p', { class: 'sub' }, def != null ? 'Default price ' + perKwh(def) : 'No default price set', ' ',
       h('a', { href: '#/settings/prices', text: def != null ? 'Change' : 'Set price' }));
     const archivedCard = archived.length ? h('div', { class: 'card' }, h('h2', { text: 'Archived' }), h('div', { class: 'list' }, archived.map((p) => h('div', { class: 'item' }, h('span', { class: 't', text: p.name }),
         h('span', { class: 's' }, h('span', { class: 'row' },
@@ -133,7 +133,7 @@ function personCard(p, cards, people, reload, extra, def) {
   return h('div', { class: 'card', 'data-testid': 'person-' + p.name },
     h('div', { class: 'row identity' },
       h('span', { class: 'avatar', 'aria-hidden': 'true', text: Array.from(p.name)[0]?.toUpperCase() }),
-      h('div', {}, h('b', { text: p.name }), ' ', viaPerson.price_e4 != null ? h('span', { class: 'sub num', text: ctkwh(viaPerson.price_e4) }) : null, p.note ? h('div', { class: 'sub', text: p.note }) : null),
+      h('div', {}, h('b', { text: p.name }), ' ', viaPerson.price_e4 != null ? h('span', { class: 'sub num', text: perKwh(viaPerson.price_e4) }) : null, p.note ? h('div', { class: 'sub', text: p.note }) : null),
       h('div', { class: 'row' }, !p.active ? chip('inactive', 'bad') : null, p.monthly_limit_wh ? chip('limit ' + kwh(p.monthly_limit_wh), 'gray') : null, extra ? extra.chips(p) : null),
       menu('Actions for ' + p.name, [
         { text: 'Edit', id: 'edit-person', onclick: () => personEdit(p, reload, extra) },
@@ -145,7 +145,7 @@ function personCard(p, cards, people, reload, extra, def) {
     cards.length ? h('div', { class: 'list cards' }, cards.map((c) => h('div', { class: 'item', 'data-testid': 'card-row' },
       h('span', { class: 't' }, icon('card', 18), c.label || 'Card', ' ', h('span', { class: 'mono sub', text: c.uid })), h('span', { class: 'r' }, c.kind === 'digital' ? chip('digital', 'gray') : null,
         c.status === 'blocked' ? chip('blocked', 'bad') : chip('active', 'ok')),
-      h('span', { class: 's' }, [c.price_e4 != null ? 'own price ' + ctkwh(c.price_e4) : '', c.valid_until ? 'until ' + F.lastDay(c.valid_until, app.tz) : '', linkText(c)].filter(Boolean).join(' · ') || null,
+      h('span', { class: 's' }, [c.price_e4 != null ? 'own price ' + perKwh(c.price_e4) : '', c.valid_until ? 'until ' + F.lastDay(c.valid_until, app.tz) : '', linkText(c)].filter(Boolean).join(' · ') || null,
         h('span', { class: 'row' }, menu('Actions for ' + (c.label || 'card ' + c.uid), [
           { text: 'Edit', id: 'edit-card', onclick: () => cardEdit(c, people, reload) },
           { text: 'Price', id: 'price-card', onclick: () => priceDialog('Price for ' + (c.label || c.uid), 'card', c.id, viaPerson, reload) },

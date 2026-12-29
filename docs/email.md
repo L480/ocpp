@@ -40,10 +40,10 @@ An error shows with its line number, and a template that does not render cannot 
 ```
 
 Variables: `person.name`, `person.email`, `statement.{number,total,energy_kwh,session_count,period,period_start,period_end,created_at,paid}`,
-`month`, `month_iso`, `skipped_sessions`, and `sessions` with `date`, `start`, `end`, `duration`, `energy_kwh`, `price_ct`, `amount`, `card`, `charge_point`.
+`month`, `month_iso`, `skipped_sessions`, `currency.{code,unit}` (`EUR`, `ct/kWh`), and `sessions` with `date`, `start`, `end`, `duration`, `energy_kwh`, `price_ct`, `amount`, `card`, `charge_point`.
 `statement.period` names the months the sessions are in (`February 2026`, `January – February 2026`); `month` is only the month of the period end.
 The default text says a paid statement is paid and shows no amount due. If payment changes between rendering and queueing an email or saving a retry, the worker renders it again before sending. An email that is still waiting (queued, failed or unknown) is rendered again when it is sent or retried after the statement was marked paid or unpaid; one that is being sent right now may go out as it is. Sessions left out are described as earlier sessions up to the cut-off date.
-Money is in **cents** (`6.33 €` = `633`), use the `money` filter. Filters: `money`, `kwh`, `date`, `datetime`, `tojson`.
+Money is in **cents** (`6.33 €` = `633`), use the `money` filter, it follows the currency under *Settings → Prices*. Filters: `money`, `kwh`, `date`, `datetime`, `tojson`.
 Values are HTML-escaped. The renderer has no file or network access, and rendering is limited in time and size.
 
 ## Delivery
