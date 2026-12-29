@@ -950,6 +950,24 @@ def run(pw, kind, tag, vp):
     ctx.close()
 
 
+@step("phone: a refresh keeps the scroll position in WebKit")
+def scroll_position(pw):
+    b = pw.webkit.launch()
+    pg = CUR["pg"] = b.new_context(viewport={"width": 390, "height": 500}, has_touch=True, is_mobile=True).new_page()
+    pg.goto(BASE + "/")
+    pg.wait_for_load_state("networkidle")
+    pg.wait_for_timeout(500)
+    y = pg.evaluate("() => { scrollTo(0, document.documentElement.scrollHeight); return scrollY }")
+    assert y > 100, f"nothing to scroll: {y}"
+    for _ in range(2):
+        with pg.expect_response("**/api/v1/overview"):
+            pass
+        pg.wait_for_timeout(300)
+        now = pg.evaluate("scrollY")
+        assert abs(now - y) < 2, f"scrolled from {y} to {now}"
+    b.close()
+
+
 with sync_playwright() as pw:
     b = pw.chromium.launch()
     stamp = str(int(time.time()))[-5:]
@@ -957,6 +975,7 @@ with sync_playwright() as pw:
         run(b, "desktop", stamp + "A", {"width": 1280, "height": 900})
     if "phone" in args.views:
         run(b, "phone", stamp + "B", {"width": 360, "height": 780})
+        scroll_position(pw)
     b.close()
 
 if failures:

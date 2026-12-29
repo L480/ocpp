@@ -1,6 +1,6 @@
 // The page behind a charging link: one panel, start and stop. The token is the fragment of the address and only leaves the
 // browser as a header.
-import { app, h, $, chip, empty, measured, toast, money, ui } from './lib.js';
+import { app, h, $, chip, empty, measured, swap, toast, money, ui } from './lib.js';
 import { logo } from './icons.js';
 import { chargerPanel } from './panel.js';
 
@@ -20,7 +20,7 @@ async function call(method, what) {
   return { ok: r.ok, body: await r.json() };
 }
 
-function fill(...nodes) { $('#view').replaceChildren(...nodes.filter(Boolean)); }
+function fill(...nodes) { swap($('#view'), ...nodes.filter(Boolean)); }
 
 function invalid() {
   dead = true;
