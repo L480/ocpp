@@ -659,7 +659,7 @@ def run(pw, kind, tag, vp):
             pg.get_by_test_id("hook-name").fill(f"Car {tag}")
             pg.get_by_test_id("hook-card").select_option(label=f"{name} · Blue fob")
             pg.get_by_test_id("dlg-ok").click()
-            curl = pg.get_by_test_id("hook-curl")
+            curl = pg.get_by_test_id("hook-secret")
             expect(curl).to_contain_text("/hooks/start/")
             m = re.search(r"Bearer (\S+)' \S+/hooks/start/(\d+)", curl.inner_text())
             token, hid = m.group(1), int(m.group(2))
@@ -742,7 +742,7 @@ def run(pw, kind, tag, vp):
             # a new token replaces the old one at once
             pg.get_by_test_id("hooks-WB1").get_by_test_id("hook-row").filter(has_text=f"Car {tag}").get_by_test_id("hook-rotate").click()
             pg.get_by_test_id("dlg-ok").click()
-            new = re.search(r"Bearer (\S+)'", pg.get_by_test_id("hook-curl").inner_text()).group(1)
+            new = re.search(r"Bearer (\S+)'", pg.get_by_test_id("hook-secret").inner_text()).group(1)
             pg.get_by_test_id("dlg-ok").click()
             assert new != token and hook_call(hid, token)[0] == 401
         finally:
@@ -754,6 +754,102 @@ def run(pw, kind, tag, vp):
                     api("DELETE", f"/start-hooks/{i}")
                 except Exception:
                     pass
+
+    @step(f"{kind}: charging link: start and stop one's own charge, nothing else, replace and remove the link")
+    def charging_link():
+        import re
+        time.sleep(max(0, 31 - (time.time() - LAST_HOOK_START[0])))  # no start by a link within 30 s of the last one
+        pid = [p for p in api("GET", "/people") if p["name"] == name][0]["id"]
+        dig = api("POST", "/cards/digital", {"person_id": pid, "label": f"Phone {tag}"})
+        go("people")
+        row = pg.get_by_test_id(f"person-{name}").get_by_test_id("card-row").filter(has_text=dig["uid"])
+        fob = pg.get_by_test_id(f"person-{name}").get_by_test_id("card-row").filter(has_text=uid)
+        fob.get_by_test_id("menu").click()
+        expect(fob.get_by_test_id("toggle-card")).to_be_visible()
+        expect(fob.get_by_test_id("link-create")).to_have_count(0)  # only digital cards can have one
+        pg.keyboard.press("Escape")
+
+        def new_link():
+            row.get_by_test_id("menu").click()
+            row.get_by_test_id("link-create").click()
+            pg.get_by_test_id("dlg-ok").click()
+            url = pg.get_by_test_id("link-secret").inner_text().strip()
+            assert re.fullmatch(re.escape(BASE) + r"/charge/#[\w-]{43}", url), url
+            sw = pg.evaluate("document.documentElement.scrollWidth")
+            assert sw <= vp["width"], f"link dialog: scrollWidth {sw} > {vp['width']}"
+            shot("charging-link-dialog")
+            pg.get_by_test_id("dlg-ok").click()
+            expect(row).to_contain_text("not used yet")
+            return url
+        url = new_link()
+        shot("charging-link-card")
+
+        # somebody else's browser: no cookies, no history
+        octx = pw.new_context(viewport=vp, locale="en-GB", timezone_id="Europe/Berlin")
+        o = octx.new_page()
+        seen, oerr = [], []
+        o.on("request", lambda q: seen.append(q))
+        o.on("console", lambda m: oerr.append(m.text) if m.type == "error" else None)
+        o.on("pageerror", lambda e: oerr.append(str(e)))
+        oshot = lambda n: args.shots and o.screenshot(path=f"{args.shots}/{kind}-link-{n}.png", full_page=True)
+        try:
+            wb("/unplug")
+            o.goto(url)
+            expect(o.get_by_test_id("start")).to_be_visible()
+            expect(o.get_by_test_id("charge")).to_contain_text("Ready to charge")
+            oshot("idle")
+            wb("/plug")
+            expect(o.get_by_test_id("charge")).to_contain_text("Car plugged in")
+            o.get_by_test_id("start").click()
+            expect(o.get_by_test_id("start")).to_be_disabled()
+            expect(o.get_by_test_id("live-kwh")).to_be_visible(timeout=15000)
+            x = until(lambda: [y for y in sessions_of(dig["uid"])["items"] if y["state"] == "active"], "session of the link")[0]
+            assert x["person_name"] == name, x
+            time.sleep(7)  # past the provisional power-loss stop
+            expect(o.get_by_test_id("cost")).to_have_text(re.compile(r"^\d+\.\d\d €$"))
+            oshot("charging")
+            sw = o.evaluate("document.documentElement.scrollWidth")
+            assert sw <= vp["width"], f"link page: scrollWidth {sw} > {vp['width']}"
+            o.get_by_test_id("stop").click()
+            until(lambda: not wb("/state")["charging"], "stopped by the link")
+            expect(o.get_by_test_id("start")).to_be_visible(timeout=15000)
+            expect(o.get_by_test_id("cost")).to_have_count(0)
+
+            # the other card charges: the link only says so and cannot stop it
+            wb("/unplug")
+            wb("/plug?uid=" + uid)
+            until(lambda: wb("/state")["charging"], "charge with the other card")
+            expect(o.get_by_test_id("charge")).to_contain_text("In use", timeout=15000)
+            expect(o.get_by_test_id("stop")).to_have_count(0)
+            assert "Blue fob" not in o.content() and name not in o.content(), "the link tells who charges"
+            oshot("busy")
+            time.sleep(7)
+            wb("/unplug")
+
+            # nothing but the page and its three calls, and the token never in an address
+            origin, token = url.split("/charge/#")
+            paths = {q.url.replace(origin, "") for q in seen}
+            assert all(p.startswith("/charge/") for p in paths), paths
+            assert not [q.url for q in seen if token in q.url.split("#")[0]], "token in an address"
+            assert all(token not in (q.headers.get("referer") or "") for q in seen), "token in a referrer"
+            assert not oerr, oerr
+
+            # a new link replaces the old one at once, removing it ends that one too
+            go("people")
+            expect(row).to_contain_text("last used")
+            url2 = new_link()
+            expect(o.get_by_test_id("invalid")).to_be_visible(timeout=15000)
+            oshot("invalid")
+            o.goto(url2)
+            expect(o.get_by_test_id("charge")).to_be_visible()
+            row.get_by_test_id("menu").click()
+            row.get_by_test_id("link-remove").click()
+            pg.get_by_test_id("dlg-ok").click()
+            expect(row).not_to_contain_text("charging link,")
+            expect(o.get_by_test_id("invalid")).to_be_visible(timeout=15000)
+        finally:
+            octx.close()
+            wb("/unplug")
 
     @step(f"{kind}: the charger page shows a usable server URL")
     def server_url():
@@ -808,6 +904,7 @@ def run(pw, kind, tag, vp):
     use_reported()
     clear_and_save()
     start_hook()
+    charging_link()
     server_url()
     navigation()
     pages()

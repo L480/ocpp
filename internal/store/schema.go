@@ -6,7 +6,7 @@ import (
 )
 
 // migrations are applied in order; the applied count lives in PRAGMA user_version.
-var migrations = []string{schemaV1, schemaV2}
+var migrations = []string{schemaV1, schemaV2, schemaV3}
 
 func migrate(db *sql.DB) error {
 	var v int
@@ -325,4 +325,13 @@ CREATE TABLE start_hooks(
   last_used_at TEXT,
   last_result TEXT NOT NULL DEFAULT '');
 CREATE INDEX start_hooks_cp ON start_hooks(cp_id);
+`
+
+const schemaV3 = `
+CREATE TABLE card_links(
+  card_id INTEGER PRIMARY KEY REFERENCES cards(id),
+  cp_id TEXT NOT NULL REFERENCES charge_points(id),
+  token_hash BLOB NOT NULL UNIQUE,
+  created_at TEXT NOT NULL,
+  last_used_at TEXT);
 `

@@ -39,6 +39,7 @@ type Card struct {
 	ArchivedAt *time.Time `json:"archived_at"`
 	CreatedAt  time.Time  `json:"created_at"`
 	PriceE4    *int64     `json:"price_e4"`
+	Link       *CardLink  `json:"link"`
 }
 
 var dateRe = regexp.MustCompile(`^\d{4}-\d\d-\d\d$`)
@@ -241,7 +242,7 @@ const personUsed = `(EXISTS(SELECT 1 FROM sessions WHERE person_id=people.id)
 	OR EXISTS(SELECT 1 FROM card_owners o JOIN sessions s ON s.owner_id=o.id OR o.uid=s.uid AND s.started_at>=o.from_at AND (o.until_at IS NULL OR s.started_at<o.until_at) WHERE o.person_id=people.id)
 	OR EXISTS(SELECT 1 FROM card_owners o JOIN corrections c ON c.owner_id=o.id WHERE o.person_id=people.id))`
 
-// DeletePerson removes a person who never charged, with their cards, prices and the start hooks that use the cards.
+// DeletePerson removes a person who never charged, with their cards, prices and the start hooks and links that use the cards.
 func (s *Store) DeletePerson(ctx context.Context, id int64) error {
 	return s.tx(ctx, func(tx *sql.Tx) error {
 		var name string
@@ -282,6 +283,9 @@ func (s *Store) DeletePerson(ctx context.Context, id int64) error {
 		if err != nil {
 			return err
 		}
+		if err := s.dropLinks(ctx, tx, `card_id IN (SELECT id FROM cards WHERE person_id=?)`, id); err != nil {
+			return err
+		}
 		r.x(`DELETE FROM prices WHERE scope='person' AND ref_id=?1 OR scope='card' AND ref_id IN (SELECT id FROM cards WHERE person_id=?1)`, id)
 		r.x(`DELETE FROM card_owners WHERE person_id=?`, id)
 		r.x(`DELETE FROM cards WHERE person_id=?`, id)
@@ -293,13 +297,17 @@ func (s *Store) DeletePerson(ctx context.Context, id int64) error {
 	})
 }
 
-const cardCols = `c.id,c.uid,c.label,c.kind,c.person_id,p.name,c.status,c.valid_until,c.archived_at,c.created_at`
+const cardCols = `c.id,c.uid,c.label,c.kind,c.person_id,p.name,c.status,c.valid_until,c.archived_at,c.created_at,l.cp_id,l.created_at,l.last_used_at`
+const cardFrom = ` FROM cards c JOIN people p ON p.id=c.person_id LEFT JOIN card_links l ON l.card_id=c.id`
 
 func scanCard(r interface{ Scan(...any) error }) (Card, error) {
 	var c Card
-	var vu, arch sql.NullString
+	var vu, arch, lcp, lcr, lu sql.NullString
 	var cr string
-	err := r.Scan(&c.ID, &c.UID, &c.Label, &c.Kind, &c.PersonID, &c.PersonName, &c.Status, &vu, &arch, &cr)
+	err := r.Scan(&c.ID, &c.UID, &c.Label, &c.Kind, &c.PersonID, &c.PersonName, &c.Status, &vu, &arch, &cr, &lcp, &lcr, &lu)
+	if lcp.Valid {
+		c.Link = &CardLink{CP: lcp.String, CreatedAt: pt(lcr.String), LastUsedAt: ptp(lu)}
+	}
 	c.ValidUntil, c.ArchivedAt, c.CreatedAt = ptp(vu), ptp(arch), pt(cr)
 	return c, err
 }
@@ -309,7 +317,7 @@ func (s *Store) ListCards(ctx context.Context, archived bool) ([]Card, error) {
 	if err != nil {
 		return nil, err
 	}
-	q := `SELECT ` + cardCols + ` FROM cards c JOIN people p ON p.id=c.person_id`
+	q := `SELECT ` + cardCols + cardFrom
 	if !archived {
 		q += ` WHERE c.archived_at IS NULL`
 	}
@@ -327,6 +335,10 @@ func (s *Store) setOwner(ctx context.Context, tx *sql.Tx, uid string, person int
 	_ = tx.QueryRowContext(ctx, `SELECT person_id FROM card_owners WHERE uid=? AND until_at IS NULL`, uid).Scan(&cur)
 	if cur == person && person != 0 {
 		return nil
+	}
+	// whoever got the charging link must not charge for the next owner
+	if err := s.dropLinks(ctx, tx, `card_id IN (SELECT id FROM cards WHERE uid=?)`, uid); err != nil {
+		return err
 	}
 	if cur != 0 {
 		if _, err := tx.ExecContext(ctx, `UPDATE card_owners SET until_at=? WHERE uid=? AND until_at IS NULL`, ts(s.Now()), uid); err != nil {
@@ -441,7 +453,7 @@ func (s *Store) CreateDigital(ctx context.Context, personID int64, label string)
 }
 
 func (s *Store) GetCard(ctx context.Context, id int64) (Card, error) {
-	c, err := scanCard(s.r.QueryRowContext(ctx, `SELECT `+cardCols+` FROM cards c JOIN people p ON p.id=c.person_id WHERE c.id=?`, id))
+	c, err := scanCard(s.r.QueryRowContext(ctx, `SELECT `+cardCols+cardFrom+` WHERE c.id=?`, id))
 	return c, notFound(err)
 }
 

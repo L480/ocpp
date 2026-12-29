@@ -14,6 +14,7 @@ type hookGate struct {
 	ch   chan struct{}
 	card int64
 	at   time.Time
+	link time.Time // when a charging link last sent a command, whatever came of it
 }
 
 type connKey struct {
@@ -35,15 +36,24 @@ func (s *Server) gate(k connKey) *hookGate {
 	return g
 }
 
-// StartByHook starts a charge with a card if a car is plugged in and nothing runs; it returns a store.Hook* result.
-func (s *Server) StartByHook(ctx context.Context, cp string, connector int, cardID int64) (string, error) {
-	g := s.gate(connKey{cp, connector})
+// enter waits for the gate of a connector; the caller has to call the returned function.
+func (s *Server) enter(ctx context.Context, k connKey) (*hookGate, func(), error) {
+	g := s.gate(k)
 	select {
 	case g.ch <- struct{}{}:
+		return g, func() { <-g.ch }, nil
 	case <-ctx.Done():
-		return "", ctx.Err()
+		return nil, nil, ctx.Err()
 	}
-	defer func() { <-g.ch }()
+}
+
+// StartByHook starts a charge with a card if a car is plugged in and nothing runs; it returns a store.Hook* result.
+func (s *Server) StartByHook(ctx context.Context, cp string, connector int, cardID int64) (string, error) {
+	g, leave, err := s.enter(ctx, connKey{cp, connector})
+	if err != nil {
+		return "", err
+	}
+	defer leave()
 
 	if !s.Online(cp) {
 		return store.HookOffline, nil
@@ -82,14 +92,25 @@ func (s *Server) StartByHook(ctx context.Context, cp string, connector int, card
 	if a.Status != "Accepted" {
 		return store.HookCardRefused, nil
 	}
+	return s.sendStart(ctx, g, cp, connector, card)
+}
+
+// sendStart sends the command and remembers an accepted start in the gate, which the caller holds.
+func (s *Server) sendStart(ctx context.Context, g *hookGate, cp string, connector int, card store.Card) (string, error) {
 	// a caller that hangs up must not lose the record of an accepted start
-	_, err = s.simple(context.WithoutCancel(ctx), cp, "RemoteStartTransaction", map[string]any{"connectorId": connector, "idTag": card.UID}, "Accepted")
+	_, err := s.simple(context.WithoutCancel(ctx), cp, "RemoteStartTransaction", map[string]any{"connectorId": connector, "idTag": card.UID}, "Accepted")
+	if err == nil {
+		g.card, g.at = card.ID, time.Now()
+	}
+	return result(err, store.HookStarted)
+}
+
+func result(err error, accepted string) (string, error) {
 	var ce *CallError
 	var se *store.Err
 	switch {
 	case err == nil:
-		g.card, g.at = cardID, time.Now()
-		return store.HookStarted, nil
+		return accepted, nil
 	case err == ErrOffline || err == ErrTimeout:
 		return store.HookOffline, nil
 	case errors.As(err, &ce), errors.As(err, &se) && se.Code == 409:

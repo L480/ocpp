@@ -33,7 +33,15 @@ Hold a new card to the reader and assign it with one click. Unknown cards don't 
 
 <br clear="both"><br>
 
-<picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/statement-dark.png"><img align="right" width="54%" src="docs/assets/statement-light.png" alt="A cost statement with five sessions, the price per kWh and the total"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/link-dark.png"><img align="right" width="54%" src="docs/assets/link-light.png" alt="The page behind a charging link: energy, cost and power of the running charge and one button to stop it"></picture>
+
+### Give someone a link
+
+A private link starts and stops a charge with one card, right from the phone and without a login, and shows what it costs. It can do nothing else, and a new link replaces the old one at once.
+
+<br clear="both"><br>
+
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/statement-dark.png"><img align="left" width="54%" src="docs/assets/statement-light.png" alt="A cost statement with five sessions, the price per kWh and the total"></picture>
 
 ### Bill it in two clicks
 
@@ -41,7 +49,7 @@ A statement per person with every session and the price that was valid on that d
 
 <br clear="both"><br>
 
-<img align="left" width="54%" src="docs/assets/email.png" alt="The monthly email with the statement as a table">
+<img align="right" width="54%" src="docs/assets/email.png" alt="The monthly email with the statement as a table">
 
 ### Or let it run by itself
 
@@ -54,6 +62,7 @@ Once a month everybody gets their statement by email, on the day you choose and 
 - **Works offline**: chargers authorize from their own card list while the backend is away (*Settings → Charger → ⋯ → OCPP configuration → Apply recommended*) and replay what they queued, with the original times.
 - **Prices with history**: ct/kWh per default, person or card. A new electricity provider only applies from its start date, old sessions keep their price.
 - **REST API** for everything, e.g. all sessions of a card in a period ([docs/api.md](docs/api.md)).
+- **Charging links** have a path of their own, the only one that has to be reachable without your login ([docs/api.md](docs/api.md#charging-links)).
 - **Start hooks**: another system starts a charge with one HTTP call and a token that can only use one card on one connector ([docs/api.md](docs/api.md#start-hooks)).
 - **Notifications and metrics**: email or signed webhook ([docs/notifications.md](docs/notifications.md)), Prometheus [metrics](docs/metrics.md).
 - **Small and phone-friendly**: a 20 MB image that idles under 10 MB RAM, a UI for desktop and phone, light and dark.

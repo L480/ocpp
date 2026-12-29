@@ -1,36 +1,17 @@
 import { icon } from './icons.js';
-import { pagehead, measured, tile, monthName, redraw, h, get, post, act, toast, dialog, confirmBox, field, chip, empty, kwh, eur, dt, F } from './lib.js';
+import { pagehead, tile, monthName, redraw, h, get, post, act, toast, dialog, field, chip, empty, kwh, eur, F } from './lib.js';
 import { personColor, monthsChart } from './chart.js';
-
-export const statusChip = (s, online) => chip(F.statusText[s] || s || 'Unknown', !online ? 'gray' : { Available: 'ok', Charging: 'ok', Preparing: '', SuspendedEV: 'gray', SuspendedEVSE: 'warn', Finishing: '', Faulted: 'bad', Unavailable: 'gray' }[s] || 'gray');
-
-export const connector = (cp) => cp.connectors?.find((k) => k.id === 1) || cp.connectors?.[0];
+import { chargerPanel, connector } from './panel.js';
 
 function chargerCard(cp, reload) {
-  const c = connector(cp);
-  const x = cp.session;
-  const body = [];
-  if (x) {
-    body.push(h('div', { class: 'row between readings' },
-      h('div', {}, measured(kwh(x.energy_wh), 'live-kwh'), h('div', { class: 'sub', }, x.person_name || 'Unassigned', ' · ', x.card_label || h('span', { class: 'mono', text: x.uid }))),
-      h('div', { class: 'r' }, measured(x.power_w != null ? (x.power_w / 1000).toFixed(1) + ' kW' : '– kW', 'live-kw'), h('div', { class: 'sub', text: 'for ' + F.duration(F.powerSeconds(x, c, Date.now())) + ' h' }))));
-    body.push(h('div', { class: 'row end' },
-      h('a', { class: 'btn ghost', href: '#/sessions/' + x.id, text: 'Details' }),
-      h('button', { class: 'btn danger', 'data-testid': 'stop', disabled: !cp.online, text: 'Stop charging', onclick: async () => {
-        if (await act(() => post(`/charge-points/${cp.id}/stop`, { session_id: x.id }), 'Stop requested')) reload();
-      } })));
-  } else {
-    const status = c?.status || 'Unknown';
-    body.push(h('div', { class: 'idle' }, !cp.online ? 'Charger is offline' :
-      ({ Available: 'Ready to charge', Preparing: 'Car plugged in', Finishing: 'Charge finished' }[status] || status),
-      h('div', { class: 'sub', text: 'Connector ' + (c?.id || 1) })));
-    if (cp.online) body.push(h('div', { class: 'row end' }, h('button', { class: 'btn start', 'data-testid': 'start', text: 'Start charging', onclick: () => startDialog(cp, reload) })));
-  }
-  return h('div', { class: 'card panel', 'data-testid': 'cp-' + cp.id },
-    h('div', { class: 'row between' },
-      h('div', { class: 'live' }, h('span', { class: 'led ' + (cp.online ? (c?.status === 'Charging' ? 'on pulse' : 'on') : 'off') }), h('b', { text: cp.name || cp.id }), h('span', { class: 'sub', text: cp.online ? 'online' : 'offline' + (cp.last_seen_at ? ', last seen ' + dt(cp.last_seen_at) : '') })),
-      cp.online || c ? statusChip(c && c.status, cp.online) : null),
-    body);
+  return chargerPanel({ ...cp, name: cp.name || cp.id, seen: cp.last_seen_at }, connector(cp), {
+    id: 'cp-' + cp.id,
+    owner: (x) => [x.person_name || 'Unassigned', ' · ', x.card_label || h('span', { class: 'mono', text: x.uid })],
+    idle: 'Connector ' + (connector(cp)?.id || 1),
+    details: (x) => '#/sessions/' + x.id,
+    start: () => startDialog(cp, reload),
+    stop: async (x) => { if (await act(() => post(`/charge-points/${cp.id}/stop`, { session_id: x.id }), 'Stop requested')) reload(); },
+  });
 }
 
 async function startDialog(cp, reload) {

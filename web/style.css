@@ -437,3 +437,8 @@ h1 .mono{font-size:1em}
   .item .btn.small.danger:hover,.menu .danger:hover{background:var(--danger-soft)}
 }
 @media(prefers-reduced-motion:reduce){#view:empty::before{animation-duration:0s}}
+/* the page behind a charging link */
+.solo{display:block}
+.solo #topbar{display:flex}
+.solo #main{max-width:560px;margin-inline:auto;padding-bottom:16px}
+.solo #toasts{bottom:calc(16px + env(safe-area-inset-bottom))}

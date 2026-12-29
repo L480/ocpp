@@ -202,6 +202,9 @@ func (s *Store) DeleteCP(ctx context.Context, id string) error {
 				return err
 			}
 		}
+		if err := s.dropLinks(ctx, tx, `cp_id=?`, id); err != nil {
+			return err
+		}
 		r, err := tx.ExecContext(ctx, `DELETE FROM charge_points WHERE id=?`, id)
 		if err != nil {
 			return err

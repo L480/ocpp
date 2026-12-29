@@ -1,24 +1,11 @@
 // Start hooks of one charger: another system starts a charge with one HTTP call.
-import { h, redraw, get, post, patch, del, act, toast, dialog, confirmBox, field, chip, dt } from './lib.js';
+import { h, redraw, get, post, patch, del, act, toast, dialog, secretDialog, confirmBox, field, chip, dt } from './lib.js';
 
 const WORDS = { started: 'started', already_started: 'already started', busy: 'busy', not_plugged_in: 'not plugged in', card_refused: 'card refused', rejected: 'charger rejected it', offline: 'charger offline', error: 'error' };
 
 async function showToken(hook, token) {
   const cmd = `curl -X POST -H 'Authorization: Bearer ${token}' ${location.origin}/hooks/start/${hook.id}`;
-  const pre = h('pre', { 'data-testid': 'hook-curl', text: cmd });
-  const copy = h('button', { class: 'btn small', 'data-testid': 'hook-copy', text: 'Copy', onclick: async () => {
-    try {
-      await navigator.clipboard.writeText(cmd);
-      toast('Copied');
-    } catch {
-      const r = document.createRange();
-      r.selectNodeContents(pre);
-      getSelection().removeAllRanges();
-      getSelection().addRange(r);
-      toast('Press Ctrl+C to copy');
-    }
-  } });
-  await dialog('Token for ' + hook.name, h('div', { class: 'stack' }, h('p', { text: 'Copy it now, it is not shown again.' }), pre, h('div', { class: 'row end' }, copy)), 'Done', async () => {}, false, null);
+  await secretDialog('Token for ' + hook.name, 'Copy it now, it is not shown again.', cmd, 'hook');
 }
 
 async function editHook(cp, hook, multi, reload) {

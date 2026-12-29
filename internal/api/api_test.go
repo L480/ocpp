@@ -39,6 +39,12 @@ func (f *fakeWB) ApplyRecommended(context.Context, string) ([]ocpp.KeyResult, er
 }
 func (f *fakeWB) SyncList(context.Context, string) (string, error) { return "in sync", nil }
 func (f *fakeWB) NotifyCardsChanged(bool)                          {}
+func (f *fakeWB) StartByLink(context.Context, string, store.Card) (string, error) {
+	return store.HookStarted, nil
+}
+func (f *fakeWB) StopByLink(context.Context, string, store.Card) (string, error) {
+	return store.LinkStopped, nil
+}
 func (f *fakeWB) StartByHook(context.Context, string, int, int64) (string, error) {
 	return store.HookStarted, nil
 }

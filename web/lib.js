@@ -99,6 +99,24 @@ export function dialog(title, body, okText, submit = async () => {}, danger = fa
 
 export const confirmBox = (title, text, okText = 'OK', danger = false, submit) => dialog(title, h('p', { text }), okText, submit, danger);
 
+// shows a text that is not shown again, with a copy button
+export function secretDialog(title, text, secret, id) {
+  const pre = h('pre', { 'data-testid': id + '-secret', text: secret });
+  const copy = h('button', { class: 'btn small', 'data-testid': id + '-copy', text: 'Copy', onclick: async () => {
+    try {
+      await navigator.clipboard.writeText(secret);
+      toast('Copied');
+    } catch {
+      const r = document.createRange();
+      r.selectNodeContents(pre);
+      getSelection().removeAllRanges();
+      getSelection().addRange(r);
+      toast('Press Ctrl+C to copy');
+    }
+  } });
+  return dialog(title, h('div', { class: 'stack' }, h('p', { text }), pre, h('div', { class: 'row end' }, copy)), 'Done', async () => {}, false, null);
+}
+
 export const dt = (iso) => F.datetime(iso, app.tz);
 export const kwh = (wh) => F.kwh(wh) + ' kWh';
 export const eur = (c) => F.euro(c) + ' €';
