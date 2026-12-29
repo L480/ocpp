@@ -379,14 +379,14 @@ h1 .mono{font-size:1em}
 .cards .item .t{font-weight:500}
 .cards>.item>.r{display:flex;flex-wrap:wrap;justify-content:end;gap:4px}
 .cards svg{vertical-align:middle;margin-right:8px;color:var(--muted)}
-.cards .t{padding-left:26px;text-indent:-26px}
+.cards>.item>.t{padding-left:26px;text-indent:-26px}
 .cards>.item{grid-template-columns:1fr auto auto}
 .cards>.item>.s{display:contents}
 .cards>.item>.s>.row{grid-column:3;grid-row:1}
 .cards>.item>.s>span:not(.row),.cards details{grid-column:1/-1}
 @container(width < 560px){
   .identity>.row{grid-area:2/2/auto/-1}
-  .cards .t .mono{display:block;text-indent:0}
+  .cards>.item>.t .mono{display:block;text-indent:0}
   .cards>.item>.r{flex-direction:column;align-items:end}
 }
 .timeline .item{border:0;display:block;padding:0 0 16px 20px;position:relative;font-size:14px}
