@@ -6,7 +6,7 @@ export const statusChip = (s, online) => chip(F.statusText[s] || s || 'Unknown',
 export const connector = (cp) => cp.connectors?.find((k) => k.id === 1) || cp.connectors?.[0];
 
 // cp: name, online, seen, session; c: the connector (status, since)
-// opt: owner(session), idle, title, chip, start(), stop(session), details(session), waiting (text on the disabled button),
+// opt: owner(session), idle, title, chip (false: none), start(), stop(session), details(session), waiting (text on the disabled button),
 // ended (a session that is over but still shown)
 export function chargerPanel(cp, c, opt) {
   const x = cp.session;
@@ -32,6 +32,6 @@ export function chargerPanel(cp, c, opt) {
   return h('div', { class: 'card panel', 'data-testid': opt.id },
     h('div', { class: 'row between' },
       h('div', { class: 'live' }, h('span', { class: 'led ' + (cp.online ? (c?.status === 'Charging' ? 'on pulse' : 'on') : 'off') }), h('b', { text: cp.name }), h('span', { class: 'sub', text: cp.online ? 'online' : 'offline' + (cp.seen ? ', last seen ' + dt(cp.seen) : '') })),
-      opt.chip || (cp.online || c ? statusChip(c && c.status, cp.online) : null)),
+      opt.chip ?? (cp.online || c ? statusChip(c && c.status, cp.online) : null)),
     body);
 }

@@ -163,7 +163,7 @@ with sync_playwright() as pw:
     api("POST", "/charge-points/WB1/start", {"connector": 1, "card_id": card["id"]})
     until(session)
     time.sleep(8)
-    shoot("link", "charge/#" + token, (TILE[0], 340))
+    shoot("link", "charge/#" + token, (TILE[0], 366))
     call("GET", args.control + "/unplug")
     until(lambda: not session())
     api("PATCH", f"/cards/{card['id']}", {"archived": True})
