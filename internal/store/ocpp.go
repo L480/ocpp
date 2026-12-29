@@ -763,6 +763,15 @@ func (s *Store) SweepLostStops(ctx context.Context) (int, error) {
 	return n, err
 }
 
+// LastSession returns the newest session of a connector.
+func (s *Store) LastSession(ctx context.Context, cp string, connector int) (Session, error) {
+	var id int64
+	if err := s.r.QueryRowContext(ctx, `SELECT id FROM sessions WHERE cp_id=? AND connector_id=? AND ignored=0 ORDER BY started_at DESC,id DESC LIMIT 1`, cp, connector).Scan(&id); err != nil {
+		return Session{}, notFound(err)
+	}
+	return s.GetSession(ctx, id)
+}
+
 // RunningSession returns the open session of a connector, if any, as it is shown live: a fresher reading without a
 // transaction id replaces the power and may raise the energy on screen, nothing else.
 func (s *Store) RunningSession(ctx context.Context, cp string, connector int) (Session, bool) {

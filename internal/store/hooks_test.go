@@ -195,7 +195,7 @@ func TestHookRecordAndNoSecretsLogged(t *testing.T) {
 	}
 }
 
-func TestMigrationV1ToV2KeepsSessions(t *testing.T) {
+func TestMigrationFromV1KeepsSessions(t *testing.T) {
 	dir := t.TempDir()
 	loc, _ := time.LoadLocation("Europe/Berlin")
 	all := migrations
@@ -211,9 +211,12 @@ func TestMigrationV1ToV2KeepsSessions(t *testing.T) {
 		t.Fatal(err)
 	}
 	p, _ := s.CreatePerson(ctx, PersonIn{Name: "Anna"})
-	card, err := s.CreateCard(ctx, "04A1B2C3", "", "rfid", p, nil, now.AddDate(-1, 0, 0))
-	if err != nil {
-		t.Fatal(err)
+	const card = 1 // written by hand: the code of today needs the tables of today
+	for _, q := range []string{`INSERT INTO cards(id,uid,kind,person_id,created_at) VALUES(1,'04A1B2C3','digital',?,'2025-03-10T12:00:00Z')`,
+		`INSERT INTO card_owners(uid,person_id,from_at) VALUES('04A1B2C3',?,'2025-03-10T12:00:00Z')`} {
+		if _, err := s.w.Exec(q, p); err != nil {
+			t.Fatal(err)
+		}
 	}
 	o, err := s.StartSession(ctx, StartIn{CP: "CP1", Connector: 1, UID: "04A1B2C3", MeterStart: 100, TS: now, HasTS: true})
 	if err != nil {
@@ -238,6 +241,9 @@ func TestMigrationV1ToV2KeepsSessions(t *testing.T) {
 		t.Fatalf("%+v %v", x, err)
 	}
 	if _, _, err := s.CreateHook(ctx, HookIn{Name: "Car", CP: "CP1", CardID: card}); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := s.SetLink(ctx, card, ""); err != nil {
 		t.Fatal(err)
 	}
 }

@@ -1,6 +1,6 @@
 import { priceDialog, currentPrice } from './prices.js';
 import { icon } from './icons.js';
-import { pagehead, redraw, clear, h, get, post, patch, del, act, toast, dialog, confirmBox, field, menu, chip, empty, kwh, ctkwh, dt, app, F } from './lib.js';
+import { pagehead, redraw, clear, h, get, post, patch, del, act, toast, dialog, secretDialog, confirmBox, field, menu, chip, empty, kwh, ctkwh, dt, app, F } from './lib.js';
 
 async function assignDialog(t, people, reload) {
   const sel = h('select', { 'data-testid': 'as-person' }, people.map((p) => h('option', { value: p.id, text: p.name })));
@@ -42,8 +42,32 @@ async function cardEdit(c, people, reload) {
   if (ok) reload();
 }
 
+// also replaces the link a card already has
+async function createLink(c, reload) {
+  const cps = await act(() => get('/charge-points'));
+  if (!cps) return;
+  if (!cps.length) { toast('Add a charger first.', 'err'); return; }
+  const cp = h('select', { 'data-testid': 'link-charger' }, cps.map((k) => h('option', { value: k.id, text: k.name || k.id })));
+  if (c.link) cp.value = c.link.charge_point;
+  let made;
+  const ok = await dialog(c.link ? 'New charging link?' : 'Create charging link', h('div', { class: 'stack' },
+    h('p', { text: c.link ? 'The old link stops working at once.' : `Whoever has the link can start and stop a charge with “${c.label || c.uid}”, without a login. Nothing else is possible with it.` }),
+    cps.length > 1 ? field('Charger', cp) : null), c.link ? 'New link' : 'Create link', async () => { made = await post(`/cards/${c.id}/link`, { charge_point: cp.value }); });
+  if (!ok) return;
+  await secretDialog('Charging link', 'Copy it now, it is not shown again. A new link replaces it.', `${location.origin}/charge/#${made.token}`, 'link');
+  reload();
+}
+
+const linkItems = (c, reload) => (c.kind !== 'digital' ? [] : [
+  { text: c.link ? 'New charging link' : 'Create charging link', id: 'link-create', onclick: () => createLink(c, reload) },
+  c.link && { text: 'Remove charging link', id: 'link-remove', onclick: async () => {
+    if (await confirmBox('Remove charging link?', 'It stops working at once. The card stays.', 'Remove', true, async () => { await del(`/cards/${c.id}/link`); toast('Removed'); })) reload();
+  } }].filter(Boolean));
+
+const linkText = (c) => (c.link ? 'charging link, ' + (c.link.last_used_at ? 'last used ' + dt(c.link.last_used_at) : 'not used yet') : '');
+
 async function deletePerson(p, reload) {
-  if (await confirmBox('Delete ' + p.name + '?', 'There is no session or statement yet. Cards, prices and start hooks of this person are deleted too.', 'Delete', true, async () => { await del('/people/' + p.id); toast('Deleted'); })) reload();
+  if (await confirmBox('Delete ' + p.name + '?', 'There is no session or statement yet. Cards, prices, start hooks and charging links of this person are deleted too.', 'Delete', true, async () => { await del('/people/' + p.id); toast('Deleted'); })) reload();
 }
 
 async function personEdit(p, reload, extra) {
@@ -121,10 +145,11 @@ function personCard(p, cards, people, reload, extra, def) {
     cards.length ? h('div', { class: 'list cards' }, cards.map((c) => h('div', { class: 'item', 'data-testid': 'card-row' },
       h('span', { class: 't' }, icon('card', 18), c.label || 'Card', ' ', h('span', { class: 'mono sub', text: c.uid })), h('span', { class: 'r' }, c.kind === 'digital' ? chip('digital', 'gray') : null,
         c.status === 'blocked' ? chip('blocked', 'bad') : chip('active', 'ok')),
-      h('span', { class: 's' }, [c.price_e4 != null ? 'own price ' + ctkwh(c.price_e4) : '', c.valid_until ? 'until ' + F.lastDay(c.valid_until, app.tz) : ''].filter(Boolean).join(' · ') || null,
+      h('span', { class: 's' }, [c.price_e4 != null ? 'own price ' + ctkwh(c.price_e4) : '', c.valid_until ? 'until ' + F.lastDay(c.valid_until, app.tz) : '', linkText(c)].filter(Boolean).join(' · ') || null,
         h('span', { class: 'row' }, menu('Actions for ' + (c.label || 'card ' + c.uid), [
           { text: 'Edit', id: 'edit-card', onclick: () => cardEdit(c, people, reload) },
           { text: 'Price', id: 'price-card', onclick: () => priceDialog('Price for ' + (c.label || c.uid), 'card', c.id, viaPerson, reload) },
+          ...linkItems(c, reload),
           { text: c.status === 'blocked' ? 'Unblock' : 'Block', id: 'toggle-card', onclick: async () => { if (await act(() => patch('/cards/' + c.id, { status: c.status === 'blocked' ? 'active' : 'blocked' }))) reload(); } },
           { text: 'Archive', danger: true, onclick: async () => { if (await confirmBox('Archive card?', 'It stops working. Its sessions stay.', 'Archive', true, () => patch('/cards/' + c.id, { archived: true }))) reload(); } }])))))) : h('div', { class: 'row between' }, h('span', { class: 'sub', text: 'No cards yet.' }),
       h('button', { class: 'btn small', text: 'Add card', onclick: () => addCard(p, reload) })));

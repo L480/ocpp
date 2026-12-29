@@ -78,7 +78,7 @@ test('a price start with a time is not treated as midnight', () => {
 
 // pages change the DOM after a request only through redraw() or ui.paint()
 test('no page replaces content on its own', () => {
-  const allowed = { 'sessions.js': 2 }; // inside the paint callback of the list
+  const allowed = { 'sessions.js': 2, 'charge.js': 2 }; // inside the paint callback of the list; the link page is its own app, without routes and fields
   for (const f of readdirSync('web').filter((n) => n.endsWith('.js') && !['lib.js', 'app.js', 'chart.js', 'icons.js'].includes(n))) {
     const src = readFileSync('web/' + f, 'utf8');
     assert.equal((src.match(/innerHTML|outerHTML|insertAdjacentHTML/g) || []).length, 0, f);
@@ -86,6 +86,13 @@ test('no page replaces content on its own', () => {
     assert.equal((src.match(/\bshow\(/g) || []).length, 0, f);
     assert.equal((src.match(/\(done\) =>/g) || []).length, 0, f + ': dialogs run their request inside the dialog');
   }
+});
+
+test('the link page asks the guard before it uses any answer', () => {
+  const src = readFileSync('web/charge.js', 'utf8');
+  const poll = src.slice(src.indexOf('async function poll'), src.indexOf('async function command'));
+  assert.equal((poll.match(/await/g) || []).length, 1);
+  for (const use of ['invalid()', 'state = r.body']) assert.ok(poll.indexOf('ui.ok(t)') < poll.indexOf(use) && poll.lastIndexOf('ui.ok(t)', poll.indexOf(use)) > 0, use);
 });
 
 test('a late redraw of a page the user left does not cancel the new page', () => {
@@ -157,7 +164,7 @@ test('every name a page script uses is defined (a typo only shows when the page 
 
 test('a full car is not shown as a warning', () => {
   assert.equal(statusText.SuspendedEV, 'Car full or paused');
-  const src = readFileSync(new URL('../web/overview.js', import.meta.url), 'utf8');
+  const src = readFileSync(new URL('../web/panel.js', import.meta.url), 'utf8');
   assert.match(src, /SuspendedEV: 'gray'/);
 });
 

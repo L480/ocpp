@@ -53,9 +53,10 @@ A session without a price has `amount_cents: null`. The price is the one valid w
 |---|---|
 | `GET /people`, `POST /people` | `{name, note, email, monthly_email, monthly_limit_wh}` |
 | `PATCH /people/{id}` | Same fields plus `active`, `archived`. Archiving answers 409 while the person has unbilled or running sessions |
-| `DELETE /people/{id}` | Only for a person without any session or statement (`deletable` in `GET /people`), otherwise 409. Their cards, prices and the start hooks that use the cards go too |
+| `DELETE /people/{id}` | Only for a person without any session or statement (`deletable` in `GET /people`), otherwise 409. Their cards, prices and the start hooks and charging links that use the cards go too |
 | `GET /cards`, `POST /cards` | `{uid, label, person_id, valid_until, assign_earlier}`; `valid_until` as a date (`2026-01-31`) is valid through that whole local day, stored as the next local midnight; `assign_earlier` also gives the person the earlier unassigned sessions of this card |
 | `POST /cards/digital` | A card number for remote start from the UI (no physical card) |
+| `POST /cards/{id}/link`, `DELETE /cards/{id}/link` | Create or replace, and remove the [charging link](#charging-links) of a digital card |
 | `PATCH /cards/{id}` | `label`, `person_id`, `status` (`active`/`blocked`), `valid_until`, `archived` |
 | `GET /rejected-tags`, `DELETE /rejected-tags/{uid}` | Unknown cards that were presented |
 | `GET /prices?scope=default\|person\|card&ref=<id>` | Price history of a scope |
@@ -115,6 +116,31 @@ The body is ignored; the caller cannot choose the card or the charger. The route
 * The charger has to report `Preparing` when a car is plugged in without a card. This was tested with the simulator only so far; check it on your charger before relying on a hook.
 * A reverse proxy can expose only `/hooks/` to the caller; its host name must be in `ALLOWED_HOSTS`.
 * Archiving the card or its person keeps the hook listed as broken and calls answer `card_refused`. Deleting the charger deletes its hooks, so their calls answer `401` and a charger added later under the same id does not bring the old tokens back.
+
+## Charging links
+
+Let a person start and stop their own charges from the phone, without a login: *People & cards → ⋯ of a digital card → Create charging link*. The page shows the charger, the energy and cost of the charge until the car is unplugged, and one button.
+
+```
+https://plugkeeper.example.org/charge/#<token>
+```
+
+`POST /cards/{id}/link` creates the link, or replaces it: the old one stops at once. It takes an optional `charge_point` (needed with more than one charger) and answers with the `token`, once; only its hash is stored. `GET /cards` shows the `link` of a card with `last_used_at`.
+A link uses connector 1 and ends when the card moves to another person, is archived or its charger is deleted.
+
+A reverse proxy can expose only `/charge/`: everything a link needs is there, and everything else has to stay behind your login.
+
+The page uses these calls, with `Authorization: Bearer <token>` and no other input. The token is in the fragment of the address, so it is never part of a request line.
+
+| | |
+|---|---|
+| `GET /charge/status` | `charger`, `card`, `online`, `status`, `since`, `session` (`energy_wh`, `power_w`, `duration_s`, `amount_cents`) of this card, `ended` (the same for its charge that is over, until the charger reports that the car is gone), `busy` (another card charges, no details), `refused` (why the card cannot start), `wait_s` (the charger's `ConnectionTimeOut`) |
+| `POST /charge/start` | `200 started` or `already_started`, `409 busy`, `card_refused` or `rejected`, `429 wait` (3 s after a command, 30 s after a start), `503 offline` |
+| `POST /charge/stop` | `200 stopped`, `409 not_running` (also for the session of another card) or `rejected`, `429 wait`, `503 offline` |
+
+Every unknown, replaced or removed token gets the same `401 {"result":"unauthorized"}`. Commands that reach the charger are in the change log of the card (actor `charging link`).
+
+A start does not need a connected car: OCPP has no reliable sign for it, some chargers stay `Available` until a card is used. Without a car the charger gives up after its `ConnectionTimeOut` and the page says that nothing started.
 
 ## Email and notifications
 

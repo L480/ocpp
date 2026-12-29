@@ -1,6 +1,6 @@
 import { tabs, redraw, h, get, post, patch, put, del, act, toast, dialog, confirmBox, field, menu, chip, empty, dt } from './lib.js';
 import { icon } from './icons.js';
-import { connector, statusChip } from './overview.js';
+import { connector, statusChip } from './panel.js';
 import { chargerURL } from './format.mjs';
 import { hooksCard } from './hooks.js';
 

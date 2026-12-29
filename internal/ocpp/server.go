@@ -28,6 +28,8 @@ type Server struct {
 	PingTimeout time.Duration // default 10 s
 	CallTimeout time.Duration // default 30 s
 	HookHold    time.Duration // default 60 s: a second start hook call for the same connector sends nothing
+	LinkHold    time.Duration // default 30 s: no second start by a charging link
+	LinkPause   time.Duration // default 3 s: no second command by a charging link
 
 	mu      sync.Mutex
 	conns   map[string]*conn
@@ -54,6 +56,12 @@ func (s *Server) init() {
 	}
 	if s.HookHold == 0 {
 		s.HookHold = 60 * time.Second
+	}
+	if s.LinkHold == 0 {
+		s.LinkHold = linkHold
+	}
+	if s.LinkPause == 0 {
+		s.LinkPause = linkPause
 	}
 }
 

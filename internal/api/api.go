@@ -34,6 +34,8 @@ type Wallbox interface {
 	SyncList(ctx context.Context, cp string) (string, error)
 	NotifyCardsChanged(blocked bool)
 	StartByHook(ctx context.Context, cp string, connector int, cardID int64) (string, error)
+	StartByLink(ctx context.Context, cp string, card store.Card) (string, error)
+	StopByLink(ctx context.Context, cp string, card store.Card) (string, error)
 }
 
 type Server struct {
@@ -63,6 +65,9 @@ func (s *Server) Handler() http.Handler {
 	})
 	mux.HandleFunc("GET /metrics", s.metrics)
 	mux.HandleFunc("POST /hooks/start/{id}", s.hookStart)
+	links := s.linkHandler()
+	mux.Handle("GET /charge/", links)
+	mux.Handle("POST /charge/", links)
 	h := func(method, path string, f handler) { mux.HandleFunc(method+" /api/v1"+path, s.wrap(f)) }
 	h("GET", "/meta", s.meta)
 	h("GET", "/overview", s.overview)
@@ -80,6 +85,8 @@ func (s *Server) Handler() http.Handler {
 	h("POST", "/cards", s.createCard)
 	h("POST", "/cards/digital", s.createDigital)
 	h("PATCH", "/cards/{id}", s.patchCard)
+	h("POST", "/cards/{id}/link", s.createLink)
+	h("DELETE", "/cards/{id}/link", s.deleteLink)
 	h("GET", "/rejected-tags", s.rejectedTags)
 	h("DELETE", "/rejected-tags/{uid}", s.dismissTag)
 	h("GET", "/prices", s.prices)

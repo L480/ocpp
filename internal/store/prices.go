@@ -283,7 +283,7 @@ func sameE4(a, b *int64) bool {
 func (s *Store) ResolveCard(ctx context.Context, v string) (Card, error) {
 	v = NormUID(v)
 	byUID := func() (Card, error) {
-		return scanCard(s.r.QueryRowContext(ctx, `SELECT `+cardCols+` FROM cards c JOIN people p ON p.id=c.person_id WHERE c.uid=?`, v))
+		return scanCard(s.r.QueryRowContext(ctx, `SELECT `+cardCols+cardFrom+` WHERE c.uid=?`, v))
 	}
 	digits := v != ""
 	for _, r := range v {

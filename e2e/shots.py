@@ -91,11 +91,12 @@ if not api("GET", "/statements"):
 def live(route):
     r = route.fetch()
     d = r.json()
-    for cp in d.get("charge_points", []):
+    for cp in d.get("charge_points", [d]):
         x = cp.get("session")
         if x:
             x["duration_s"], x["energy_wh"] = 47 * 60 + 12, 8240
             x["power_w"] = x.get("power_w") or 10900
+            x["amount_cents"] = round(x["energy_wh"] * 2890 / 100000)
     route.fulfill(response=r, json=d)
 
 
@@ -122,7 +123,8 @@ def shoot(name, path, size, tile=False):
         ctx = b.new_context(viewport={"width": size[0], "height": size[1]}, color_scheme=scheme, locale="en-GB",
                             timezone_id="Europe/Berlin", device_scale_factor=2)
         pg = ctx.new_page()
-        pg.route("**/api/v1/overview", live)
+        for url in ("**/api/v1/overview", "**/charge/status"):
+            pg.route(url, live)
         pg.goto(BASE + "/" + path)
         pg.wait_for_load_state("networkidle")
         if tile:  # only the content, without the bars at the top and bottom
@@ -154,6 +156,17 @@ with sync_playwright() as pw:
     shoot("hero", "#/", (1280, 860))
     call("GET", args.control + "/unplug")
     until(lambda: not session())
+    # the page behind a charging link
+    card = api("POST", "/cards/digital", {"person_id": people["Anna"], "label": "Anna's phone"})
+    token = api("POST", f"/cards/{card['id']}/link", {})["token"]
+    call("GET", args.control + "/plug")
+    api("POST", "/charge-points/WB1/start", {"connector": 1, "card_id": card["id"]})
+    until(session)
+    time.sleep(8)
+    shoot("link", "charge/#" + token, (TILE[0], 340))
+    call("GET", args.control + "/unplug")
+    until(lambda: not session())
+    api("PATCH", f"/cards/{card['id']}", {"archived": True})
     shoot("sessions", "#/sessions", TILE, tile=True)
     ben = next(s for s in api("GET", "/statements") if s["person_name"] == "Ben" and s["status"] == "open")
     shoot("statement", f"#/billing/{ben['id']}", TILE, tile=True)
