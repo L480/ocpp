@@ -23,7 +23,7 @@ RFID cards, a gapless charging log, price history and a REST API. One container,
 
 Every session is stored before the charger gets its answer. Outages, restarts and repeated messages never lose or double an energy reading.
 
-<br clear="both">
+<br clear="both"><br>
 
 <picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/cards-dark.png"><img align="left" width="54%" src="docs/assets/cards-light.png" alt="People and their cards, with an unknown card that can be assigned"></picture>
 
@@ -31,7 +31,7 @@ Every session is stored before the charger gets its answer. Outages, restarts an
 
 Hold a new card to the reader and assign it with one click. Unknown cards don't charge, and a person can have a monthly kWh limit.
 
-<br clear="both">
+<br clear="both"><br>
 
 <picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/statement-dark.png"><img align="right" width="54%" src="docs/assets/statement-light.png" alt="A cost statement with five sessions, the price per kWh and the total"></picture>
 
@@ -39,7 +39,7 @@ Hold a new card to the reader and assign it with one click. Unknown cards don't 
 
 A statement per person with every session and the price that was valid on that day. Mark it as paid when the money is there.
 
-<br clear="both">
+<br clear="both"><br>
 
 <img align="left" width="54%" src="docs/assets/email.png" alt="The monthly email with the statement as a table">
 
@@ -47,7 +47,7 @@ A statement per person with every session and the price that was valid on that d
 
 Once a month everybody gets their statement by email, on the day you choose and in your own words if you like ([docs/email.md](docs/email.md)).
 
-<br clear="both">
+<br clear="both"><br>
 
 ### And behind it
 
