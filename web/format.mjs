@@ -83,6 +83,9 @@ export const stopReason = {
   UnlockCommand: 'connector unlocked', Other: 'other',
 };
 
+// SuspendedEV is the normal end of every charge until the car is unplugged, so it must not look like a fault
+export const statusText = { SuspendedEV: 'Car full or paused', SuspendedEVSE: 'Paused by charger' };
+
 // value for <input type="datetime-local"> in the given zone; with seconds when asked (step="1" inputs)
 export function toLocalInput(iso, tz, seconds = false) {
   if (!iso) return '';

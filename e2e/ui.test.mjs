@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { createGuard } from '../web/guard.mjs';
-import { formDiff, sessionPatch, signedKwh, isLocalMidnight, chargerURL } from '../web/format.mjs';
+import { formDiff, sessionPatch, signedKwh, isLocalMidnight, chargerURL, statusText } from '../web/format.mjs';
 
 test('a redraw of a page the user left is dropped', () => {
   const g = createGuard();
@@ -153,4 +153,10 @@ test('every name a page script uses is defined (a typo only shows when the page 
   const fn = /function personCard\(([^)]*)\) \{([\s\S]*?)\n\}\n/.exec(src);
   assert.ok(fn);
   assert.ok(!/changed: draw/.test(fn[2]), 'personCard has no draw, its redraw is called reload');
+});
+
+test('a full car is not shown as a warning', () => {
+  assert.equal(statusText.SuspendedEV, 'Car full or paused');
+  const src = readFileSync(new URL('../web/overview.js', import.meta.url), 'utf8');
+  assert.match(src, /SuspendedEV: 'gray'/);
 });

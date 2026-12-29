@@ -2,7 +2,7 @@ import { icon } from './icons.js';
 import { pagehead, measured, tile, monthName, redraw, h, get, post, act, toast, dialog, confirmBox, field, chip, empty, kwh, eur, dt, F } from './lib.js';
 import { personColor, monthsChart } from './chart.js';
 
-export const statusChip = (s, online) => chip(s || 'Unknown', !online ? 'gray' : { Available: 'ok', Charging: 'ok', Preparing: '', SuspendedEV: 'warn', SuspendedEVSE: 'warn', Finishing: '', Faulted: 'bad', Unavailable: 'gray' }[s] || 'gray');
+export const statusChip = (s, online) => chip(F.statusText[s] || s || 'Unknown', !online ? 'gray' : { Available: 'ok', Charging: 'ok', Preparing: '', SuspendedEV: 'gray', SuspendedEVSE: 'warn', Finishing: '', Faulted: 'bad', Unavailable: 'gray' }[s] || 'gray');
 
 export const connector = (cp) => cp.connectors?.find((k) => k.id === 1) || cp.connectors?.[0];
 
