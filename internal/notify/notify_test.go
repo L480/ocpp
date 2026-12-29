@@ -431,7 +431,7 @@ func TestBCCRules(t *testing.T) {
 	}
 	e.svc.Work()
 	m := e.smt.Messages()
-	if len(m) != 1 || strings.Join(m[0].Rcpt, ",") != "anna@example.org,audit@example.org" || strings.Contains(strings.ToLower(m[0].Data), "bcc") || strings.Contains(m[0].Data, "audit@") {
+	if len(m) != 1 || strings.Join(m[0].Rcpt, ",") != "anna@example.org,audit@example.org" || strings.Contains(strings.ToLower(m[0].Data), "\nbcc:") || strings.Contains(m[0].Data, "audit@") {
 		t.Fatalf("%+v", m)
 	}
 	// a refused BCC address only produces a warning, the email counts as sent

@@ -220,5 +220,5 @@ export function measured(value, id) {
 
 export function tile(label, value, sub, id) {
   return h('div', { class: 'card tile' }, h('span', { class: 'label', text: label }),
-    measured(value, id), sub && h('div', { class: 'sub', text: sub }));
+    measured(value, id), sub && h('div', { class: 'sub' }, sub));
 }
