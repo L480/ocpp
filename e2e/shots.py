@@ -7,7 +7,7 @@ and run (needs playwright and pillow)
 """
 import argparse, datetime, email, email.policy, html, io, json, threading, time, urllib.request
 from http.server import BaseHTTPRequestHandler, HTTPServer
-from PIL import Image
+from PIL import Image, ImageDraw
 from playwright.sync_api import sync_playwright
 
 ap = argparse.ArgumentParser()
@@ -99,33 +99,36 @@ def live(route):
     route.fulfill(response=r, json=d)
 
 
-def save(png, name):
-    """Keeps the 256 most used colours exactly: enough for a flat UI and a third of the size (Pillow's quantize shifts white)."""
+def save(png, name, line):
+    """Rounded corners and a thin border, then the 256 most used colours exactly: a third of the size (Pillow's quantize shifts white)."""
     img = Image.open(io.BytesIO(png)).convert("RGB")
-    colours = [c for _, c in sorted(img.getcolors(img.width * img.height), reverse=True)]
+    w, h = img.size
+    ImageDraw.Draw(img).rounded_rectangle((0, 0, w - 1, h - 1), RADIUS, outline=line, width=2)
+    mask = Image.new("L", (w * 4, h * 4))
+    ImageDraw.Draw(mask).rounded_rectangle((0, 0, w * 4 - 1, h * 4 - 1), RADIUS * 4, fill=255)
+    img.putalpha(mask.resize((w, h), Image.Resampling.LANCZOS))
+    colours = [c for _, c in sorted(img.getcolors(w * h), reverse=True)]
     top = colours[:256]
     index = {c: i for i, c in enumerate(top)}
     for c in colours[256:]:
         index[c] = min(range(len(top)), key=lambda i: sum((x - y) ** 2 for x, y in zip(c, top[i])))
     out = Image.frombytes("P", img.size, bytes(index[c] for c in img.getdata()))
-    out.putpalette([v for c in top for v in c])
-    out.save(f"{args.out}/{name}.png", optimize=True)
+    out.putpalette([v for c in top for v in c[:3]])
+    out.save(f"{args.out}/{name}.png", optimize=True, transparency=bytes(c[3] for c in top))
 
 
-def shoot(name, path, size, scale=2, mobile=False, tile=False, prepare=None, schemes=("light", "dark")):
-    for scheme in schemes:
+def shoot(name, path, size, tile=False):
+    for scheme in ("light", "dark"):
         ctx = b.new_context(viewport={"width": size[0], "height": size[1]}, color_scheme=scheme, locale="en-GB",
-                            timezone_id="Europe/Berlin", device_scale_factor=scale, is_mobile=mobile)
+                            timezone_id="Europe/Berlin", device_scale_factor=2)
         pg = ctx.new_page()
         pg.route("**/api/v1/overview", live)
         pg.goto(BASE + "/" + path)
         pg.wait_for_load_state("networkidle")
         if tile:  # only the content, without the bars at the top and bottom
             pg.evaluate("for (const id of ['topbar', 'tabbar']) document.getElementById(id).style.display = 'none'")
-        if prepare:
-            prepare(pg)
         pg.wait_for_timeout(1500)
-        save(pg.screenshot(), f"{name}-{scheme}")
+        save(pg.screenshot(), f"{name}-{scheme}", LINE[scheme])
         ctx.close()
 
 
@@ -141,7 +144,7 @@ def session():
     return api("GET", "/overview")["charge_points"][0].get("session")
 
 
-PHONE, TILE = (390, 844), (600, 514)
+TILE, RADIUS, LINE = (600, 514), 24, {"light": "#d6e4ea", "dark": "#1d3640"}
 with sync_playwright() as pw:
     b = pw.chromium.launch()
     # a charge in progress
@@ -149,13 +152,8 @@ with sync_playwright() as pw:
         call("GET", args.control + "/plug?uid=04A1B2C3")
         time.sleep(8)
     shoot("hero", "#/", (1280, 860))
-    shoot("phone-overview", "#/", PHONE, mobile=True)
     call("GET", args.control + "/unplug")
     until(lambda: not session())
-    shoot("phone-start", "#/", PHONE, mobile=True, prepare=lambda pg: pg.get_by_test_id("start").click())
-    longest = max(api("GET", "/sessions?limit=30")["items"], key=lambda x: x["duration_s"] or 0)
-    shoot("phone-session", f"#/sessions/{longest['id']}", PHONE, mobile=True)
-
     shoot("sessions", "#/sessions", TILE, tile=True)
     ben = next(s for s in api("GET", "/statements") if s["person_name"] == "Ben" and s["status"] == "open")
     shoot("statement", f"#/billing/{ben['id']}", TILE, tile=True)
@@ -172,6 +170,6 @@ with sync_playwright() as pw:
       <div style="background:#fff;border-radius:10px;padding:20px 24px;height:{TILE[1] - 72}px">
       <div style="border-bottom:1px solid #d6e4ea;padding-bottom:12px;color:#4a6270"><b style="font-size:19px;color:#0b2a36">{html.escape(msg["Subject"])}</b>{head}</div>
       {msg.get_body(("html",)).get_content()}</div></body>""")
-    save(pg.screenshot(), "email")
+    save(pg.screenshot(), "email", LINE["light"])
     b.close()
 print("done")
