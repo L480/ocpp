@@ -8,6 +8,7 @@ Please report it privately through GitHub: *Security → Report a vulnerability*
 
 The UI and API have **no login of their own**. Run them behind a reverse proxy or access gateway that authenticates people (for example Cloudflare Access, oauth2-proxy, Authelia),
 or publish the port only on `127.0.0.1` / your LAN. The first request that gets through is trusted completely.
+`docker-compose.yml` publishes it on every address of the host, which is meant for a machine in a home network. On a host with a public address change it to `127.0.0.1:8080:8080` first; published Docker ports bypass ufw.
 
 * **Whoever reaches the UI can send email through your SMTP account**, to any address, with text they choose (*Send test email*, email templates, notification channels).
 * **Webhook channels can call any `http`/`https` address the container can reach, including your LAN.** That is deliberate (Home Assistant, ntfy and friends live there), so only give the UI to people you would also give that to.

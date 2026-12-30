@@ -15,6 +15,16 @@ RFID cards, a gapless charging log, price history and a REST API. One container,
   <img src="docs/assets/hero-light.png" alt="The overview with the running charge, this month and the energy per month">
 </picture>
 
+## Quick start
+
+```sh
+docker compose -f https://github.com/L480/plugkeeper.git up -d
+```
+
+Open `http://<server-ip>:8080`, add your charger and enter the URL it shows you.
+
+<sub>The UI has no login: everyone in your network can use it, never expose it to the internet ([Security](#security)).</sub>
+
 ## What you get
 
 <picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/sessions-dark.png"><img align="right" width="54%" src="docs/assets/sessions-light.png" alt="List of charging sessions with person, card, energy, duration and cost"></picture>
@@ -65,32 +75,15 @@ Once a month everybody gets their statement by email, on the day you choose and 
 - **Charging links** have a path of their own, the only one that has to be reachable without your login ([docs/api.md](docs/api.md#charging-links)).
 - **Start hooks**: another system starts a charge with one HTTP call and a token that can only use one card on one connector ([docs/api.md](docs/api.md#start-hooks)).
 - **Notifications and metrics**: email or signed webhook ([docs/notifications.md](docs/notifications.md)), Prometheus [metrics](docs/metrics.md).
+- **Vendor neutral**: plain OCPP 1.6, tested with a Vestel EVC04 ([docs/ocpp.md](docs/ocpp.md)). Coming from another service? See [docs/migration.md](docs/migration.md).
 - **Small and phone-friendly**: a 20 MB image that idles under 10 MB RAM, a UI for desktop and phone, light and dark.
 
 <sub>All pictures show fictional demo data.</sub>
 
-## Quick start
+## Settings and updates
 
-```yaml
-services:
-  plugkeeper:
-    image: ghcr.io/l480/plugkeeper:latest
-    restart: unless-stopped
-    ports: ["127.0.0.1:8080:8080", "8887:8887"]   # UI behind your login, charger port on the LAN
-    environment:
-      TZ: Europe/Berlin
-      ALLOWED_HOSTS: plugkeeper.example.org   # host names with a dot must be listed (blocks DNS rebinding); IPs and short names like plugkeeper work without
-    volumes: ["plugkeeper-data:/data"]
-    read_only: true
-    cap_drop: [ALL]
-volumes: { plugkeeper-data: }
-```
-
-Save it as `/opt/plugkeeper/compose.yaml`, run `docker compose up -d` from that directory and open <http://127.0.0.1:8080>. Add your charger under *Settings → Charger*, people and cards under *People & cards* and the default price under *Settings → Prices*. Then enter in the charger:
-server URL `ws://<host>:8887`, charge point id `WB1` (whatever you added) and no password (or the one you set in the UI).
-A charger without a field for the id takes it as part of the URL instead: `ws://<host>:8887/WB1`.
-
-Tested with a Vestel EVC04. Coming from another service? See [docs/migration.md](docs/migration.md), charger details in [docs/ocpp.md](docs/ocpp.md).
+Email, time zone and host names are set in [docker-compose.yml](docker-compose.yml): download it, edit it and run `docker compose up -d` next to it. Your data stays.
+To update, run the same command again with `--pull always` at the end.
 
 ## API
 
@@ -124,7 +117,7 @@ It plays a charger with six months of history; add `WB1` and the cards in the UI
 
 ## Security
 
-- The UI and API have **no login**: put them behind your own access layer (SSO proxy, VPN). Whoever reaches them can send email through your SMTP account.
+- The UI and API have **no login**, and `docker-compose.yml` opens them to your whole network. For anything beyond that put them behind your own access layer (SSO proxy, VPN) and publish the port as `127.0.0.1:8080:8080`: Docker bypasses host firewalls like ufw. Whoever reaches them can send email through your SMTP account.
 - The charger port speaks plain `ws://`: keep it on your LAN, never forward it to the internet. Threat model: [SECURITY.md](SECURITY.md).
 
 ## License
