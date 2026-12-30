@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { createGuard } from '../web/guard.mjs';
-import { formDiff, sessionPatch, signedKwh, isLocalMidnight, chargerURL, statusText, powerSeconds, chargingSeconds } from '../web/format.mjs';
+import { currentRule, currentOptions, pausedBySchedule, phaseRows, scheduleText, formDiff, sessionPatch, signedKwh, isLocalMidnight, chargerURL, statusText, powerSeconds, chargingSeconds } from '../web/format.mjs';
 
 test('a redraw of a page the user left is dropped', () => {
   const g = createGuard();
@@ -200,4 +200,60 @@ test('the charging time leaves out the pauses of a session', () => {
   assert.equal(chargingSeconds(session(60, [], 5000)), 3600);
   assert.equal(chargingSeconds(session(60, [], 0)), 0);
   assert.equal(chargingSeconds(session(60, [[30, -1]], 5000)), 3600);
+});
+
+test('a card gets the lowest of its default and both maxima', () => {
+  assert.deepEqual(currentRule(null, null, null), { highest: 32, default: null });
+  assert.deepEqual(currentRule(16, 10, null), { highest: 16, default: 10 });
+  assert.deepEqual(currentRule(16, null, 12), { highest: 12, default: 12 });
+  assert.deepEqual(currentRule(null, 20, 16), { highest: 16, default: 16 });
+  assert.deepEqual(currentRule(null, null, 63), { highest: 63, default: 63 });
+  assert.deepEqual(currentRule(40, null, null), { highest: 32, default: 32 });
+});
+
+test('the current select offers the default, the highest down to 6 A, and shows a pause', () => {
+  const o = currentOptions({ highest: 16, default: 10, chosen: null });
+  assert.equal(o.selected, '');
+  assert.deepEqual(o.options.slice(0, 3).map((x) => x.text), ['Default (10 A)', '16 A', '15 A']);
+  assert.equal(o.options.at(-1).text, '6 A');
+  assert.equal(o.options.length, 12);
+  assert.equal(currentOptions({ highest: 32, default: null, chosen: null }).options[0].text, 'No limit');
+  const p = currentOptions({ highest: 16, default: 10, chosen: 0 });
+  assert.equal(p.selected, '0');
+  assert.equal(p.options.at(-1).text, 'Paused');
+  const low = currentOptions({ highest: 12, default: null, chosen: 16 }); // the maximum was lowered later
+  assert.equal(low.selected, '16');
+  assert.equal(low.options[1].text, '16 A');
+});
+
+test('paused by the schedule is not a pause the user asked for', () => {
+  const base = { limit: 0, chosen: null, schedule: { from: '22:00', to: '06:00' }, ignore_schedule: false };
+  assert.equal(pausedBySchedule(base), true);
+  assert.equal(pausedBySchedule({ ...base, chosen: 0 }), false);
+  assert.equal(pausedBySchedule({ ...base, ignore_schedule: true }), false);
+  assert.equal(pausedBySchedule({ ...base, limit: 10 }), false);
+  assert.equal(pausedBySchedule({ ...base, schedule: null }), false);
+  assert.equal(pausedBySchedule(undefined), false);
+  assert.equal(pausedBySchedule({ ...base, state: 'rejected' }), false); // the car keeps charging
+  assert.equal(scheduleText(base.schedule), '22:00 to 06:00');
+});
+
+const phased = {
+  phases: [{ phase: 'L1', current_ma: 16100, voltage_mv: 229400 }, { phase: 'L2', current_ma: 16000, voltage_mv: null }, { phase: 'L3', current_ma: null, voltage_mv: 231000 }],
+  meter_values: [{ current_ma: [15800, 16300, null], voltage_mv: [226000, null, 233000] }, { current_ma: [16100, 16000, null], voltage_mv: [229400, null, 231000] }],
+};
+
+test('phase rows of a running charge show now and the peak', () => {
+  const r = phaseRows(phased, true);
+  assert.deepEqual(r[0], { phase: 'L1', main: '16.1 A · 229 V', small: 'up to 16.1 A · 226 to 229 V' });
+  assert.equal(r[1].main, '16.0 A');
+  assert.equal(r[1].small, 'up to 16.3 A');
+  assert.deepEqual([r[2].main, r[2].small], ['231 V', '231 to 233 V']);
+});
+
+test('phase rows of a finished charge show the peak and the voltage range', () => {
+  const r = phaseRows(phased, false);
+  assert.deepEqual(r[0], { phase: 'L1', main: 'up to 16.1 A', small: '226 to 229 V' });
+  assert.deepEqual(r[2], { phase: 'L3', main: '–', small: '231 to 233 V' });
+  assert.deepEqual(phaseRows({}, true), []);
 });

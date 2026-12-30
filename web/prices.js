@@ -10,9 +10,9 @@ export async function render(root) {
   await drawDefault(box);
   await redraw(root, 'page', true, async () => null, () => [
     tabs('Settings', 'prices'), box,
-    h('p', { class: 'sub' }, 'A person or a single card can have its own price: choose Price in its menu under ', h('a', { href: '#/people', text: 'People & cards' }), '.'),
+    h('p', { class: 'sub' }, 'People and cards can have a custom price. Choose Price in their menu under ', h('a', { href: '#/people', text: 'People & cards' }), '.'),
     h('div', { class: 'card', 'data-testid': 'currency' }, h('h2', { text: 'Currency' }),
-      h('div', { class: 'row between' }, h('span', {}, `${app.currency.name} (${app.currency.code})`, h('div', { class: 'sub', text: `Amounts look like ${money(633)}, prices are in ${app.currency.unit}.` })),
+      h('div', { class: 'row between' }, h('span', {}, `${app.currency.name} (${app.currency.code})`, h('div', { class: 'sub', text: `Amounts are shown as ${money(633)}, prices in ${app.currency.unit}.` })),
         h('button', { class: 'btn', 'data-testid': 'currency-change', text: 'Change', onclick: () => currencyDialog(() => render(root)) })))]);
 }
 
@@ -21,7 +21,7 @@ async function currencyDialog(reload) {
   if (!c) return;
   const sel = h('select', { 'data-testid': 'currency-select' }, c.currencies.map((k) => h('option', { value: k.code, text: `${k.name} (${k.code})`, selected: k.code === c.code })));
   const ok = await dialog('Change currency', h('div', { class: 'stack' }, field('Currency', sel),
-    h('p', { class: 'sub', text: 'Nothing is converted: prices, sessions and statements keep their numbers and show the new currency, older ones too.' })), 'Save', async () => {
+    h('p', { class: 'sub', text: 'Amounts are not converted. All prices, sessions and statements, including older ones, keep their numbers and show the new currency.' })), 'Save', async () => {
     app.currency = await put('/currency', { code: sel.value });
     toast('Currency saved');
   });
@@ -35,9 +35,9 @@ async function savePrice(b) {
   if (b.valid_from < today()) {
     const pv = await post('/prices?dry_run=1', b);
     const msg = pv.changed
-      ? `${pv.changed} unbilled session${pv.changed > 1 ? 's' : ''} will be recalculated: ${money(pv.old_cents)} becomes ${money(pv.new_cents)}. Sessions on statements never change.`
-      : 'No unbilled session is affected. Sessions on statements never change.';
-    if (!await confirmBox('Price starts in the past', msg, 'Save price', false, () => post('/prices', b))) return false;
+      ? `${pv.changed} unbilled session${pv.changed > 1 ? 's' : ''} will be recalculated: ${money(pv.old_cents)} becomes ${money(pv.new_cents)}. Sessions on a statement never change.`
+      : 'No unbilled sessions are affected. Sessions on a statement never change.';
+    if (!await confirmBox('This price starts in the past', msg, 'Save price', false, () => post('/prices', b))) return false;
   } else await post('/prices', b);
   toast('Price saved');
   return true;
@@ -45,7 +45,7 @@ async function savePrice(b) {
 
 function inputs() {
   return {
-    price: h('input', { inputmode: 'decimal', placeholder: '34,36', 'data-testid': 'price-input', 'data-keep': 'price-input' }),
+    price: h('input', { inputmode: 'decimal', placeholder: '34.36', 'data-testid': 'price-input', 'data-keep': 'price-input' }),
     from: h('input', { type: 'date', value: today(), 'data-testid': 'price-from', 'data-keep': 'price-from' }),
     label: h('input', { placeholder: 'e.g. New supplier', maxlength: 80, 'data-testid': 'price-label', 'data-keep': 'price-label' }),
   };
@@ -55,7 +55,7 @@ function inputs() {
 function history(l, scope, again) {
   const end = (p) => (p.valid_to ? F.dateOnly(new Date(Date.parse(p.valid_to) - 1000).toISOString(), app.tz) : 'now');
   return h('div', { class: 'list' }, l.map((p) => h('div', { class: 'item', 'data-testid': 'price-row' },
-    h('span', { class: 't' }, `${F.dateOnly(p.valid_from, app.tz)} – ${end(p)}`), h('span', { class: 'r num', text: p.price_e4 == null ? 'no override' : perKwh(p.price_e4) }),
+    h('span', { class: 't' }, `${F.dateOnly(p.valid_from, app.tz)} – ${end(p)}`), h('span', { class: 'r num', text: p.price_e4 == null ? 'no custom price' : perKwh(p.price_e4) }),
     h('span', { class: 's' }, p.label || '',
       h('span', { class: 'row' },
         h('button', { class: 'btn small', text: 'Edit', onclick: () => edit(p, scope, again) }),
@@ -67,7 +67,7 @@ function drawDefault(box) {
     const price = currentPrice(l), f = inputs();
     return [
       h('div', { class: 'card' }, h('h2', { text: 'Default price' }),
-        h('p', { class: 'sub', text: 'Used when neither the person nor the card has its own price. Old sessions keep the price that was valid when they started.' }),
+        h('p', { class: 'sub', text: 'Used when neither the person nor the card has a custom price. Sessions keep the price that applied when they started.' }),
         price ? h('div', { class: 'row' }, measured(perKwh(price.price_e4)),
           h('span', { class: 'sub' }, 'since ' + F.dateOnly(price.valid_from, app.tz) + (price.label ? ' · ' + price.label : ''))) : null,
         l.length ? history(l, 'default', draw) : empty('No price yet.')),
@@ -75,7 +75,7 @@ function drawDefault(box) {
         inlineForm([field(`New price (${app.currency.unit})`, f.price), field('Valid from', f.from), field('Label', f.label)],
           h('button', { class: 'btn primary', 'data-testid': 'price-save', text: 'Add price', onclick: async () => {
             const e4 = F.parsePriceCt(f.price.value);
-            if (e4 == null) { toast(`Enter the price like 34,36 (${app.currency.unit})`, 'err'); return; }
+            if (e4 == null) { toast(`Enter the price as a number, for example 34.36 (${app.currency.unit})`, 'err'); return; }
             if (await act(() => savePrice({ scope: 'default', ref_id: 0, price_e4: e4, valid_from: f.from.value, label: f.label.value }))) { clear(...Object.values(f)); draw(); }
           } })))];
   });
@@ -91,7 +91,7 @@ export async function priceDialog(title, scope, ref, inherit, reload) {
   const draw = () => redraw(box, 'prices-' + scope + ref, true, () => get(`/prices?scope=${scope}&ref=${ref}`), (l) => {
     own = l.length > 0 && l[0].price_e4 != null;
     return [
-      currentPrice(l)?.price_e4 == null ? h('p', { class: 'sub', text: `Now ${other} applies.` }) : null,
+      currentPrice(l)?.price_e4 == null ? h('p', { class: 'sub', text: `Currently using ${other}.` }) : null,
       l.length ? history(l, scope, () => { changed = true; return draw(); }) : null,
       h('div', { class: 'form separate' }, field(`New price (${app.currency.unit})`, f.price), field('Valid from', f.from), field('Label', f.label)),
       own ? h('p', { class: 'sub', text: `Leave the price empty to go back to ${other}.` }) : null];
@@ -99,7 +99,7 @@ export async function priceDialog(title, scope, ref, inherit, reload) {
   if (!await act(draw)) return;
   const saved = await dialog(title, box, 'Add price', async () => {
     const e4 = F.parsePriceCt(f.price.value), ends = own && f.price.value.trim() === '';
-    if (e4 == null && !ends) throw new Error('Enter the price like 34,36');
+    if (e4 == null && !ends) throw new Error('Enter the price as a number, for example 34.36');
     return savePrice({ scope, ref_id: ref, price_e4: ends ? null : e4, valid_from: f.from.value, label: f.label.value });
   }, false, 'Close');
   if (saved || changed) reload();
@@ -116,10 +116,10 @@ async function edit(p, scope, again) {
   const price = h('input', { value: p.price_e4 == null ? '' : F.ct(p.price_e4), inputmode: 'decimal', placeholder: app.currency.unit });
   const from = h('input', { type: midnight ? 'date' : 'datetime-local', step: midnight ? null : 1, value: origFrom });
   const label = h('input', { value: p.label, maxlength: 80 });
-  const ok = await dialog('Edit price entry', h('div', { class: 'stack' }, field(`Price (${app.currency.unit})`, price, scope !== 'default' ? 'Empty ends the override' : ''), field('Valid from', from), field('Label', label),
-    h('p', { class: 'sub', text: 'Billed sessions keep their frozen price.' })), 'Save', async () => {
+  const ok = await dialog('Edit price entry', h('div', { class: 'stack' }, field(`Price (${app.currency.unit})`, price, scope !== 'default' ? 'Leave empty to end the custom price' : ''), field('Valid from', from), field('Label', label),
+    h('p', { class: 'sub', text: 'Sessions that are already billed keep their price.' })), 'Save', async () => {
     const e4 = price.value.trim() === '' && scope !== 'default' ? null : F.parsePriceCt(price.value);
-    if (e4 === null && price.value.trim() !== '' || price.value.trim() === '' && scope === 'default') throw new Error('Enter the price like 34,36');
+    if (e4 === null && price.value.trim() !== '' || price.value.trim() === '' && scope === 'default') throw new Error('Enter the price as a number, for example 34.36');
     const when = !midnight && from.value.length === 16 ? from.value + ':00' : from.value;
     const diff = F.formDiff({ price_e4: p.price_e4, valid_from: origFrom, label: p.label }, { price_e4: e4, valid_from: when, label: label.value });
     if (diff.valid_from !== undefined && !midnight) diff.valid_from = F.fromLocalInput(when, app.tz, p.valid_from);

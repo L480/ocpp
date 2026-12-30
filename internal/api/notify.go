@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/L480/plugkeeper/internal/mail"
+	"github.com/L480/plugkeeper/internal/email"
 	"github.com/L480/plugkeeper/internal/notify"
 	"github.com/L480/plugkeeper/internal/store"
 )
@@ -109,8 +109,8 @@ func (s *Server) emailDryRun(r *http.Request) (any, error) {
 
 func (s *Server) emailTemplate(r *http.Request) (any, error) {
 	m := notify.LoadEmailSettings(r.Context(), s.St)
-	return map[string]any{"subject": m.Subject, "body": m.Body, "is_default": m.Subject == mail.DefaultSubject && m.Body == mail.DefaultBody,
-		"default_subject": mail.DefaultSubject, "default_body": mail.DefaultBody}, nil
+	return map[string]any{"subject": m.Subject, "body": m.Body, "is_default": m.Subject == email.DefaultSubject && m.Body == email.DefaultBody,
+		"default_subject": email.DefaultSubject, "default_body": email.DefaultBody}, nil
 }
 
 func (s *Server) putEmailTemplate(r *http.Request) (any, error) {

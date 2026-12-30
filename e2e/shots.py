@@ -1,7 +1,7 @@
 """Sets up fictional demo data and takes the screenshots for the docs.
 
 Start the server (with SMTP pointing at fakesmtp), then fakewallbox with
-  -seed 8 -seed-cards 04A1B2C3,04D4E5F6,04778899
+  -seed 8 -seed-cards 04A1B2C3,04D4E5F6,04778899 -power 11040
 and run (needs playwright and pillow)
   python3 shots.py http://127.0.0.1:18080 --control http://127.0.0.1:18090 --smtp http://127.0.0.1:2580 --out DIR
 """
@@ -88,6 +88,7 @@ if not api("GET", "/statements"):
 
 # The demo charge has only just started, so its duration and energy are scaled up in the answer the page gets
 # (a screenshot of "0:00 h" says nothing). Everything else is real data.
+# 16 A on three phases is 11.04 kW
 def live(route):
     r = route.fetch()
     d = r.json()
@@ -95,8 +96,17 @@ def live(route):
         x = cp.get("session")
         if x:
             x["duration_s"], x["energy_wh"] = 47 * 60 + 12, 8240
-            x["power_w"] = x.get("power_w") or 10900
+            x["power_w"] = x.get("power_w") or 11040
             x["amount_cents"] = round(x["energy_wh"] * 2890 / 100000)
+    route.fulfill(response=r, json=d)
+
+
+# The link page of a card with a charging schedule that is closed, whatever the time of day is.
+def closed(route):
+    r = route.fetch()
+    d = r.json()
+    d["current"] = {"limit": 0, "chosen": None, "default": 16, "highest": 16, "schedule": {"from": "22:00", "to": "06:00"},
+                    "ignore_schedule": False, "changes_at": None, "state": ""}
     route.fulfill(response=r, json=d)
 
 
@@ -118,15 +128,17 @@ def save(png, name, line):
     out.save(f"{args.out}/{name}.png", optimize=True, transparency=bytes(c[3] for c in top))
 
 
-def shoot(name, path, size, tile=False):
+def shoot(name, path, size, tile=False, handler=live, before=None):
     for scheme in ("light", "dark"):
         ctx = b.new_context(viewport={"width": size[0], "height": size[1]}, color_scheme=scheme, locale="en-GB",
                             timezone_id="Europe/Berlin", device_scale_factor=2)
         pg = ctx.new_page()
         for url in ("**/api/v1/overview", "**/charge/status"):
-            pg.route(url, live)
+            pg.route(url, handler)
         pg.goto(BASE + "/" + path)
         pg.wait_for_load_state("networkidle")
+        if before:
+            before(pg)
         if tile:  # only the content, without the bars at the top and bottom
             pg.evaluate("for (const id of ['topbar', 'tabbar']) document.getElementById(id).style.display = 'none'")
         pg.wait_for_timeout(1500)
@@ -153,6 +165,9 @@ with sync_playwright() as pw:
     if not session():
         call("GET", args.control + "/plug?uid=04A1B2C3")
         time.sleep(8)
+    until(session)
+    api("POST", "/charge-points/WB1/current", {"max_current": 16})
+    time.sleep(1)
     shoot("hero", "#/", (1280, 860))
     call("GET", args.control + "/unplug")
     until(lambda: not session())
@@ -160,19 +175,40 @@ with sync_playwright() as pw:
     card = api("POST", "/cards/digital", {"person_id": people["Anna"], "label": "Phone"})
     token = api("POST", f"/cards/{card['id']}/link", {})["token"]
     call("GET", args.control + "/plug")
-    api("POST", "/charge-points/WB1/start", {"connector": 1, "card_id": card["id"]})
+    api("PATCH", f"/cards/{card['id']}", {"max_current": 16})
+    api("POST", "/charge-points/WB1/start", {"connector": 1, "card_id": card["id"], "max_current": 16})
     until(session)
     time.sleep(8)
-    shoot("link", "charge/#" + token, (TILE[0], 366))
+    shoot("link", "charge/#" + token, (TILE[0], 400))
     call("GET", args.control + "/unplug")
     until(lambda: not session())
-    api("PATCH", f"/cards/{card['id']}", {"archived": True})
+    # waiting for the schedule: no session, the car is plugged in
+    night = api("POST", "/cards/digital", {"person_id": people["Anna"], "label": "Night"})  # no charge of its own yet
+    api("PATCH", f"/cards/{night['id']}", {"max_current": 16, "schedule": {"from": "22:00", "to": "06:00"}})
+    night_token = api("POST", f"/cards/{night['id']}/link", {})["token"]
+    call("GET", args.control + "/plug")
+    time.sleep(2)
+    shoot("schedule", "charge/#" + night_token, (TILE[0], 420), handler=closed)
+    call("GET", args.control + "/unplug")
     shoot("sessions", "#/sessions", TILE, tile=True)
     ben = next(s for s in api("GET", "/statements") if s["person_name"] == "Ben" and s["status"] == "open")
     shoot("statement", f"#/billing/{ben['id']}", TILE, tile=True)
     call("GET", args.control + "/tap?uid=04C7D8E9")  # a card nobody knows yet
     until(lambda: api("GET", "/rejected-tags"))
-    shoot("cards", "#/people", TILE, tile=True)
+    fob = next(c for c in api("GET", "/cards") if c["uid"] == "04A1B2C3")
+    api("PATCH", f"/cards/{fob['id']}", {"max_current": 16, "default_current": 10, "schedule": {"from": "22:00", "to": "06:00"}})
+    shoot("cards", "#/people", (TILE[0], 560), tile=True)  # the small line of the card needs the room
+
+    # the start dialog with a card and 10 A, without the warning about the unknown card behind it
+    api("DELETE", "/rejected-tags/04C7D8E9")
+    def start_dialog(pg):
+        pg.get_by_test_id("start").click()
+        pg.get_by_test_id("start-card").select_option(label="Anna · Blue fob")
+        pg.get_by_test_id("start-current").select_option("10")
+    call("GET", args.control + "/plug")
+    time.sleep(2)
+    shoot("current", "#/", TILE, tile=True, before=start_dialog)
+    call("GET", args.control + "/unplug")
 
     # the email as it arrives; it looks the same in light and dark
     raw = next(m["raw"] for m in call("GET", args.smtp + "/messages") if "[Test]" not in m["subject"])

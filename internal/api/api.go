@@ -21,7 +21,10 @@ import (
 // Wallbox is what the API needs from the OCPP server.
 type Wallbox interface {
 	Online(id string) bool
-	RemoteStart(ctx context.Context, cp string, connector int, uid string) error
+	RemoteStart(ctx context.Context, cp string, connector int, uid string, ch store.CurrentChange) error
+	SetCurrent(ctx context.Context, cp string, sessionID int64, ch store.CurrentChange) (store.Current, error)
+	CurrentState(cp string, sessionID int64) string
+	SmartCharging(cp string, cfg []store.ConfigKey) bool
 	RemoteStop(ctx context.Context, cp string, sessionID int64) error
 	Unlock(ctx context.Context, cp string, connector int) error
 	Reset(ctx context.Context, cp, kind string) error
@@ -34,7 +37,8 @@ type Wallbox interface {
 	SyncList(ctx context.Context, cp string) (string, error)
 	NotifyCardsChanged(blocked bool)
 	StartByHook(ctx context.Context, cp string, connector int, cardID int64) (string, error)
-	StartByLink(ctx context.Context, cp string, card store.Card) (string, error)
+	StartByLink(ctx context.Context, cp string, card store.Card, ch store.CurrentChange) (string, error)
+	ChangeByLink(ctx context.Context, cp string, card store.Card, ch store.CurrentChange) (string, error)
 	StopByLink(ctx context.Context, cp string, card store.Card) (string, error)
 }
 
@@ -110,7 +114,7 @@ func (s *Server) Handler() http.Handler {
 	h("GET", "/charge-points/{id}/config", s.config)
 	h("PUT", "/charge-points/{id}/config", s.putConfig)
 	h("GET", "/charge-points/{id}/log", s.cpLog)
-	for _, c := range []string{"start", "stop", "unlock", "reset", "availability", "clear-cache", "sync-list", "trigger", "apply-recommended"} {
+	for _, c := range []string{"start", "stop", "unlock", "reset", "availability", "clear-cache", "sync-list", "trigger", "apply-recommended", "current"} {
 		h("POST", "/charge-points/{id}/"+c, s.command(c))
 	}
 	h("GET", "/unknown-charge-points", s.unknownCPs)

@@ -83,7 +83,7 @@ func (s *Server) Listen(addr string) error {
 
 func (s *Server) Close() { s.ln.Close() }
 
-// Configure changes behaviour between connections without racing the serving goroutines.
+// Configure changes behavior between connections without racing the serving goroutines.
 func (s *Server) Configure(f func(*Server)) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

@@ -6,7 +6,7 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/L480/plugkeeper/internal/mail"
+	"github.com/L480/plugkeeper/internal/email"
 	"github.com/L480/plugkeeper/internal/store"
 )
 
@@ -17,7 +17,7 @@ func (s *Service) deliveriesFor(c store.Channel, e store.Event, trigger, purpose
 	if purpose == "test" {
 		base.ChannelID = &cid
 	}
-	ctx := mail.EventContext(e)
+	ctx := email.EventContext(e)
 	if c.Type == "webhook" {
 		d := base
 		d.ContentType = c.Config.ContentType
@@ -31,7 +31,7 @@ func (s *Service) deliveriesFor(c store.Channel, e store.Event, trigger, purpose
 		d.Body = body
 		return []store.Delivery{d}
 	}
-	subj, body, err := s.renderEmail(c.Config.Subject, c.Config.Body, mail.DefaultEventSubject, mail.DefaultEventBody, ctx)
+	subj, body, err := s.renderEmail(c.Config.Subject, c.Config.Body, email.DefaultEventSubject, email.DefaultEventBody, ctx)
 	var out []store.Delivery
 	for i, to := range c.Config.To {
 		d := base
@@ -122,8 +122,8 @@ func (s *Service) ValidateChannel(c *store.Channel) error {
 			return err
 		}
 		cfg.To, cfg.BCC = to, bcc
-		for _, e := range mail.SampleEvents(store.Currencies[0]) {
-			if _, _, err := s.renderEmail(cfg.Subject, cfg.Body, mail.DefaultEventSubject, mail.DefaultEventBody, mail.EventContext(e)); err != nil {
+		for _, e := range email.SampleEvents(store.Currencies[0]) {
+			if _, _, err := s.renderEmail(cfg.Subject, cfg.Body, email.DefaultEventSubject, email.DefaultEventBody, email.EventContext(e)); err != nil {
 				return store.Bad("Template does not render for %s: %v", e.Type, err)
 			}
 		}
@@ -151,8 +151,8 @@ func (s *Service) ValidateChannel(c *store.Channel) error {
 		if len(cfg.Secret) > 200 || strings.ContainsAny(cfg.Secret, "\r\n") {
 			return store.Bad("The signing secret is too long")
 		}
-		for _, e := range mail.SampleEvents(store.Currencies[0]) {
-			if _, err := s.webhookBody(*cfg, cfg.ContentType, e, mail.EventContext(e)); err != nil {
+		for _, e := range email.SampleEvents(store.Currencies[0]) {
+			if _, err := s.webhookBody(*cfg, cfg.ContentType, e, email.EventContext(e)); err != nil {
 				return store.Bad("Body template does not work for %s: %v", e.Type, err)
 			}
 		}

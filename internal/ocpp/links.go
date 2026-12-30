@@ -2,6 +2,7 @@ package ocpp
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"time"
 
@@ -16,7 +17,14 @@ const (
 // StartByLink starts a charge for the holder of a charging link; it returns a store.Hook* or store.Link* result.
 // It does not ask for Preparing: not every charger reports a car on the
 // cable before a card is used. Without a car the charger gives up after its ConnectionTimeOut.
-func (s *Server) StartByLink(ctx context.Context, cp string, card store.Card) (string, error) {
+func (s *Server) StartByLink(ctx context.Context, cp string, card store.Card, ch store.CurrentChange) (string, error) {
+	if err := s.prepareChoice(ctx, cp, card.UID, ch); err != nil {
+		var se *store.Err
+		if errors.As(err, &se) && se.Code == 409 {
+			return store.HookRejected, nil
+		}
+		return "", err
+	}
 	g, leave, err := s.enter(ctx, connKey{cp, 1})
 	if err != nil {
 		return "", err
@@ -42,7 +50,7 @@ func (s *Server) StartByLink(ctx context.Context, cp string, card store.Card) (s
 		return store.HookCardRefused, nil
 	}
 	g.link = time.Now()
-	return s.sendStart(ctx, g, cp, 1, card)
+	return s.sendStart(ctx, g, cp, 1, card, ch)
 }
 
 // StopByLink stops the running session of the link's own card, never one of another card.
@@ -65,4 +73,33 @@ func (s *Server) StopByLink(ctx context.Context, cp string, card store.Card) (st
 	g.link = time.Now()
 	_, err = s.simple(context.WithoutCancel(ctx), cp, "RemoteStopTransaction", map[string]any{"transactionId": x.ID}, "Accepted")
 	return result(err, store.LinkStopped)
+}
+
+// ChangeByLink changes the current of the running session of the link's own card.
+func (s *Server) ChangeByLink(ctx context.Context, cp string, card store.Card, ch store.CurrentChange) (string, error) {
+	g, leave, err := s.enter(ctx, connKey{cp, 1})
+	if err != nil {
+		return "", err
+	}
+	defer leave()
+	x, ok := s.St.RunningSession(ctx, cp, 1)
+	if !ok || !strings.EqualFold(x.UID, card.UID) {
+		return store.LinkNotRunning, nil
+	}
+	if !s.Online(cp) {
+		return store.HookOffline, nil
+	}
+	j, err := s.St.CurrentJob(ctx, x.ID)
+	if err != nil {
+		return "", err
+	}
+	if _, err := j.Rule.Apply(ch); err != nil {
+		return "", err
+	}
+	if time.Since(g.link) < s.LinkPause {
+		return store.LinkWait, nil
+	}
+	g.link = time.Now()
+	_, err = s.SetCurrent(context.WithoutCancel(ctx), cp, x.ID, ch)
+	return result(err, store.LinkChanged)
 }

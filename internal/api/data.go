@@ -118,7 +118,7 @@ func (s *Server) session(r *http.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return s.St.SessionDetail(r.Context(), id)
+	return s.detail(r.Context(), id)
 }
 
 func (s *Server) patchSession(r *http.Request) (any, error) {
@@ -133,7 +133,7 @@ func (s *Server) patchSession(r *http.Request) (any, error) {
 	if err := s.St.UpdateSession(r.Context(), id, p); err != nil {
 		return nil, err
 	}
-	return s.St.SessionDetail(r.Context(), id)
+	return s.detail(r.Context(), id)
 }
 
 // ignoreSession and restoreSession take the version the operator saw.
@@ -162,7 +162,7 @@ func (s *Server) versioned(r *http.Request, do func(context.Context, int64, stri
 	if err := do(r.Context(), id, b.Version); err != nil {
 		return nil, err
 	}
-	return s.St.SessionDetail(r.Context(), id)
+	return s.detail(r.Context(), id)
 }
 
 func (s *Server) people(r *http.Request) (any, error) {
@@ -452,4 +452,21 @@ func (s *Server) putCurrency(r *http.Request) (any, error) {
 		return nil, err
 	}
 	return s.St.SetCurrency(r.Context(), b.Code)
+}
+
+// detail is a session with what the charger has of its current.
+func (s *Server) detail(ctx context.Context, id int64) (any, error) {
+	d, err := s.St.SessionDetail(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	s.stamp(&d.Session)
+	return d, nil
+}
+
+// stamp adds to the current of a running session what the charger has of it.
+func (s *Server) stamp(x *store.Session) {
+	if x.Current != nil && x.Current.Limit != nil {
+		x.Current.State = s.WB.CurrentState(x.CP, x.ID)
+	}
 }

@@ -48,11 +48,12 @@ type ChargePoint struct {
 	ListStatus  string      `json:"list_status"`
 	CreatedAt   time.Time   `json:"created_at"`
 	Connectors  []Connector `json:"connectors"`
+	MaxCurrent  *int64      `json:"max_current"`
 }
 
 var cpIDRe = regexp.MustCompile(`^[A-Za-z0-9._:@+\- ]{1,64}$`)
 
-const cpCols = `id,name,password_hash IS NOT NULL,vendor,model,serial,firmware,meter_type,meter_serial,booted_at,last_seen_at,remote_addr,config_json,config_at,list_version,list_status,created_at`
+const cpCols = `id,name,password_hash IS NOT NULL,vendor,model,serial,firmware,meter_type,meter_serial,booted_at,last_seen_at,remote_addr,config_json,config_at,list_version,list_status,created_at,max_a`
 
 func (s *Store) loadCP(ctx context.Context, q dbq, where string, args ...any) ([]ChargePoint, error) {
 	rows, err := q.QueryContext(ctx, `SELECT `+cpCols+` FROM charge_points `+where+` ORDER BY created_at,id`, args...)
@@ -65,10 +66,12 @@ func (s *Store) loadCP(ctx context.Context, q dbq, where string, args ...any) ([
 		var c ChargePoint
 		var boot, seen, cfgAt sql.NullString
 		var cfg, cr string
+		var mx sql.NullInt64
 		if err := rows.Scan(&c.ID, &c.Name, &c.HasPassword, &c.Vendor, &c.Model, &c.Serial, &c.Firmware, &c.MeterType, &c.MeterSerial,
-			&boot, &seen, &c.RemoteAddr, &cfg, &cfgAt, &c.ListVersion, &c.ListStatus, &cr); err != nil {
+			&boot, &seen, &c.RemoteAddr, &cfg, &cfgAt, &c.ListVersion, &c.ListStatus, &cr, &mx); err != nil {
 			return nil, err
 		}
+		c.MaxCurrent = nullInt(mx)
 		c.BootedAt, c.LastSeenAt, c.ConfigAt, c.CreatedAt = ptp(boot), ptp(seen), ptp(cfgAt), pt(cr)
 		_ = json.Unmarshal([]byte(cfg), &c.Config)
 		if c.Config == nil {
@@ -142,6 +145,8 @@ func (s *Store) CreateCP(ctx context.Context, id, name string) error {
 type CPPatch struct {
 	Name     *string `json:"name"`
 	Password *string `json:"password"` // empty string removes the password
+	// a charger's own maximum: no session gets more, null removes it
+	MaxCurrent Opt[int64] `json:"max_current,omitzero"`
 }
 
 func (s *Store) UpdateCP(ctx context.Context, id string, p CPPatch) error {
@@ -167,6 +172,15 @@ func (s *Store) UpdateCP(ctx context.Context, id string, p CPPatch) error {
 			}
 			r.x(`UPDATE charge_points SET password_hash=?,password_salt=? WHERE id=?`, h, salt, id)
 			d["password"] = "changed"
+		}
+		if p.MaxCurrent.Set {
+			if p.MaxCurrent.V != nil {
+				if err := checkAmps("Maximum current", *p.MaxCurrent.V); err != nil {
+					return err
+				}
+			}
+			r.x(`UPDATE charge_points SET max_a=? WHERE id=?`, p.MaxCurrent.arg(), id)
+			d["max_current"] = p.MaxCurrent.V
 		}
 		if r.err != nil {
 			return r.err

@@ -6,7 +6,7 @@ import (
 )
 
 // migrations are applied in order; the applied count lives in PRAGMA user_version.
-var migrations = []string{schemaV1, schemaV2, schemaV3}
+var migrations = []string{schemaV1, schemaV2, schemaV3, schemaV4}
 
 func migrate(db *sql.DB) error {
 	var v int
@@ -334,4 +334,24 @@ CREATE TABLE card_links(
   token_hash BLOB NOT NULL UNIQUE,
   created_at TEXT NOT NULL,
   last_used_at TEXT);
+`
+
+const schemaV4 = `
+ALTER TABLE cards ADD COLUMN max_a INTEGER;
+ALTER TABLE cards ADD COLUMN default_a INTEGER;
+ALTER TABLE cards ADD COLUMN schedule_from TEXT;
+ALTER TABLE cards ADD COLUMN schedule_to TEXT;
+ALTER TABLE charge_points ADD COLUMN max_a INTEGER;
+ALTER TABLE meter_values ADD COLUMN i1 INTEGER;
+ALTER TABLE meter_values ADD COLUMN i2 INTEGER;
+ALTER TABLE meter_values ADD COLUMN i3 INTEGER;
+ALTER TABLE meter_values ADD COLUMN u1 INTEGER;
+ALTER TABLE meter_values ADD COLUMN u2 INTEGER;
+ALTER TABLE meter_values ADD COLUMN u3 INTEGER;
+-- sent: the charger may hold a profile of this session, so removing the limit has to clear it, also after a restart
+CREATE TABLE session_current(
+  session_id INTEGER PRIMARY KEY REFERENCES sessions(id),
+  chosen_a INTEGER,
+  ignore_schedule INTEGER NOT NULL DEFAULT 0,
+  sent INTEGER NOT NULL DEFAULT 0);
 `

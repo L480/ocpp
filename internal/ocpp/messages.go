@@ -85,6 +85,7 @@ func samples(vs []meterValue) []store.Sample {
 		s := store.Sample{TS: mv.Timestamp.T, HasTS: mv.Timestamp.OK}
 		var phases, total *int64
 		var phaseSum int64
+		var ph3 bool
 		for _, sv := range mv.Sampled {
 			meas := string(sv.Measurand)
 			if meas == "" {
@@ -105,6 +106,10 @@ func samples(vs []meterValue) []store.Sample {
 				continue
 			}
 			switch {
+			case strings.EqualFold(meas, "Current.Import") || strings.EqualFold(meas, "Voltage"):
+				if phaseValue(&s, meas, string(sv.Phase), unit, v) {
+					ph3 = true
+				}
 			case strings.EqualFold(meas, "Energy.Active.Import.Register") && sv.Phase == "":
 				w := int64(v + 0.5)
 				s.EnergyWh = &w
@@ -126,7 +131,7 @@ func samples(vs []meterValue) []store.Sample {
 		} else if phases != nil {
 			s.PowerW = &phaseSum
 		}
-		if s.EnergyWh != nil || s.PowerW != nil {
+		if s.EnergyWh != nil || s.PowerW != nil || ph3 {
 			out = append(out, s)
 		}
 	}

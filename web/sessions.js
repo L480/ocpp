@@ -121,12 +121,12 @@ export async function detail(root, id) {
     const onError = (e) => { if (e.status === 409) draw(true); }; // somebody else changed it: show the current state
     const send = async (extra, ok) => {
       const b = { ...edits(), ...extra, version: x.version };
-      if (b.invalid) { toast('Meter values need up to 3 decimals, e.g. 12345.678', 'err'); return; }
-      if (b.required) { toast('Start, end and meter values are required: only a corrected value can be cleared to use the reported one', 'err'); return; }
+      if (b.invalid) { toast('Meter readings can have up to 3 decimals, for example 12345.678', 'err'); return; }
+      if (b.required) { toast('Start, end and meter readings are required. Clear a corrected field to go back to the value reported by the charger.', 'err'); return; }
       const r = await act(() => patch('/sessions/' + id, b), ok, onError);
       if (!r) return;
       // an edit that gives an implausible total is saved but stays open: say so right away
-      if (r.needs_review && (b.reviewed || Object.keys(b).some((k) => k !== 'version')) && (r.review_reasons || []).includes('implausible')) toast(`Saved, but ${kwh(r.energy_wh)} looks implausible. Confirm it once more if it is right.`, 'err');
+      if (r.needs_review && (b.reviewed || Object.keys(b).some((k) => k !== 'version')) && (r.review_reasons || []).includes('implausible')) toast(`Saved, but ${kwh(r.energy_wh)} looks implausible. Confirm it again if it is correct.`, 'err');
       draw(true);
     };
     const save = async () => {
@@ -143,6 +143,8 @@ export async function detail(root, id) {
     const reasons = (x.review_reasons || []).map((c) => chip(F.reviewText[c] || c, 'warn'));
     const charging = F.chargingSeconds(x);
     const power = powerChart(x.meter_values || [], app.tz);
+    const rows = F.phaseRows(x, running);
+    const phases = rows.length ? rows : null;
     return [
       back('Sessions'),
       pagehead(`Session ${dt(x.started_at)}`, null,
@@ -157,17 +159,17 @@ export async function detail(root, id) {
       h('div', { class: 'pair' }, h('div', { class: 'column' },
       power ? h('div', { class: 'card' }, h('h2', { text: 'Power' }), power) : null,
       x.billed ? h('div', { class: 'card' }, h('p', { class: 'sub', text: 'This session is on a statement and cannot be changed. Cancel the statement first to edit it.' })) :
-        x.ignored ? h('div', { class: 'card' }, h('p', { class: 'sub', text: 'This session is ignored: it has no energy and is not billed. Restore it to edit or bill it.' }),
+        x.ignored ? h('div', { class: 'card' }, h('p', { class: 'sub', text: 'This session is ignored and will not be billed. Restore it to edit or bill it.' }),
           h('div', { class: 'row end' }, h('button', { class: 'btn primary', 'data-testid': 'e-restore', text: 'Restore', onclick: async () => {
             if (await act(() => post(`/sessions/${id}/restore`, { version: x.version }), 'Restored', onError)) draw(true);
           } }))) :
-        h('div', { class: 'card' }, h('h2', { text: review ? 'Review and correct' : 'Edit' }), x.overlap_note ? h('p', { class: 'err', 'data-testid': 'e-overlap', text: 'This session ' + x.overlap_note + '. Correct the readings or cancel the statement; a confirmation does not close it.' }) : null, form,
+        h('div', { class: 'card' }, h('h2', { text: review ? 'Review and correct' : 'Edit' }), x.overlap_note ? h('p', { class: 'err', 'data-testid': 'e-overlap', text: 'This session ' + x.overlap_note + '. Correct the readings or cancel the statement. Confirming does not resolve this.' }) : null, form,
           h('div', { class: 'row end' },
             x.reported ? h('button', { class: 'btn', 'data-testid': 'e-reported', text: 'Use reported values', onclick: async () => {
-              if (await confirmBox('Use the reported values?', 'The corrected times and readings are dropped; person and note stay. Nothing is confirmed.', 'Use reported values', false, async () => { try { await post(`/sessions/${id}/use-reported`, { version: x.version }); } catch (e) { onError(e); throw e; } toast('Reported values restored'); })) draw(true);
+              if (await confirmBox('Use the reported values?', 'Your corrections to the times and readings are discarded. The person and note are kept.', 'Use reported values', false, async () => { try { await post(`/sessions/${id}/use-reported`, { version: x.version }); } catch (e) { onError(e); throw e; } toast('Reported values restored'); })) draw(true);
             } }) : null,
-            !running ? h('button', { class: 'btn', 'data-testid': 'e-ignore', text: 'Not ours, ignore', onclick: async () => {
-              if (await confirmBox('Ignore this session?', 'It is closed without any energy and is not billed. You can restore it later. The raw messages stay.', 'Ignore', false, async () => { try { await post(`/sessions/${id}/ignore`, { version: x.version }); } catch (e) { onError(e); throw e; } toast('Ignored'); })) draw(true);
+            !running ? h('button', { class: 'btn', 'data-testid': 'e-ignore', text: 'Ignore session', onclick: async () => {
+              if (await confirmBox('Ignore this session?', 'It will not count towards energy or billing. You can restore it later, and the raw messages are kept.', 'Ignore', false, async () => { try { await post(`/sessions/${id}/ignore`, { version: x.version }); } catch (e) { onError(e); throw e; } toast('Ignored'); })) draw(true);
             } }) : null,
             h('button', { class: review ? 'btn' : 'btn primary', 'data-testid': 'e-save', onclick: save, text: review ? 'Save without confirming' : 'Save' }), review ? confirmBtn : null))),
       h('div', { class: 'column' },
@@ -177,10 +179,13 @@ export async function detail(root, id) {
             fact('Start', dt(x.started_at)), fact('End', x.stopped_at ? dt(x.stopped_at) : 'running'),
             fact('Meter', `${x.meter_start_wh != null ? F.kwh3(x.meter_start_wh) : '?'} → ${x.meter_stop_wh != null ? F.kwh3(x.meter_stop_wh) : x.last_meter_wh != null ? F.kwh3(x.last_meter_wh) : '?'} kWh`),
             x.last_meter_wh != null && x.meter_stop_wh != null && x.last_meter_wh > x.meter_stop_wh + 100 ? fact('Highest reading', h('span', { 'data-testid': 'd-highest', text: F.kwh3(x.last_meter_wh) + ' kWh' })) : null,
-            x.late_energy_wh ? fact('Energy after billing', h('span', { 'data-testid': 'd-late', text: `${F.signedKwh(x.late_energy_wh)} kWh since the statement; if you cancel it, check the end reading` })) : null,
+            x.late_energy_wh ? fact('Energy after billing', h('span', { 'data-testid': 'd-late', text: `${F.signedKwh(x.late_energy_wh)} kWh since the statement was created. If you cancel it, check the end reading.` })) : null,
             ...Object.entries(x.reported || {}).map(([k, v]) => fact('Reported by the charger', h('span', { 'data-testid': 'd-reported-' + k, text: reportedText(k, v) }))),
+            running && x.current && x.current.limit != null ? fact('Maximum current', h('span', { 'data-testid': 'd-current', text: x.current.limit === 0 ? 'Paused' : x.current.limit + ' A' })) : null,
             x.stop_reason ? fact('Ended by', F.stopReason[x.stop_reason] || x.stop_reason) : null,
-            x.gap_before_wh ? fact('Gap before', `${kwh(x.gap_before_wh)} drawn since the previous session`) : null)),
+            x.gap_before_wh ? fact('Gap before', `${kwh(x.gap_before_wh)} used since the previous session`) : null)),
+      phases ? h('div', { class: 'card', 'data-testid': 'phases' }, h('h2', { text: 'Phases' }), h('div', { class: 'list' }, phases.map((r) => h('div', { class: 'item', 'data-testid': 'phase-' + r.phase },
+        h('span', { class: 't', text: r.phase }), h('span', { class: 'r num', text: r.main }), r.small ? h('span', { class: 's', text: r.small }) : null)))) : null,
       (x.changes || []).length ? h('div', { class: 'card' }, h('h2', { text: 'Changes' }), h('div', { class: 'list' }, x.changes.map((c) => h('div', { class: 'item' },
         h('span', { class: 't', text: c.action }), h('span', { class: 'r sub', text: dt(c.ts) }), h('span', { class: 's', text: c.actor || '' }))))) : null,
       (x.messages || []).length ? h('div', { class: 'card' }, h('details', {}, h('summary', { text: 'Raw OCPP messages' }), x.messages.map((m) => h('div', {}, h('div', { class: 'sub', text: `${dt(m.ts)} ${m.dir} ${m.action}` }), h('pre', { text: m.payload }))))) : null))];

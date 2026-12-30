@@ -36,6 +36,9 @@ func (c *conn) handleCall(id, action string, payload json.RawMessage, logID int6
 		return
 	}
 	_ = c.send([]any{3, id, res}, logAs)
+	if action == "StartTransaction" { // the charger has to know its transaction id before it gets a profile for it
+		go c.reconcile(true)
+	}
 }
 
 func (c *conn) dispatch(action string, payload json.RawMessage, logID int64) (any, *callErr) {
@@ -86,6 +89,9 @@ func (c *conn) dispatch(action string, payload json.RawMessage, logID int64) (an
 		}
 		o, err := st.StartSession(ctx, store.StartIn{CP: c.id, Connector: int(r.Connector), UID: string(r.IDTag), MeterStart: r.MeterStart.V, NoMeter: !r.MeterStart.OK, TS: r.Timestamp.T, HasTS: r.Timestamp.OK, LogID: logID})
 		if err != nil {
+			return nil, internal(err)
+		}
+		if err := c.adoptChoice(ctx, int(r.Connector), string(r.IDTag), o.ID); err != nil {
 			return nil, internal(err)
 		}
 		return map[string]any{"transactionId": o.ID, "idTagInfo": idTagInfo(o.Auth)}, nil

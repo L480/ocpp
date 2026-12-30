@@ -2,7 +2,7 @@ package ocpp
 
 import (
 	"context"
-	"github.com/L480/plugkeeper/internal/mail"
+	"github.com/L480/plugkeeper/internal/email"
 	"github.com/L480/plugkeeper/internal/notify"
 	"net/http"
 	"net/http/httptest"
@@ -140,7 +140,7 @@ func TestHangingWebhookDoesNotDelayOCPP(t *testing.T) {
 	stop := make(chan struct{})
 	hang := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { <-stop }))
 	t.Cleanup(func() { close(stop); hang.Close() })
-	svc := notify.New(h.st, mail.Config{}, h.srv.Online)
+	svc := notify.New(h.st, email.Config{}, h.srv.Online)
 	ch := store.Channel{Name: "hang", Type: "webhook", Enabled: true, Events: []string{"session.started", "session.completed"}, Config: store.ChannelConfig{URL: hang.URL}}
 	if err := svc.ValidateChannel(&ch); err != nil {
 		t.Fatal(err)

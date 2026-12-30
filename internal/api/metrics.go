@@ -109,6 +109,23 @@ func (s *Server) buildMetrics(r *http.Request) (string, error) {
 				}
 				e.add("plugkeeper_session_power_watts", "Current power of the running session.", "gauge", kv, p)
 				e.add("plugkeeper_session_energy_wh", "Energy of the running session so far.", "gauge", kv, x.EnergyWh)
+				if x.Current != nil && x.Current.Limit != nil {
+					applied := 0
+					if s.WB.CurrentState(c.ID, x.ID) == "applied" {
+						applied = 1
+					}
+					e.add("plugkeeper_session_current_limit_amperes", "What the car may draw now, 0 = paused; absent without a limit.", "gauge", kv, *x.Current.Limit)
+					e.add("plugkeeper_session_current_limit_applied", "1 when the charger has accepted the limit.", "gauge", kv, applied)
+				}
+				for _, p := range x.Phases {
+					pk := append(append([]string{}, kv...), "phase", p.Phase)
+					if p.CurrentMA != nil {
+						e.add("plugkeeper_session_phase_current_amperes", "Current of one phase of the running session, last reading.", "gauge", pk, float64(*p.CurrentMA)/1000)
+					}
+					if p.VoltageMV != nil {
+						e.add("plugkeeper_session_phase_voltage_volts", "Voltage of one phase of the running session, last reading.", "gauge", pk, float64(*p.VoltageMV)/1000)
+					}
+				}
 			}
 		}
 	}

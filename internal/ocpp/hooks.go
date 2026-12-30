@@ -93,13 +93,19 @@ func (s *Server) StartByHook(ctx context.Context, cp string, connector int, card
 	if a.Status != "Accepted" {
 		return store.HookCardRefused, nil
 	}
-	return s.sendStart(ctx, g, cp, connector, card)
+	return s.sendStart(ctx, g, cp, connector, card, store.CurrentChange{})
 }
 
 // sendStart sends the command and remembers an accepted start in the gate, which the caller holds.
-func (s *Server) sendStart(ctx context.Context, g *hookGate, cp string, connector int, card store.Card) (string, error) {
+func (s *Server) sendStart(ctx context.Context, g *hookGate, cp string, connector int, card store.Card, ch store.CurrentChange) (string, error) {
 	// a caller that hangs up must not lose the record of an accepted start
-	_, err := s.simple(context.WithoutCancel(ctx), cp, "RemoteStartTransaction", map[string]any{"connectorId": connector, "idTag": card.UID}, "Accepted")
+	ctx = context.WithoutCancel(ctx)
+	k := connKey{cp, connector}
+	p := s.setPending(ctx, k, card.UID, ch)
+	_, err := s.simple(ctx, cp, "RemoteStartTransaction", map[string]any{"connectorId": connector, "idTag": card.UID}, "Accepted")
+	if err != nil {
+		s.dropPending(k, p)
+	}
 	if err == nil {
 		g.card, g.at = card.ID, time.Now()
 	}

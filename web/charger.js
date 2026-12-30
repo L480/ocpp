@@ -9,7 +9,7 @@ const ok = (s) => /^(in sync)$/.test(s) ? 'ok' : /^(pending|not supported)/.test
 export async function render(root) {
   const draw = (user = true) => redraw(root, 'page', user, () => Promise.all([get('/charge-points'), get('/unknown-charge-points')]), ([cps, unknown]) => [
     tabs('Settings', 'charger', h('button', { class: cps.length ? 'btn' : 'btn primary', 'data-testid': 'cp-add', text: 'Add charger', onclick: () => addCharger('', draw) })),
-    unknown.length ? h('div', { class: 'card' }, h('h2', { text: 'Unknown chargers' }), h('p', { class: 'sub', text: 'These tried to connect but are not set up. Add one to accept it.' }),
+    unknown.length ? h('div', { class: 'card' }, h('h2', { text: 'Unknown chargers' }), h('p', { class: 'sub', text: 'These chargers tried to connect but have not been added yet.' }),
       h('div', { class: 'list' }, unknown.map((u) => h('div', { class: 'item' }, h('span', { class: 't mono', text: u.id }), h('span', { class: 'r sub', text: dt(u.last_seen) }),
         h('span', { class: 's' }, u.remote_addr, `${u.count}×`,
           h('span', { class: 'row' },
@@ -33,10 +33,14 @@ async function editCharger(cp, reload) {
   const name = h('input', { value: cp.name, maxlength: 80, 'data-testid': 'cp-name' });
   const pass = h('input', { type: 'password', autocomplete: 'new-password', placeholder: cp.has_password ? 'unchanged' : 'none', 'data-testid': 'cp-pass' });
   const drop = h('input', { type: 'checkbox', onchange: () => { pass.disabled = drop.checked; } });
+  const max = h('input', { type: 'number', min: 6, max: 80, step: 1, inputmode: 'numeric', placeholder: 'none', value: cp.max_current ?? '', 'data-testid': 'cp-max' });
   if (await dialog('Edit ' + (cp.name || cp.id), h('div', { class: 'stack' }, field('Name', name), field('Password', pass, 'Optional. The charger sends it as HTTP Basic auth.'),
+    field('Maximum current (A)', max, 'No session can draw more. This does not replace the limit set by your electrician.'),
     cp.has_password ? h('label', { class: 'check' }, drop, 'Remove the password') : null), 'Save', async () => {
     const b = {};
     if (name.value !== cp.name) b.name = name.value;
+    const m = max.value.trim() === '' ? null : Number(max.value);
+    if (m !== (cp.max_current ?? null)) b.max_current = m;
     if (drop.checked) b.password = '';
     else if (pass.value) b.password = pass.value;
     if (!Object.keys(b).length) return;
@@ -50,7 +54,7 @@ function connection(cp) {
   const conn = chargerURL(location.hostname, document.body.dataset.ocppPort || '8887');
   const setting = (label, value, id) => h('div', { class: 'connection' }, h('span', { class: 'label', text: label }), h('span', { class: 'mono', 'data-testid': id, text: value }));
   return h('div', { class: 'stack' },
-    h('p', { class: 'sub', text: 'Enter these values in the charger.' + (cp.has_password ? '' : ' A password is optional.') }),
+    h('p', { class: 'sub', text: 'Enter these values in the settings of the charger.' + (cp.has_password ? '' : ' A password is optional.') }),
     setting('Server URL', conn.url, 'server-url'), setting('Charge point ID', cp.id), setting('Password', cp.has_password ? '••••••••' : 'none'),
     conn.hint ? h('p', { class: 'sub', 'data-testid': 'server-url-hint', text: conn.hint }) : null);
 }
@@ -61,12 +65,12 @@ async function configDialog(cp) {
     const diff = c.recommended.filter((r) => r.status !== 'ok');
     return [
       h('div', { class: 'row between' }, h('h3', { text: 'Recommended settings' }), h('span', { class: 'sub', text: c.fetched_at ? 'read ' + dt(c.fetched_at) : 'not read yet' })),
-      h('div', { class: 'scroll' }, h('table', {}, h('thead', {}, h('tr', {}, ['Setting', 'Now', 'Wanted', ''].map((t) => h('th', { text: t })))),
+      h('div', { class: 'scroll' }, h('table', {}, h('thead', {}, h('tr', {}, ['Setting', 'Current value', 'Recommended', ''].map((t) => h('th', { text: t })))),
         h('tbody', {}, c.recommended.map((r) => h('tr', { title: r.why }, h('td', { class: 'mono', text: r.key }), h('td', { class: 'mono', text: r.current || '–' }), h('td', { class: 'mono', text: r.want }), h('td', {}, chip(r.status === 'ok' ? 'ok' : r.status, r.status === 'ok' ? 'ok' : 'warn'))))))),
       h('div', { class: 'row end' },
         h('button', { class: 'btn small', 'data-testid': 'cfg-read', text: 'Read from charger', onclick: () => act(() => load(true)) }),
         h('button', { class: 'btn small', 'data-testid': 'cfg-apply', disabled: !diff.length || !cp.online, text: 'Apply recommended', onclick: async () => {
-          if (await confirmBox('Apply recommended settings?', `${diff.length} setting${diff.length > 1 ? 's' : ''} will be changed on the charger. Nothing else is touched.`, 'Apply', false, async () => { await post(`/charge-points/${cp.id}/apply-recommended`); toast('Settings applied'); })) act(() => load(true));
+          if (await confirmBox('Apply recommended settings?', `${diff.length} setting${diff.length > 1 ? 's' : ''} will be changed on the charger. Everything else stays the same.`, 'Apply', false, async () => { await post(`/charge-points/${cp.id}/apply-recommended`); toast('Settings applied'); })) act(() => load(true));
         } })),
       c.keys.length ? h('h3', { text: 'All settings' }) : null,
       h('div', { class: 'scroll' }, h('table', {}, h('tbody', {}, c.keys.map((k) => h('tr', {}, h('td', { class: 'mono', text: k.key }),
@@ -113,7 +117,7 @@ function section(cp, reload) {
             if (await dialog('Reset charger', field('Type', t), 'Reset', async () => { await post(`/charge-points/${cp.id}/reset`, { type: t.value }); toast('Reset sent'); }, true)) drawStatus();
           } },
           { text: 'Delete', danger: true, onclick: async () => {
-            if (await confirmBox('Delete ' + title + '?', 'Only possible while it has no sessions.', 'Delete', true, async () => { await del('/charge-points/' + cp.id); toast('Deleted'); })) reload();
+            if (await confirmBox('Delete ' + title + '?', 'Only chargers without sessions can be deleted.', 'Delete', true, async () => { await del('/charge-points/' + cp.id); toast('Deleted'); })) reload();
           } }])),
       cp.last_seen_at ? [
         h('dl', { class: 'specs' }, facts.map(([k, v]) => h('div', {}, h('dt', { class: 'label', text: k }), h('dd', {}, v)))),

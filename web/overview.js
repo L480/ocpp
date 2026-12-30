@@ -1,7 +1,7 @@
 import { icon } from './icons.js';
 import { app, pagehead, tile, monthName, redraw, h, get, post, act, toast, dialog, field, chip, empty, kwh, money, F } from './lib.js';
 import { personColor, monthsChart } from './chart.js';
-import { chargerPanel, connector } from './panel.js';
+import { chargerPanel, connector, currentSelect } from './panel.js';
 
 function chargerCard(cp, reload) {
   return chargerPanel({ ...cp, name: cp.name || cp.id, seen: cp.last_seen_at }, connector(cp), {
@@ -10,6 +10,7 @@ function chargerCard(cp, reload) {
     idle: 'Connector ' + (connector(cp)?.id || 1),
     details: (x) => '#/sessions/' + x.id,
     start: () => startDialog(cp, reload),
+    change: cp.smart_charging ? async (b) => { await act(() => post(`/charge-points/${cp.id}/current`, { ...b, session_id: cp.session.id }), 'Current changed'); reload(); } : null,
     stop: async (x) => { if (await act(() => post(`/charge-points/${cp.id}/stop`, { session_id: x.id }), 'Stop requested')) reload(); },
   });
 }
@@ -18,7 +19,33 @@ async function startDialog(cp, reload) {
   const cards = (await get('/cards')).filter((k) => k.status === 'active' && k.person_id);
   if (!cards.length) { toast('No active cards yet. Add a person and a card first.', 'err'); return; }
   const sel = h('select', { 'data-testid': 'start-card' }, cards.map((k) => h('option', { value: k.id, text: `${k.person_name} · ${k.label || k.uid}` })));
-  const ok = await dialog('Start charging', field('Card', sel), 'Start', async () => { await post(`/charge-points/${cp.id}/start`, { connector: 1, card_id: Number(sel.value) }); toast('Start requested'); });
+  // the choice follows the card: its maximum and default decide what is offered
+  let picked = null;
+  const pick = h('div', {});
+  const now = h('input', { type: 'checkbox', 'data-testid': 'start-now' });
+  const nowRow = h('label', { class: 'check' }, now);
+  const card = () => cards.find((k) => k.id === Number(sel.value));
+  const draw = () => {
+    const k = card(), r = F.currentRule(k.max_current, k.default_current, cp.max_current);
+    picked = null;
+    pick.textContent = '';
+    pick.append(field('Maximum current', currentSelect({ ...r, chosen: null }, (v) => { picked = v; }, 'start-current')));
+    now.checked = false;
+    nowRow.textContent = '';
+    nowRow.append(now, `Charge now, ignore the schedule (${F.scheduleText(k.schedule || { from: '', to: '' })})`);
+    nowRow.hidden = !k.schedule;
+  };
+  sel.addEventListener('change', draw);
+  const smart = cp.smart_charging;
+  if (smart) draw();
+  const body = h('div', { class: 'stack' }, field('Card', sel), smart ? [pick, nowRow] : null);
+  const ok = await dialog('Start charging', body, 'Start', async () => {
+    const b = { connector: 1, card_id: Number(sel.value) };
+    if (smart && picked != null) b.max_current = picked;
+    if (smart && card().schedule && now.checked) b.ignore_schedule = true;
+    await post(`/charge-points/${cp.id}/start`, b);
+    toast('Start requested');
+  });
   if (ok) reload();
 }
 
@@ -27,10 +54,10 @@ const warnings = (w) => {
   const add = (text, href, label, bad) => out.push(h('div', { class: 'notice' + (bad ? ' bad' : ''), 'data-testid': 'warning' }, icon('warn', 32), h('span', { text }), h('a', { class: 'btn small ghost', href, text: label })));
   if (w.email_unresolved) add(`${w.email_unresolved} email${w.email_unresolved > 1 ? 's need' : ' needs'} attention.`, '#/billing/email', 'Open emails', true);
   if (w.default_price_missing) add('No default price set: sessions cannot be billed.', '#/settings/prices', 'Set price');
-  if (w.needs_review) add(`${w.needs_review} unbilled session${w.needs_review > 1 ? 's need' : ' needs'} a review (missing or odd data).`, '#/sessions?review=1', 'Review');
-  if (w.gaps) add(`${F.kwh(w.gap_wh)} kWh were drawn between sessions without a recorded session.`, '#/sessions?billed=0', 'Show sessions');
+  if (w.needs_review) add(`${w.needs_review} unbilled session${w.needs_review > 1 ? 's need' : ' needs'} review (missing or unusual data).`, '#/sessions?review=1', 'Review');
+  if (w.gaps) add(`${F.kwh(w.gap_wh)} kWh were used without a recorded session.`, '#/sessions?billed=0', 'Show sessions');
   if (w.unassigned) add(`${w.unassigned} unbilled session${w.unassigned > 1 ? 's' : ''} without a person.`, '#/sessions?person=none', 'Assign');
-  if (w.rejected_cards) add(`${w.rejected_cards} unknown card${w.rejected_cards > 1 ? 's were' : ' was'} refused.`, '#/people', 'Assign cards');
+  if (w.rejected_cards) add(`${w.rejected_cards} unknown card${w.rejected_cards > 1 ? 's were' : ' was'} rejected.`, '#/people', 'Assign cards');
   if (w.unknown_charge_points) add('An unknown charger tried to connect.', '#/settings/charger', 'Show');
   return out.length ? h('div', { class: 'card attention' }, h('h2', { text: 'Needs attention' }), out) : null;
 };
@@ -66,7 +93,7 @@ export async function render(root) {
       o.month.people.length ? h('div', { class: 'list' }, o.month.people.map((m) => h('div', { class: 'item' },
         h('span', { class: 't', text: m.name }), h('span', { class: 'r num', text: kwh(m.energy_wh) }),
         h('span', { class: 's' }, `${m.count} session${m.count === 1 ? '' : 's'} · ${money(m.amount_cents)}` + (m.limit_wh ? ` · limit ${kwh(m.limit_wh)}` : '')),
-        bar(m, energy, o.months)))) : empty('Nothing charged yet this month.'))),
+        bar(m, energy, o.months)))) : empty('No charging yet this month.'))),
     h('div', { class: 'card', 'data-testid': 'unbilled' }, h('h2', { text: 'Not billed yet' }),
       o.unbilled.length ? h('div', { class: 'list' }, o.unbilled.map((u) => h('div', { class: 'item unbilled' },
         h('span', { class: 't', text: u.name }), h('span', { class: 'r num', text: money(u.amount_cents) }),

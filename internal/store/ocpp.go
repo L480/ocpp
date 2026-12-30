@@ -486,6 +486,18 @@ type Sample struct {
 	HasTS    bool
 	EnergyWh *int64
 	PowerW   *int64
+	// per phase in mA / mV, nil = not reported; they are no facts of a session
+	CurrentMA [3]*int64
+	VoltageMV [3]*int64
+}
+
+func (d Sample) hasPhases() bool {
+	for k := range d.CurrentMA {
+		if d.CurrentMA[k] != nil || d.VoltageMV[k] != nil {
+			return true
+		}
+	}
+	return false
 }
 
 type StopIn struct {
@@ -505,14 +517,23 @@ type StopIn struct {
 // storeSamples appends readings exactly as reported; repeats change nothing (the larger value wins, which is order independent).
 func storeSamples(ctx context.Context, tx *sql.Tx, id int64, data []Sample, now time.Time) error {
 	for _, d := range data {
-		if d.EnergyWh != nil && *d.EnergyWh < 0 || d.PowerW != nil && *d.PowerW < 0 || d.EnergyWh == nil && d.PowerW == nil {
+		if d.EnergyWh != nil && *d.EnergyWh < 0 || d.PowerW != nil && *d.PowerW < 0 || d.EnergyWh == nil && d.PowerW == nil && !d.hasPhases() {
 			continue
 		}
 		t, _ := normTS(d.TS, d.HasTS, now)
-		if _, err := tx.ExecContext(ctx, `INSERT INTO meter_values(session_id,ts,energy_wh,power_w,received_at) VALUES(?,?,?,?,?) ON CONFLICT(session_id,ts) DO UPDATE SET
+		if d.EnergyWh == nil && d.PowerW == nil { // phase values only complete a reading that exists, they never make one
+			if _, err := tx.ExecContext(ctx, `UPDATE meter_values SET i1=COALESCE(?,i1),i2=COALESCE(?,i2),i3=COALESCE(?,i3),u1=COALESCE(?,u1),u2=COALESCE(?,u2),u3=COALESCE(?,u3) WHERE session_id=? AND ts=?`,
+				d.CurrentMA[0], d.CurrentMA[1], d.CurrentMA[2], d.VoltageMV[0], d.VoltageMV[1], d.VoltageMV[2], id, ts(t)); err != nil {
+				return err
+			}
+			continue
+		}
+		if _, err := tx.ExecContext(ctx, `INSERT INTO meter_values(session_id,ts,energy_wh,power_w,received_at,i1,i2,i3,u1,u2,u3) VALUES(?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(session_id,ts) DO UPDATE SET
+			i1=COALESCE(excluded.i1,i1),i2=COALESCE(excluded.i2,i2),i3=COALESCE(excluded.i3,i3),u1=COALESCE(excluded.u1,u1),u2=COALESCE(excluded.u2,u2),u3=COALESCE(excluded.u3,u3),
 			received_at=CASE WHEN (excluded.energy_wh IS NOT NULL AND (energy_wh IS NULL OR excluded.energy_wh>energy_wh)) OR (excluded.power_w IS NOT NULL AND (power_w IS NULL OR excluded.power_w>power_w)) THEN excluded.received_at ELSE received_at END,
 			energy_wh=CASE WHEN energy_wh IS NULL OR excluded.energy_wh>energy_wh THEN excluded.energy_wh ELSE energy_wh END,
-			power_w=CASE WHEN power_w IS NULL OR excluded.power_w>power_w THEN excluded.power_w ELSE power_w END`, id, ts(t), d.EnergyWh, d.PowerW, ts(now)); err != nil {
+			power_w=CASE WHEN power_w IS NULL OR excluded.power_w>power_w THEN excluded.power_w ELSE power_w END`, id, ts(t), d.EnergyWh, d.PowerW, ts(now),
+			d.CurrentMA[0], d.CurrentMA[1], d.CurrentMA[2], d.VoltageMV[0], d.VoltageMV[1], d.VoltageMV[2]); err != nil {
 			return err
 		}
 	}
@@ -520,7 +541,7 @@ func storeSamples(ctx context.Context, tx *sql.Tx, id int64, data []Sample, now 
 }
 
 // StopSession only appends the stop; unknown transactions become sessions to review. A reported stop (charger, id, time,
-// meter, card, reason) is one fact: a repetition is recognised before any fallback, whichever session the first one reached.
+// meter, card, reason) is one fact: a repetition is recognized before any fallback, whichever session the first one reached.
 func (s *Store) StopSession(ctx context.Context, in StopIn) error {
 	in.UID = NormUID(in.UID)
 	if in.Reason == "" {
@@ -709,11 +730,11 @@ func (s *Store) live(ctx context.Context, tx *sql.Tx, in MeterIn, now time.Time)
 	var best *Sample
 	var bestAt time.Time
 	for i, m := range in.Samples {
-		if t, bad := normTS(m.TS, m.HasTS, now); !bad && t.After(now.Add(-liveWindow)) && !t.After(now.Add(liveWindow)) && (best == nil || t.After(bestAt)) {
+		if t, bad := normTS(m.TS, m.HasTS, now); !bad && (m.EnergyWh != nil || m.PowerW != nil) && t.After(now.Add(-liveWindow)) && !t.After(now.Add(liveWindow)) && (best == nil || t.After(bestAt)) {
 			best, bestAt = &in.Samples[i], t
 		}
 	}
-	if best == nil || best.EnergyWh != nil && *best.EnergyWh < 0 || best.PowerW != nil && *best.PowerW < 0 {
+	if best == nil || best.EnergyWh == nil && best.PowerW == nil || best.EnergyWh != nil && *best.EnergyWh < 0 || best.PowerW != nil && *best.PowerW < 0 {
 		return nil
 	}
 	_, err = tx.ExecContext(ctx, `INSERT INTO live(cp_id,connector_id,session_id,wh,w,at) VALUES(?,?,?,?,?,?) ON CONFLICT(cp_id,connector_id) DO UPDATE SET session_id=excluded.session_id,wh=excluded.wh,w=excluded.w,at=excluded.at
@@ -796,5 +817,6 @@ func (s *Store) RunningSession(ctx context.Context, cp string, connector int) (S
 			x.EnergyWh = wh.Int64 - *x.MeterStartWh
 		}
 	}
+	_ = s.fillLive(ctx, s.r, &x)
 	return x, true
 }

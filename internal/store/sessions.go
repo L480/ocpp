@@ -44,6 +44,9 @@ type Session struct {
 	Ignored         bool       `json:"ignored"`
 	// energy that arrived after the session was billed (derived energy minus the frozen line)
 	LateEnergyWh *int64 `json:"late_energy_wh"`
+	// only filled where a session is shown live (charger view, overview, detail), never part of a fact or a hash
+	Current *Current `json:"current,omitempty"`
+	Phases  []Phase  `json:"phases,omitempty"`
 }
 
 type SessionFilter struct {
@@ -244,9 +247,11 @@ func (s *Store) getSession(ctx context.Context, q dbq, id int64) (Session, error
 }
 
 type MeterPoint struct {
-	TS       time.Time `json:"ts"`
-	EnergyWh int64     `json:"energy_wh"`
-	PowerW   *int64    `json:"power_w"`
+	TS        time.Time `json:"ts"`
+	EnergyWh  int64     `json:"energy_wh"`
+	PowerW    *int64    `json:"power_w"`
+	CurrentMA []*int64  `json:"current_ma,omitempty"` // per phase, null = unknown
+	VoltageMV []*int64  `json:"voltage_mv,omitempty"`
 }
 
 type SessionDetail struct {
@@ -271,6 +276,9 @@ func (s *Store) SessionDetail(ctx context.Context, id int64) (SessionDetail, err
 		return SessionDetail{}, err
 	}
 	d := SessionDetail{Session: x, Meter: []MeterPoint{}}
+	if err := s.fillLive(ctx, rt, &d.Session); err != nil {
+		return d, err
+	}
 	f, _, err := s.loadFacts(ctx, rt, id)
 	if err != nil {
 		return d, err
@@ -283,10 +291,12 @@ func (s *Store) SessionDetail(ctx context.Context, id int64) (SessionDetail, err
 	pts, err := collect(func(r scanner) (m MeterPoint, err error) {
 		var t string
 		var p sql.NullInt64
-		err = r.Scan(&t, &m.EnergyWh, &p)
+		var i, u [3]sql.NullInt64
+		err = r.Scan(&t, &m.EnergyWh, &p, &i[0], &i[1], &i[2], &u[0], &u[1], &u[2])
 		m.TS, m.PowerW = pt(t), nullInt(p)
+		m.CurrentMA, m.VoltageMV = triple(i), triple(u)
 		return
-	})(rt.QueryContext(ctx, `SELECT ts,COALESCE(energy_wh,-1),power_w FROM meter_values WHERE session_id=? ORDER BY ts`, id))
+	})(rt.QueryContext(ctx, `SELECT ts,COALESCE(energy_wh,-1),power_w,i1,i2,i3,u1,u2,u3 FROM meter_values WHERE session_id=? ORDER BY ts`, id))
 	if err != nil {
 		return d, err
 	}
@@ -344,4 +354,12 @@ func reported(f Facts, now Derived) map[string]any {
 		return nil
 	}
 	return out
+}
+
+// triple is the three phase values of a reading; nil when it has none.
+func triple(v [3]sql.NullInt64) []*int64 {
+	if !v[0].Valid && !v[1].Valid && !v[2].Valid {
+		return nil
+	}
+	return []*int64{nullInt(v[0]), nullInt(v[1]), nullInt(v[2])}
 }

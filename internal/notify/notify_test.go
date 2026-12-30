@@ -16,7 +16,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/L480/plugkeeper/internal/mail"
+	"github.com/L480/plugkeeper/internal/email"
 	"github.com/L480/plugkeeper/internal/smtptest"
 	"github.com/L480/plugkeeper/internal/store"
 )
@@ -47,7 +47,7 @@ func newEnv(t *testing.T) *env {
 	t.Cleanup(s.Close)
 	e.smt = s
 	h, p, _ := net.SplitHostPort(s.Addr)
-	cfg, _ := mail.FromEnv(func(k string) string {
+	cfg, _ := email.FromEnv(func(k string) string {
 		return map[string]string{"SMTP_HOST": h, "SMTP_PORT": p, "SMTP_FROM": "Plugkeeper <noreply@example.org>", "SMTP_SECURITY": "none"}[k]
 	})
 	cfg.Timeout = 5 * time.Second
@@ -65,7 +65,7 @@ func (e *env) open() {
 	}
 	st.Now = func() time.Time { return e.now }
 	e.st = st
-	e.svc = New(st, mail.Config{}, func(cp string) bool { return e.on[cp] })
+	e.svc = New(st, email.Config{}, func(cp string) bool { return e.on[cp] })
 	e.svc.start = e.now
 	e.t.Cleanup(func() { st.Close() })
 }
@@ -288,7 +288,7 @@ func TestRestartMidRunIsIdempotent(t *testing.T) {
 
 func TestSMTPUnconfiguredDoesNotRun(t *testing.T) {
 	e := newEnv(t)
-	e.svc.SMTP = mail.Config{}
+	e.svc.SMTP = email.Config{}
 	e.price()
 	anna := e.person("Anna", "anna@example.org", true)
 	e.charge(anna, local(2026, 11, 5, 18, 0), 10000)
@@ -504,7 +504,7 @@ func TestTemplateValidationAndInjection(t *testing.T) {
 	if err := e.svc.ResetTemplate(bg); err != nil {
 		t.Fatal(err)
 	}
-	if m := LoadEmailSettings(bg, e.st); m.Subject != mail.DefaultSubject || m.Body != mail.DefaultBody {
+	if m := LoadEmailSettings(bg, e.st); m.Subject != email.DefaultSubject || m.Body != email.DefaultBody {
 		t.Fatal("reset did not restore the default")
 	}
 }

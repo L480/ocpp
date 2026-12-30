@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/L480/plugkeeper/internal/mail"
+	"github.com/L480/plugkeeper/internal/email"
 	"github.com/L480/plugkeeper/internal/notify"
 	"github.com/L480/plugkeeper/internal/store"
 )
@@ -51,7 +51,7 @@ func newHookEnv(t *testing.T) *hookEnv {
 	e := &env{t: t, st: st, now: time.Date(2026, 6, 1, 12, 0, 0, 0, time.UTC)}
 	st.Now = func() time.Time { return e.now }
 	wb := &hookWB{fakeWB: fakeWB{online: map[string]bool{"WB1": true}}, res: store.HookStarted}
-	api := &Server{St: st, WB: wb, Version: "1.2.3", AllowedHosts: []string{"plugkeeper.example.org"}, Notify: notify.New(st, mail.Config{}, nil)}
+	api := &Server{St: st, WB: wb, Version: "1.2.3", AllowedHosts: []string{"plugkeeper.example.org"}, Notify: notify.New(st, email.Config{}, nil)}
 	e.srv = httptest.NewServer(api.Handler())
 	logs := &bytes.Buffer{}
 	log.SetOutput(&lockedWriter{w: logs})

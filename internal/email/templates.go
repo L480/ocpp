@@ -1,4 +1,4 @@
-package mail
+package email
 
 import (
 	"fmt"
@@ -11,7 +11,7 @@ const DefaultSubject = `Your charging statement for {{ statement.period }}`
 
 const DefaultBody = `<div style="font-family:-apple-system,'Segoe UI',Roboto,Arial,sans-serif;font-size:15px;line-height:1.45;max-width:640px">
 <p>Hi {{ person.name }},</p>
-<p>in {{ statement.period }} you charged {{ statement.energy_kwh|kwh }} in {{ statement.session_count }} session{{ "s" if statement.session_count != 1 else "" }}. {% if statement.paid %}Statement {{ statement.number }} is already paid, nothing is due.{% else %}The amount due is <strong>{{ statement.total|money }}</strong> (statement {{ statement.number }}).{% endif %}</p>
+<p>In {{ statement.period }} you charged {{ statement.energy_kwh|kwh }} in {{ statement.session_count }} session{{ "s" if statement.session_count != 1 else "" }}. {% if statement.paid %}Statement {{ statement.number }} is already paid, nothing is due.{% else %}The amount due is <strong>{{ statement.total|money }}</strong> (statement {{ statement.number }}).{% endif %}</p>
 <table cellpadding="0" cellspacing="0" style="border-collapse:collapse;width:100%;font-size:14px">
 <thead><tr>
 <th align="left" style="padding:6px 8px 6px 0;border-bottom:2px solid #888">Date</th>

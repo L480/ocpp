@@ -16,7 +16,7 @@ import (
 	_ "time/tzdata"
 
 	"github.com/L480/plugkeeper/internal/api"
-	"github.com/L480/plugkeeper/internal/mail"
+	"github.com/L480/plugkeeper/internal/email"
 	"github.com/L480/plugkeeper/internal/notify"
 	"github.com/L480/plugkeeper/internal/ocpp"
 	"github.com/L480/plugkeeper/internal/store"
@@ -89,7 +89,7 @@ func main() {
 	if err != nil {
 		log.Fatalf("database: %v", err)
 	}
-	smtp, err := mail.FromEnv(os.Getenv)
+	smtp, err := email.FromEnv(os.Getenv)
 	if err != nil {
 		log.Fatal(err)
 	}

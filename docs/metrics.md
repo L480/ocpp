@@ -19,6 +19,9 @@ A host name without a dot (`plugkeeper`, a container or LAN short name) and any 
 | `plugkeeper_connector_status` | `charge_point`, `connector`, `status` | 1 for the current OCPP status |
 | `plugkeeper_connector_error` | `charge_point`, `connector`, `error_code` | 1 while an error is reported |
 | `plugkeeper_session_active`, `plugkeeper_session_power_watts`, `plugkeeper_session_energy_wh` | `charge_point`, `connector` | The running session |
+| `plugkeeper_session_current_limit_amperes` | `charge_point`, `connector` | What the car may draw now, `0` while paused. Missing if the session has no limit |
+| `plugkeeper_session_current_limit_applied` | `charge_point`, `connector` | 1 if the charger has accepted that limit, otherwise 0 (pending, rejected or not supported) |
+| `plugkeeper_session_phase_current_amperes`, `plugkeeper_session_phase_voltage_volts` | `charge_point`, `connector`, `phase` (`L1`, `L2`, `L3`) | Last reading of the running session, for the phases the charger reports |
 | `plugkeeper_energy_wh_total`, `plugkeeper_sessions_total` | `person` | Finished sessions that are not ignored, including estimated and confirmed ones (`person=""` is unassigned) |
 | `plugkeeper_sessions_needs_review` | | Unbilled, not ignored sessions with an open review (including `overlap`). Unassigned sessions and gaps are not counted here; the overview shows them separately |
 | `plugkeeper_sessions_late_energy` | | Billed sessions whose energy differs from what the statement billed (energy arrived after billing) |

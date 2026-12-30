@@ -523,7 +523,7 @@ def run(pw, kind, tag, vp):
         expect(d).to_be_visible()
         return d
 
-    @step(f"{kind}: a card gets its own price in a dialog, an empty price ends it again")
+    @step(f"{kind}: a card gets its custom price in a dialog, an empty price ends it again")
     def price_card():
         import re
         go("people")
@@ -531,13 +531,13 @@ def run(pw, kind, tag, vp):
         row = person.get_by_test_id("card-row").first
         cid = [c for c in api("GET", "/cards") if c["uid"] == uid][0]["id"]
         d = open_price(row, "price-card")
-        expect(d).to_contain_text(re.compile(r"Now the (price of .+|default price) \(\d"))
+        expect(d).to_contain_text(re.compile(r"Currently using the (price of .+|default price) \(\d"))
         pg.get_by_test_id("dlg-ok").click()
         expect(pg.get_by_test_id("dlg-error")).to_contain_text("Enter the price")
         pg.get_by_test_id("price-input").fill("19,99")
         pg.get_by_test_id("dlg-ok").click()
         expect(pg.get_by_test_id("dialog")).to_have_count(0)
-        expect(row).to_contain_text("own price 19.99")
+        expect(row).to_contain_text("custom price 19.99")
         # a start in the past asks first; stepping back keeps the dialog and its input
         open_price(row, "price-card")
         pg.get_by_test_id("price-input").fill("18")
@@ -553,11 +553,11 @@ def run(pw, kind, tag, vp):
         pg.get_by_test_id("price-from").fill(today())
         pg.get_by_test_id("dlg-ok").click()
         expect(pg.get_by_test_id("dialog")).to_have_count(0)
-        expect(row).not_to_contain_text("own price")
+        expect(row).not_to_contain_text("custom price")
         # deleting entries redraws the open dialog and the page behind it
         d = open_price(row, "price-card")
         expect(d.get_by_test_id("price-row")).to_have_count(2)
-        expect(d).to_contain_text(re.compile(r"Now the (price of .+|default price) \(\d"))
+        expect(d).to_contain_text(re.compile(r"Currently using the (price of .+|default price) \(\d"))
         while (n := d.get_by_test_id("price-row").count()):
             d.get_by_test_id("price-row").first.get_by_text("Delete").click()
             pg.get_by_test_id("dlg-ok").last.click()
@@ -577,7 +577,7 @@ def run(pw, kind, tag, vp):
         pg.get_by_test_id("dlg-ok").click()
         expect(person).to_contain_text("40.00 ct/kWh")
         expect(pg.get_by_test_id("new-person-name")).to_have_value("Unfinished name")
-        expect(open_price(person.get_by_test_id("card-row").first, "price-card")).to_contain_text(f"Now the price of {name} (40.00")
+        expect(open_price(person.get_by_test_id("card-row").first, "price-card")).to_contain_text(f"Currently using the price of {name} (40.00")
         pg.get_by_test_id("dlg-cancel").click()
 
     @step(f"{kind}: the currency changes everywhere and converts nothing")
@@ -888,6 +888,156 @@ def run(pw, kind, tag, vp):
             octx.close()
             wb("/unplug")
 
+    def berlin(hours):
+        import datetime, zoneinfo
+        return (datetime.datetime.now(zoneinfo.ZoneInfo("Europe/Berlin")) + datetime.timedelta(hours=hours)).strftime("%H:%M")
+
+    @step(f"{kind}: the current is chosen on a card, at the start, while charging and behind a link")
+    def current():
+        import re
+        fob = lambda: pg.get_by_test_id(f"person-{name}").get_by_test_id("card-row").filter(has_text=uid)
+        card_id = [c for c in api("GET", "/cards") if c["uid"] == uid][0]["id"]
+        wb("/unplug")
+        # current and voltage per phase come with the recommended reading list; the test charger sends what it is told to
+        api("PUT", "/charge-points/WB1/config", {"key": "MeterValuesSampledData", "value": "Energy.Active.Import.Register,Power.Active.Import,Current.Import,Voltage"})
+        # the card dialog: default, maximum and no schedule
+        go("people")
+        fob().get_by_test_id("menu").click()
+        fob().get_by_test_id("current-card").click()
+        expect(pg.get_by_test_id("dialog")).to_contain_text("Current and schedule")
+        expect(pg.get_by_test_id("dialog")).to_contain_text("The card can never draw more, not even through its charging link.")
+        pg.get_by_test_id("cc-max").select_option("16")
+        pg.get_by_test_id("cc-default").select_option("10")
+        pg.get_by_test_id("cc-from").fill("22:00")
+        pg.get_by_test_id("dlg-ok").click()  # only one time set
+        expect(pg.get_by_test_id("dlg-error")).to_contain_text("Set both times")
+        pg.get_by_test_id("cc-from").fill("")
+        sw = pg.evaluate("document.documentElement.scrollWidth")
+        assert sw <= vp["width"], f"card dialog: scrollWidth {sw} > {vp['width']}"
+        shot("card-current-dialog")
+        pg.get_by_test_id("dlg-ok").click()
+        expect(fob()).to_contain_text("10 A, at most 16 A")
+        c = [c for c in api("GET", "/cards") if c["uid"] == uid][0]
+        assert (c["max_current"], c["default_current"], c["schedule"]) == (16, 10, None), c
+        # a charger maximum below the card's is the lower limit
+        go("settings/charger")
+        box = pg.get_by_test_id("charger-WB1")
+        box.get_by_test_id("menu").first.click()
+        box.get_by_test_id("cp-edit").click()
+        pg.get_by_test_id("cp-max").fill("12")
+        pg.get_by_test_id("dlg-ok").click()
+        until(lambda: api("GET", "/charge-points")[0]["max_current"] == 12, "charger maximum saved")
+
+        # start with a choice
+        wb("/plug")
+        until(lambda: wb("/state")["plugged"], "plugged")
+        go("")
+        pg.get_by_test_id("start").click()
+        pg.get_by_test_id("start-card").select_option(label=f"{name} · Blue fob")
+        expect(pg.get_by_test_id("start-current")).to_have_value("")
+        expect(pg.get_by_test_id("start-current").locator("option").first).to_have_text("Default (10 A)")
+        expect(pg.get_by_test_id("start-current").locator("option").nth(1)).to_have_text("12 A")  # the charger's maximum is below the card's
+        expect(pg.get_by_test_id("start-now")).to_be_hidden()  # no schedule
+        pg.get_by_test_id("start-current").select_option("8")
+        shot("start-current-dialog")
+        pg.get_by_test_id("dlg-ok").click()
+        until(lambda: wb("/state")["charging"], "start with a current")
+        until(lambda: wb("/state")["limit_a"] == 8, "profile of 8 A")
+        expect(pg.get_by_test_id("live-kw")).to_be_visible(timeout=15000)
+        expect(pg.get_by_test_id("current")).to_have_value("8", timeout=15000)
+        # change it while the car charges
+        pg.get_by_test_id("current").select_option("")
+        until(lambda: wb("/state")["limit_a"] == 10, "back to the default")
+        expect(pg.get_by_test_id("current")).to_have_value("")
+        pg.get_by_test_id("current").select_option("11")
+        until(lambda: wb("/state")["limit_a"] == 11, "11 A")
+        expect(pg.get_by_test_id("current")).not_to_be_focused()
+        sw = pg.evaluate("document.documentElement.scrollWidth")
+        assert sw <= vp["width"], f"overview: scrollWidth {sw} > {vp['width']}"
+        shot("overview-current")
+        # the phases show up in the session
+        time.sleep(4)
+        pg.get_by_role("link", name="Details").click()
+        expect(pg.get_by_test_id("phases")).to_be_visible(timeout=15000)
+        expect(pg.get_by_test_id("phase-L1")).to_contain_text(re.compile(r"\d+\.\d A · 2\d\d V"))
+        expect(pg.get_by_test_id("d-current")).to_have_text("11 A")
+        shot("session-phases")
+        go("")
+        pg.get_by_test_id("stop").click()
+        until(lambda: not wb("/state")["charging"], "stop")
+        wb("/unplug")
+        done = [x for x in sessions_of(uid)["items"] if x["state"] == "completed"][0]
+        pg.goto(f"{BASE}/#/sessions/{done['id']}")
+        expect(pg.get_by_test_id("phase-L1")).to_contain_text("up to")
+        expect(pg.get_by_test_id("d-current")).to_have_count(0)
+        shot("session-phases-finished")
+
+        # a schedule that is closed now: the charge waits, "Charge now" lets it go
+        api("PATCH", f"/charge-points/WB1", {"max_current": None})
+        api("PATCH", f"/cards/{card_id}", {"schedule": {"from": berlin(1), "to": berlin(2)}})
+        wb("/plug")
+        until(lambda: wb("/state")["plugged"], "plugged")
+        go("")
+        pg.get_by_test_id("start").click()
+        pg.get_by_test_id("start-card").select_option(label=f"{name} · Blue fob")
+        expect(pg.get_by_test_id("start-now")).to_be_visible()
+        expect(pg.get_by_test_id("dialog")).to_contain_text(f"Charge now, ignore the schedule ({berlin(1)} to {berlin(2)})")
+        shot("start-schedule-dialog")
+        pg.get_by_test_id("dlg-ok").click()
+        until(lambda: wb("/state")["charging"], "start outside the schedule")
+        until(lambda: wb("/state")["limit_a"] == 0, "waiting for the schedule")
+        expect(pg.get_by_test_id("paused")).to_contain_text(f"Paused until {berlin(1)}", timeout=15000)
+        expect(pg.get_by_test_id("cp-WB1").locator(".chip")).to_have_text("Waiting")
+        shot("overview-paused")
+        pg.get_by_test_id("charge-now").click()
+        until(lambda: wb("/state")["limit_a"] == 10, "charge now")
+        expect(pg.get_by_test_id("current")).to_have_value("", timeout=15000)
+        pg.get_by_test_id("stop").click()
+        until(lambda: not wb("/state")["charging"], "stop")
+        wb("/unplug")
+        api("PATCH", f"/cards/{card_id}", {"schedule": None, "max_current": None, "default_current": None})
+
+        # behind a link: choose a current before the start, change it afterwards
+        time.sleep(max(0, 31 - (time.time() - LAST_HOOK_START[0])))
+        pid = [p for p in api("GET", "/people") if p["name"] == name][0]["id"]
+        dig = api("POST", "/cards/digital", {"person_id": pid, "label": f"Link {tag}"})
+        api("PATCH", f"/cards/{dig['id']}", {"max_current": 16, "schedule": {"from": berlin(1), "to": berlin(2)}})
+        link = api("POST", f"/cards/{dig['id']}/link", {"charge_point": "WB1"})
+        octx = pw.new_context(viewport=vp, locale="en-GB", timezone_id="Europe/Berlin")
+        o = octx.new_page()
+        oshot = lambda n: args.shots and o.screenshot(path=f"{args.shots}/{kind}-link-{n}.png", full_page=True)
+        try:
+            wb("/plug")
+            until(lambda: wb("/state")["plugged"], "plugged")
+            o.goto(f"{BASE}/charge/#{link['token']}")
+            expect(o.get_by_test_id("schedule")).to_have_text(f"Scheduled from {berlin(1)} to {berlin(2)}")
+            expect(o.get_by_test_id("pick-current").locator("option").first).to_have_text("Default (16 A)")
+            o.get_by_test_id("pick-current").select_option("12")
+            o.wait_for_timeout(6000)  # the choice survives the refresh of the page
+            expect(o.get_by_test_id("pick-current")).to_have_value("12")
+            oshot("schedule")
+            sw = o.evaluate("document.documentElement.scrollWidth")
+            assert sw <= vp["width"], f"link page: scrollWidth {sw} > {vp['width']}"
+            o.get_by_test_id("start-now").click()
+            until(lambda: wb("/state")["limit_a"] == 12, "link start with 12 A")
+            expect(o.get_by_test_id("live-kwh")).to_be_visible(timeout=15000)
+            expect(o.get_by_test_id("current")).to_have_value("12")
+            expect(o.get_by_test_id("current").locator("option[value='0']")).to_have_count(0)  # a link cannot pause
+            time.sleep(3.5)  # the link allows one command per 3 s
+            o.get_by_test_id("current").select_option("9")
+            until(lambda: wb("/state")["limit_a"] == 9, "link change to 9 A")
+            expect(o.get_by_test_id("current")).not_to_be_focused()
+            oshot("current")
+            sw = o.evaluate("document.documentElement.scrollWidth")
+            assert sw <= vp["width"], f"link page running: scrollWidth {sw} > {vp['width']}"
+            time.sleep(7)
+            o.get_by_test_id("stop").click()
+            until(lambda: not wb("/state")["charging"], "stopped by the link")
+        finally:
+            octx.close()
+            wb("/unplug")
+            api("DELETE", f"/cards/{dig['id']}/link")
+
     @step(f"{kind}: the charger page shows a usable server URL")
     def server_url():
         go("settings/charger")
@@ -943,6 +1093,7 @@ def run(pw, kind, tag, vp):
     clear_and_save()
     start_hook()
     charging_link()
+    current()
     server_url()
     navigation()
     pages()

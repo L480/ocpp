@@ -13,10 +13,12 @@ type cpView struct {
 	store.ChargePoint
 	Online  bool           `json:"online"`
 	Session *store.Session `json:"session"` // the running session, if any
+	// the charger takes current limits (its feature profiles list Smart Charging)
+	SmartCharging bool `json:"smart_charging"`
 }
 
 func (s *Server) cpView(ctx context.Context, c store.ChargePoint) cpView {
-	v := cpView{ChargePoint: c, Online: s.WB.Online(c.ID)}
+	v := cpView{ChargePoint: c, Online: s.WB.Online(c.ID), SmartCharging: s.WB.SmartCharging(c.ID, c.Config)}
 	for _, k := range v.Connectors {
 		if x, ok := s.St.RunningSession(ctx, c.ID, k.ID); ok && k.ID > 0 {
 			v.Session = &x
@@ -27,6 +29,9 @@ func (s *Server) cpView(ctx context.Context, c store.ChargePoint) cpView {
 		if x, ok := s.St.RunningSession(ctx, c.ID, 1); ok {
 			v.Session = &x
 		}
+	}
+	if v.Session != nil {
+		s.stamp(v.Session)
 	}
 	return v
 }
@@ -159,6 +164,9 @@ type cmdBody struct {
 	SessionID int64  `json:"session_id"`
 	Type      string `json:"type"`
 	Message   string `json:"message"`
+	// only what was sent is recorded
+	MaxCurrent     store.Opt[int64] `json:"max_current,omitzero"`
+	IgnoreSchedule *bool            `json:"ignore_schedule,omitempty"`
 }
 
 func (s *Server) command(name string) handler {
@@ -173,11 +181,28 @@ func (s *Server) command(name string) handler {
 		}
 		res := map[string]any{"ok": true}
 		var err error
+		change := store.CurrentChange{Chosen: b.MaxCurrent, IgnoreSchedule: b.IgnoreSchedule}
 		switch name {
 		case "start":
 			var c store.Card
 			if c, err = s.St.GetCard(ctx, b.CardID); err == nil {
-				err = s.WB.RemoteStart(ctx, id, b.Connector, c.UID)
+				err = s.WB.RemoteStart(ctx, id, b.Connector, c.UID, change)
+			}
+		case "current":
+			if change.Empty() {
+				return nil, store.Bad("Send max_current or ignore_schedule")
+			}
+			sid := b.SessionID
+			if sid == 0 {
+				x, ok := s.St.RunningSession(ctx, id, max(b.Connector, 1))
+				if !ok {
+					return nil, store.Conflict("No session is running")
+				}
+				sid = x.ID
+			}
+			var cur store.Current
+			if cur, err = s.WB.SetCurrent(ctx, id, sid, change); err == nil {
+				res["current"] = cur
 			}
 		case "stop":
 			sid := b.SessionID
