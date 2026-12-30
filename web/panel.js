@@ -39,7 +39,7 @@ export function chargerPanel(cp, c, opt) {
     if (cur && (opt.change || cur.state === 'not_supported')) {
       if (opt.change) body.push(asleep
         ? h('div', { class: 'row between', 'data-testid': 'paused' }, h('span', { text: 'Paused until ' + cur.schedule.from }),
-          h('button', { class: 'btn small', 'data-testid': 'charge-now', text: 'Charge now', onclick: () => opt.change({ ignore_schedule: true }) }))
+          cur.schedule.enforced ? null : h('button', { class: 'btn small', 'data-testid': 'charge-now', text: 'Charge now', onclick: () => opt.change({ ignore_schedule: true }) }))
         : field('Maximum current', currentSelect({ highest: cur.highest, default: cur.default, chosen: cur.chosen }, (v) => opt.change({ max_current: v }))));
       const note = cur.state === 'rejected' ? 'The charger rejected this current.'
         : cur.state === 'not_supported' ? 'This charger does not support current limits.'

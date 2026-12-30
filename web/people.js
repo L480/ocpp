@@ -55,15 +55,17 @@ async function currentDialog(c, reload) {
   const dflt = ampSelect(c.default_current, 'cc-default'), max = ampSelect(c.max_current, 'cc-max');
   const from = h('input', { type: 'time', value: c.schedule?.from || '', 'data-testid': 'cc-from', 'aria-label': 'From' });
   const to = h('input', { type: 'time', value: c.schedule?.to || '', 'data-testid': 'cc-to', 'aria-label': 'To' });
+  const enforced = h('input', { type: 'checkbox', checked: c.schedule?.enforced, 'data-testid': 'cc-enforced' });
   const num = (sel) => (sel.value === '' ? null : Number(sel.value));
   const ok = await dialog('Current and schedule', h('div', { class: 'stack' },
     field('Default current', dflt, 'Used when no other current is chosen.'),
     field('Maximum current', max, 'The card can never draw more, not even through its charging link.'),
     h('div', { class: 'form' }, field('Schedule from', from), field('Until', to)),
-    h('p', { class: 'sub', text: 'Outside this time the car waits. Leave both empty to charge at any time.' })), 'Save', async () => {
+    h('p', { class: 'sub', text: 'Outside this time the car waits. Leave both empty to charge at any time.' }),
+    h('label', { class: 'check' }, enforced, 'Always follow the schedule, without “Charge now”')), 'Save', async () => {
     if (!!from.value !== !!to.value) throw new Error('Set both times or leave both empty');
-    const schedule = from.value ? { from: from.value, to: to.value } : null;
-    const was = { default_current: c.default_current, max_current: c.max_current, schedule: c.schedule ? { from: c.schedule.from, to: c.schedule.to } : null };
+    const schedule = from.value ? { from: from.value, to: to.value, enforced: enforced.checked } : null;
+    const was = { default_current: c.default_current, max_current: c.max_current, schedule: c.schedule ? { from: c.schedule.from, to: c.schedule.to, enforced: c.schedule.enforced } : null };
     const diff = F.formDiff(was, { default_current: num(dflt), max_current: num(max), schedule });
     if (!Object.keys(diff).length) return;
     await patch('/cards/' + c.id, diff);
@@ -96,7 +98,7 @@ const linkItems = (c, reload) => (c.kind !== 'digital' ? [] : [
 
 // the small line of a card: 10 A, at most 16 A · 22:00 to 06:00
 const currentText = (c) => [[c.default_current != null ? c.default_current + ' A' : '', c.max_current != null ? 'at most ' + c.max_current + ' A' : ''].filter(Boolean).join(', '),
-  c.schedule ? F.scheduleText(c.schedule) : ''].filter(Boolean).join(' · ');
+  c.schedule ? (c.schedule.enforced ? 'only ' : '') + F.scheduleText(c.schedule) : ''].filter(Boolean).join(' · ');
 
 const linkText = (c) => (c.link ? 'charging link, ' + (c.link.last_used_at ? 'last used ' + dt(c.link.last_used_at) : 'not used yet') : '');
 

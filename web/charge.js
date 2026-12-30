@@ -52,7 +52,7 @@ function draw(lost) {
       ? field('Maximum current', currentSelect({ highest: cur.highest, default: cur.default, chosen: picked }, (v) => { picked = v; }, 'pick-current')) : null,
     schedule: closed ? 'Scheduled from ' + F.scheduleText(cur.schedule) : null,
     startText: closed ? 'Start at ' + cur.schedule.from : null,
-    now: closed ? () => command('start', s.wait_s * 1000 + SLACK, { ...choice(), ignore_schedule: true }) : null,
+    now: closed && !cur.schedule.enforced ? () => command('start', s.wait_s * 1000 + SLACK, { ...choice(), ignore_schedule: true }) : null,
     change: cur ? (b) => change(b) : null,
     start: s.busy || cannot ? null : () => command('start', s.wait_s * 1000 + SLACK, choice()),
     stop: () => command('stop', 2 * SLACK),

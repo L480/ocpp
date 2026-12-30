@@ -995,6 +995,34 @@ def run(pw, kind, tag, vp):
         pg.get_by_test_id("stop").click()
         until(lambda: not wb("/state")["charging"], "stop")
         wb("/unplug")
+        # a card that always follows its schedule has no "Charge now"
+        go("people")
+        fob().get_by_test_id("menu").click()
+        fob().get_by_test_id("current-card").click()
+        pg.get_by_test_id("cc-enforced").check()
+        shot("card-schedule-enforced")
+        pg.get_by_test_id("dlg-ok").click()
+        expect(fob()).to_contain_text(f"only {berlin(1)} to {berlin(2)}")
+        wb("/plug")
+        until(lambda: wb("/state")["plugged"], "plugged")
+        go("")
+        pg.get_by_test_id("start").click()
+        pg.get_by_test_id("start-card").select_option(label=f"{name} · Blue fob")
+        expect(pg.get_by_test_id("start-now")).to_be_hidden()
+        pg.get_by_test_id("dlg-ok").click()
+        until(lambda: wb("/state")["limit_a"] == 0, "waiting for the enforced schedule")
+        expect(pg.get_by_test_id("paused")).to_contain_text(f"Paused until {berlin(1)}", timeout=15000)
+        expect(pg.get_by_test_id("charge-now")).to_have_count(0)
+        try:
+            api("POST", "/charge-points/WB1/current", {"ignore_schedule": True})
+            raise AssertionError("skipped an enforced schedule")
+        except AssertionError:
+            raise
+        except Exception as e:
+            assert "400" in str(e), e
+        pg.get_by_test_id("stop").click()
+        until(lambda: not wb("/state")["charging"], "stop")
+        wb("/unplug")
         api("PATCH", f"/cards/{card_id}", {"schedule": None, "max_current": None, "default_current": None})
 
         # behind a link: choose a current before the start, change it afterwards

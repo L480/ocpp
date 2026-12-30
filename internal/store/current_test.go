@@ -78,8 +78,8 @@ func TestCheckChosen(t *testing.T) {
 }
 
 func TestSegments(t *testing.T) {
-	night := &Schedule{"22:00", "06:00"}
-	day := &Schedule{"08:00", "12:00"}
+	night := &Schedule{From: "22:00", To: "06:00"}
+	day := &Schedule{From: "08:00", To: "12:00"}
 	r := Rule{CardMax: i(16), CardDefault: i(10), Schedule: night}
 
 	// crossing midnight, inside
@@ -146,7 +146,7 @@ func TestSegments(t *testing.T) {
 
 // the night of the change to summer time has 23 hours, the one back to winter time 25: the boundaries stay at the local wall clock
 func TestSegmentsDST(t *testing.T) {
-	r := Rule{CardMax: i(16), Schedule: &Schedule{"22:00", "06:00"}}
+	r := Rule{CardMax: i(16), Schedule: &Schedule{From: "22:00", To: "06:00"}}
 	s := r.Segments(lt(2026, 3, 28, 23, 0), berlin, 3)
 	if !same(amps(s), []int64{16, 0, 16}) || !s[1].From.Equal(time.Date(2026, 3, 29, 4, 0, 0, 0, time.UTC)) || !s[2].From.Equal(time.Date(2026, 3, 29, 20, 0, 0, 0, time.UTC)) {
 		t.Fatalf("%+v", s)
@@ -158,7 +158,7 @@ func TestSegmentsDST(t *testing.T) {
 }
 
 func TestCurrentView(t *testing.T) {
-	r := Rule{CardMax: i(16), CardDefault: i(10), Schedule: &Schedule{"22:00", "06:00"}}
+	r := Rule{CardMax: i(16), CardDefault: i(10), Schedule: &Schedule{From: "22:00", To: "06:00"}}
 	c := r.View(lt(2026, 11, 26, 3, 0), berlin)
 	if c.Limit == nil || *c.Limit != 10 || *c.Default != 10 || c.Highest != 16 || c.ChangesAt == nil || !c.ChangesAt.Equal(lt(2026, 11, 26, 6, 0)) || c.Chosen != nil {
 		t.Fatalf("%+v", c)
@@ -194,13 +194,42 @@ func TestApplyChange(t *testing.T) {
 	}
 }
 
-func TestHoursCheck(t *testing.T) {
-	for _, h := range []Schedule{{"22:00", "06:00"}, {"00:00", "23:59"}} {
+func TestEnforcedScheduleCannotBeSkipped(t *testing.T) {
+	yes := true
+	r := Rule{Schedule: &Schedule{From: "22:00", To: "06:00", Enforced: true}}
+	if _, err := r.Apply(CurrentChange{IgnoreSchedule: &yes}); err == nil {
+		t.Fatal("skipped")
+	}
+	noon := time.Date(2026, 11, 25, 12, 0, 0, 0, berlin)
+	r.IgnoreSchedule = true // skipped before the card was changed
+	if v := r.View(noon, berlin); v.Limit == nil || *v.Limit != 0 || v.IgnoreSchedule {
+		t.Fatalf("%+v", v)
+	}
+	r.Schedule.Enforced = false
+	if v := r.View(noon, berlin); v.Limit != nil || !v.IgnoreSchedule {
+		t.Fatalf("%+v", v)
+	}
+	e := newEnv(t)
+	id := e.card("04A1B2C3", e.person("Anna"))
+	s := &Schedule{From: "22:00", To: "06:00", Enforced: true}
+	e.must(e.UpdateCard(ctx, id, CardPatch{Schedule: Opt[Schedule]{Set: true, V: s}}))
+	if c, _ := e.GetCard(ctx, id); c.Schedule == nil || *c.Schedule != *s {
+		t.Fatalf("%+v", c.Schedule)
+	}
+	e.must(e.UpdateCard(ctx, id, CardPatch{Schedule: Opt[Schedule]{Set: true}}))
+	e.must(e.UpdateCard(ctx, id, CardPatch{Schedule: Opt[Schedule]{Set: true, V: &Schedule{From: "22:00", To: "06:00"}}}))
+	if c, _ := e.GetCard(ctx, id); c.Schedule.Enforced {
+		t.Fatal("still enforced")
+	}
+}
+
+func TestScheduleCheck(t *testing.T) {
+	for _, h := range []Schedule{{From: "22:00", To: "06:00"}, {From: "00:00", To: "23:59"}} {
 		if err := h.Check(); err != nil {
 			t.Errorf("%+v: %v", h, err)
 		}
 	}
-	for _, h := range []Schedule{{"22:00", "22:00"}, {"", "06:00"}, {"24:00", "06:00"}, {"22:0", "06:00"}, {"22:00", "6:00"}} {
+	for _, h := range []Schedule{{From: "22:00", To: "22:00"}, {From: "", To: "06:00"}, {From: "24:00", To: "06:00"}, {From: "22:0", To: "06:00"}, {From: "22:00", To: "6:00"}} {
 		if err := h.Check(); err == nil {
 			t.Errorf("%+v accepted", h)
 		}
@@ -218,7 +247,7 @@ func TestCardAndChargerCurrentFields(t *testing.T) {
 	var cp CardPatch
 	cp.MaxCurrent = Opt[int64]{Set: true, V: i(16)}
 	cp.DefaultCurrent = Opt[int64]{Set: true, V: i(10)}
-	cp.Schedule = Opt[Schedule]{Set: true, V: &Schedule{"22:00", "06:00"}}
+	cp.Schedule = Opt[Schedule]{Set: true, V: &Schedule{From: "22:00", To: "06:00"}}
 	e.must(e.UpdateCard(ctx, id, cp))
 	c, _ = e.GetCard(ctx, id)
 	if *c.MaxCurrent != 16 || *c.DefaultCurrent != 10 || c.Schedule == nil || c.Schedule.From != "22:00" || c.Schedule.To != "06:00" {
@@ -233,7 +262,7 @@ func TestCardAndChargerCurrentFields(t *testing.T) {
 	}
 	for _, bad := range []CardPatch{
 		{MaxCurrent: Opt[int64]{Set: true, V: i(5)}}, {MaxCurrent: Opt[int64]{Set: true, V: i(81)}}, {DefaultCurrent: Opt[int64]{Set: true, V: i(5)}},
-		{Schedule: Opt[Schedule]{Set: true, V: &Schedule{"22:00", "22:00"}}},
+		{Schedule: Opt[Schedule]{Set: true, V: &Schedule{From: "22:00", To: "22:00"}}},
 	} {
 		if err := e.UpdateCard(ctx, id, bad); err == nil {
 			t.Errorf("%+v accepted", bad)
@@ -266,7 +295,7 @@ func TestCurrentJobsAndSessionCurrent(t *testing.T) {
 	e := newEnv(t)
 	p := e.person("Anna")
 	id := e.card("04A1B2C3", p)
-	e.must(e.UpdateCard(ctx, id, CardPatch{MaxCurrent: Opt[int64]{Set: true, V: i(16)}, Schedule: Opt[Schedule]{Set: true, V: &Schedule{"22:00", "06:00"}}}))
+	e.must(e.UpdateCard(ctx, id, CardPatch{MaxCurrent: Opt[int64]{Set: true, V: i(16)}, Schedule: Opt[Schedule]{Set: true, V: &Schedule{From: "22:00", To: "06:00"}}}))
 	o, err := e.StartSession(ctx, StartIn{CP: "CP1", Connector: 1, UID: "04A1B2C3", MeterStart: 0, TS: e.now, HasTS: true})
 	e.must(err)
 	jobs, err := e.CurrentJobs(ctx, "CP1")

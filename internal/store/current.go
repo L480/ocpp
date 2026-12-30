@@ -18,8 +18,9 @@ const (
 
 // Schedule is the daily charging schedule of a card in the local time of the server zone; it may cross midnight.
 type Schedule struct {
-	From string `json:"from"`
-	To   string `json:"to"`
+	From     string `json:"from"`
+	To       string `json:"to"`
+	Enforced bool   `json:"enforced"` // no session can skip it
 }
 
 var hmRe = regexp.MustCompile(`^([01]\d|2[0-3]):([0-5]\d)$`)
@@ -106,7 +107,10 @@ func (r Rule) Wanted() *int64 {
 // Limited tells whether the rule ever limits anything.
 func (r Rule) Limited() bool { return r.Wanted() != nil || r.scheduleActive() }
 
-func (r Rule) scheduleActive() bool { return r.Schedule != nil && !r.IgnoreSchedule }
+func (r Rule) scheduleActive() bool { return r.Schedule != nil && !r.skips() }
+
+// skips: an enforced schedule also holds for a session that skipped it before.
+func (r Rule) skips() bool { return r.IgnoreSchedule && (r.Schedule == nil || !r.Schedule.Enforced) }
 
 // CheckChosen validates a chosen current: 0 (pause) or 6 up to the highest.
 func (r Rule) CheckChosen(v int64) error {
@@ -148,6 +152,9 @@ func (r Rule) Apply(c CurrentChange) (Rule, error) {
 		}
 	}
 	if c.IgnoreSchedule != nil {
+		if *c.IgnoreSchedule && r.Schedule != nil && r.Schedule.Enforced {
+			return r, Bad("The schedule of this card can't be skipped")
+		}
 		r.IgnoreSchedule = *c.IgnoreSchedule
 	}
 	return r, nil
@@ -225,7 +232,7 @@ func (r Rule) Segments(now time.Time, loc *time.Location, n int) []Segment {
 
 // View is the rule as shown to the API.
 func (r Rule) View(now time.Time, loc *time.Location) Current {
-	c := Current{Chosen: r.Chosen, Default: r.Default(), Highest: r.Highest(), IgnoreSchedule: r.IgnoreSchedule}
+	c := Current{Chosen: r.Chosen, Default: r.Default(), Highest: r.Highest(), IgnoreSchedule: r.skips()}
 	if r.Schedule != nil {
 		h := *r.Schedule
 		c.Schedule = &h
@@ -250,22 +257,23 @@ type CurrentJob struct {
 	Sent      bool // the charger may hold a profile of this session
 }
 
-const jobSQL = `SELECT s.id,s.connector_id,cp.max_a,c.max_a,c.default_a,c.schedule_from,c.schedule_to,sc.chosen_a,COALESCE(sc.ignore_schedule,0),COALESCE(sc.sent,0)
+const jobSQL = `SELECT s.id,s.connector_id,cp.max_a,c.max_a,c.default_a,c.schedule_from,c.schedule_to,COALESCE(c.schedule_enforced,0),sc.chosen_a,COALESCE(sc.ignore_schedule,0),COALESCE(sc.sent,0)
 FROM sessions s JOIN charge_points cp ON cp.id=s.cp_id LEFT JOIN cards c ON c.uid=s.uid LEFT JOIN session_current sc ON sc.session_id=s.id `
 
-func scheduleOf(from, to sql.NullString) *Schedule {
+func scheduleOf(from, to sql.NullString, enforced bool) *Schedule {
 	if !from.Valid || !to.Valid {
 		return nil
 	}
-	return &Schedule{from.String, to.String}
+	return &Schedule{from.String, to.String, enforced}
 }
 
 func loadJobs(ctx context.Context, q dbq, where string, args ...any) ([]CurrentJob, error) {
 	return collect(func(r scanner) (j CurrentJob, err error) {
 		var cpMax, cMax, cDef, chosen sql.NullInt64
 		var from, to sql.NullString
-		err = r.Scan(&j.SessionID, &j.Connector, &cpMax, &cMax, &cDef, &from, &to, &chosen, &j.Rule.IgnoreSchedule, &j.Sent)
-		j.Rule.ChargerMax, j.Rule.CardMax, j.Rule.CardDefault, j.Rule.Chosen, j.Rule.Schedule = nullInt(cpMax), nullInt(cMax), nullInt(cDef), nullInt(chosen), scheduleOf(from, to)
+		var enforced bool
+		err = r.Scan(&j.SessionID, &j.Connector, &cpMax, &cMax, &cDef, &from, &to, &enforced, &chosen, &j.Rule.IgnoreSchedule, &j.Sent)
+		j.Rule.ChargerMax, j.Rule.CardMax, j.Rule.CardDefault, j.Rule.Chosen, j.Rule.Schedule = nullInt(cpMax), nullInt(cMax), nullInt(cDef), nullInt(chosen), scheduleOf(from, to, enforced)
 		return
 	})(q.QueryContext(ctx, jobSQL+where, args...))
 }
@@ -296,14 +304,15 @@ func (s *Store) RuleFor(ctx context.Context, cp, uid string) (Rule, error) {
 	var r Rule
 	var cpMax, cMax, cDef sql.NullInt64
 	var from, to sql.NullString
+	var enforced bool
 	if err := s.r.QueryRowContext(ctx, `SELECT max_a FROM charge_points WHERE id=?`, cp).Scan(&cpMax); err != nil {
 		return r, notFound(err)
 	}
-	err := s.r.QueryRowContext(ctx, `SELECT max_a,default_a,schedule_from,schedule_to FROM cards WHERE uid=?`, NormUID(uid)).Scan(&cMax, &cDef, &from, &to)
+	err := s.r.QueryRowContext(ctx, `SELECT max_a,default_a,schedule_from,schedule_to,schedule_enforced FROM cards WHERE uid=?`, NormUID(uid)).Scan(&cMax, &cDef, &from, &to, &enforced)
 	if err != nil && err != sql.ErrNoRows {
 		return r, err
 	}
-	r.ChargerMax, r.CardMax, r.CardDefault, r.Schedule = nullInt(cpMax), nullInt(cMax), nullInt(cDef), scheduleOf(from, to)
+	r.ChargerMax, r.CardMax, r.CardDefault, r.Schedule = nullInt(cpMax), nullInt(cMax), nullInt(cDef), scheduleOf(from, to, enforced)
 	return r, nil
 }
 

@@ -57,7 +57,7 @@ A session without a price has `amount_cents: null`. The price is the one valid w
 | `GET /cards`, `POST /cards` | `{uid, label, person_id, valid_until, assign_earlier}`; `valid_until` as a date (`2026-01-31`) is valid through that whole local day, stored as the next local midnight; `assign_earlier` also gives the person the earlier unassigned sessions of this card |
 | `POST /cards/digital` | A card number for remote start from the UI (no physical card) |
 | `POST /cards/{id}/link`, `DELETE /cards/{id}/link` | Create or replace, and remove the [charging link](#charging-links) of a digital card |
-| `PATCH /cards/{id}` | `label`, `person_id`, `status` (`active`/`blocked`), `valid_until`, `archived`, and for the [current](#change-the-current): `max_current` (6 to 80 A, the most this card can ever draw), `default_current` (not above `max_current`) and `schedule` (`{"from": "22:00", "to": "06:00"}`, local time, may cross midnight). `null` removes a value |
+| `PATCH /cards/{id}` | `label`, `person_id`, `status` (`active`/`blocked`), `valid_until`, `archived`, and for the [current](#change-the-current): `max_current` (6 to 80 A, the most this card can ever draw), `default_current` (not above `max_current`) and `schedule` (`{"from": "22:00", "to": "06:00", "enforced": false}`, local time, may cross midnight; with `enforced` no session can skip it). `null` removes a value |
 | `GET /rejected-tags`, `DELETE /rejected-tags/{uid}` | Unknown cards that were presented |
 | `GET /prices?scope=default\|person\|card&ref=<id>` | Price history of a scope |
 | `POST /prices` | `{scope, ref_id, price_e4, valid_from, label}`. `price_e4: null` ends a person/card override. Add `?dry_run=1` to see which unbilled sessions would change |
@@ -110,7 +110,7 @@ curl -X POST http://127.0.0.1:8080/api/v1/charge-points/WB1/current -d '{"max_cu
 The session keeps running with the new value. This lets your home automation follow solar power or electricity prices.
 
 * `max_current`: from 6 up to what the card and charger allow. `0` pauses the session, `null` returns to the card's default. Leave it out to keep the current value.
-* `ignore_schedule`: `true` skips the card's schedule for this session only, `false` follows it again. Send at least one of the two fields, an empty body is a `400`.
+* `ignore_schedule`: `true` skips the card's schedule for this session only, `false` follows it again. If the schedule is `enforced`, `true` is a `400`. Send at least one of the two fields, an empty body is a `400`.
 * It applies to the running session of connector 1, or of the `connector` or `session_id` in the body.
 * The answer is `{"ok": true, "current": {...}}`. `current` contains `limit` (what the car may draw now, `0` while paused, `null` without a limit), `chosen`, `default`, `highest`, `schedule`, `ignore_schedule`, `changes_at` (when the schedule starts or ends next) and `state`: `pending` (not yet confirmed by the charger), `applied`, `rejected` or `not_supported`.
   You also find it on the running session in `GET /charge-points`, `GET /overview` and `GET /sessions/{id}`.

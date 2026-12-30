@@ -138,7 +138,7 @@ Pick the current when you start, or change it while the car is charging: on the 
 
 ### Charge when power is cheap
 
-Give a card a schedule, for example 22:00 to 06:00. Plug in when you get home and the car charges overnight. In a hurry? *Charge now* skips the schedule. The charger stores the schedule itself, so a running session sticks to it even while the backend is down.
+Give a card a schedule, for example 22:00 to 06:00. Plug in when you get home and the car charges overnight. In a hurry? *Charge now* skips the schedule, unless you turn that off for the card. The charger stores the schedule itself, so a running session sticks to it even while the backend is down.
 
 <br clear="both"><br>
 

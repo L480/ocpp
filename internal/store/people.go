@@ -301,7 +301,7 @@ func (s *Store) DeletePerson(ctx context.Context, id int64) error {
 	})
 }
 
-const cardCols = `c.id,c.uid,c.label,c.kind,c.person_id,p.name,c.status,c.valid_until,c.archived_at,c.created_at,l.cp_id,l.created_at,l.last_used_at,c.max_a,c.default_a,c.schedule_from,c.schedule_to`
+const cardCols = `c.id,c.uid,c.label,c.kind,c.person_id,p.name,c.status,c.valid_until,c.archived_at,c.created_at,l.cp_id,l.created_at,l.last_used_at,c.max_a,c.default_a,c.schedule_from,c.schedule_to,c.schedule_enforced`
 const cardFrom = ` FROM cards c JOIN people p ON p.id=c.person_id LEFT JOIN card_links l ON l.card_id=c.id`
 
 func scanCard(r interface{ Scan(...any) error }) (Card, error) {
@@ -309,8 +309,9 @@ func scanCard(r interface{ Scan(...any) error }) (Card, error) {
 	var vu, arch, lcp, lcr, lu, hf, ht sql.NullString
 	var mx, df sql.NullInt64
 	var cr string
-	err := r.Scan(&c.ID, &c.UID, &c.Label, &c.Kind, &c.PersonID, &c.PersonName, &c.Status, &vu, &arch, &cr, &lcp, &lcr, &lu, &mx, &df, &hf, &ht)
-	c.MaxCurrent, c.DefaultCurrent, c.Schedule = nullInt(mx), nullInt(df), scheduleOf(hf, ht)
+	var enforced bool
+	err := r.Scan(&c.ID, &c.UID, &c.Label, &c.Kind, &c.PersonID, &c.PersonName, &c.Status, &vu, &arch, &cr, &lcp, &lcr, &lu, &mx, &df, &hf, &ht, &enforced)
+	c.MaxCurrent, c.DefaultCurrent, c.Schedule = nullInt(mx), nullInt(df), scheduleOf(hf, ht, enforced)
 	if lcp.Valid {
 		c.Link = &CardLink{CP: lcp.String, CreatedAt: pt(lcr.String), LastUsedAt: ptp(lu)}
 	}
@@ -555,6 +556,7 @@ func (s *Store) UpdateCard(ctx context.Context, id int64, p CardPatch) error {
 				}
 				set("schedule_from", f)
 				set("schedule_to", t)
+				set("schedule_enforced", p.Schedule.V != nil && p.Schedule.V.Enforced)
 			}
 		}
 		who := owner

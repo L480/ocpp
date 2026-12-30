@@ -53,6 +53,7 @@ CREATE TABLE cards(
   max_a INTEGER,
   default_a INTEGER,
   schedule_from TEXT, schedule_to TEXT,
+  schedule_enforced INTEGER NOT NULL DEFAULT 0,
   created_at TEXT NOT NULL);
 CREATE TABLE prices(
   id INTEGER PRIMARY KEY,

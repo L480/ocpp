@@ -33,7 +33,7 @@ async function startDialog(cp, reload) {
     now.checked = false;
     nowRow.textContent = '';
     nowRow.append(now, `Charge now, ignore the schedule (${F.scheduleText(k.schedule || { from: '', to: '' })})`);
-    nowRow.hidden = !k.schedule;
+    nowRow.hidden = !k.schedule || k.schedule.enforced;
   };
   sel.addEventListener('change', draw);
   const smart = cp.smart_charging;
