@@ -1,7 +1,7 @@
 <h1 align="center"><img src="web/logo.svg" width="36" height="36" align="absmiddle" alt=""> Plugkeeper</h1>
 
 <p align="center">
-A lightweight OCPP 1.6 backend for your own wallbox.<br>
+A lightweight backend for your own wallbox. <b>Native OCPP 1.6</b>, no Modbus, no vendor API.<br>
 RFID cards, a gapless charging log, price history and a REST API. One container, nothing else.
 </p>
 
@@ -157,6 +157,10 @@ Once a month everybody gets their statement by email, on the day you choose and 
 
 ## API
 
+Everything the UI does is also there for other systems, like your home automation. Three examples:
+
+### List the sessions of a card
+
 ```sh
 curl 'http://127.0.0.1:8080/api/v1/sessions?card=04A1B2C3&from=2026-11-01&to=2026-11-30'
 ```
@@ -167,6 +171,22 @@ All sessions of a card in a period plus totals, as JSON (shortened):
               "energy_wh": 6155, "price_e4": 2890, "amount_cents": 178, "state": "completed", "billed": true }],
   "totals": { "count": 2, "energy_wh": 18392, "amount_cents": 532 } }
 ```
+
+### Start a charge
+
+```sh
+curl -X POST http://127.0.0.1:8080/api/v1/charge-points/WB1/start -d '{"card_id": 1}'
+```
+
+`WB1` is the id of the charger, `GET /api/v1/cards` lists the cards with their `id`. The session is billed to the person of that card.
+
+### Stop the running charge
+
+```sh
+curl -X POST http://127.0.0.1:8080/api/v1/charge-points/WB1/stop
+```
+
+Start and stop answer `{"ok": true}` once the charger has accepted the command.
 
 More in [docs/api.md](docs/api.md).
 

@@ -85,6 +85,20 @@ Sessions on a statement keep their price forever.
 `POST /charge-points/{id}/{start|stop|unlock|reset|availability|clear-cache|sync-list|trigger|apply-recommended}`;
 `GET/PUT /charge-points/{id}/config`. `GET /overview` is what the start page shows. `GET /changes` is a cheap change counter for polling.
 
+### Start and stop a charge
+
+```sh
+curl -X POST http://127.0.0.1:8080/api/v1/charge-points/WB1/start -d '{"card_id": 1}'
+curl -X POST http://127.0.0.1:8080/api/v1/charge-points/WB1/stop
+```
+
+* `start` takes the `card_id` (the `id` in `GET /cards`) and an optional `connector` (default 1). The session belongs to the person of that card.
+* `stop` ends the running session of connector 1, or of the `connector` or `session_id` in the body.
+* `{"ok": true}` means that the charger accepted the command. The session appears in `GET /sessions?state=active` when the charger reports its start.
+* `409` with the reason: the charger is offline or rejects the command, the card is blocked, no session is running. `404`: unknown charger or card.
+
+These calls need access to the whole API. For a system that should only reach one card, use a [start hook](#start-hooks) or, for a digital card, a [charging link](#charging-links), which can also stop.
+
 ## Start hooks
 
 Let another system start a charge with one HTTP call, for example a home automation that knows a car was just plugged in. A hook is one token for one connector of one charger and one card; it is safe to call more than once.
