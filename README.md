@@ -23,6 +23,82 @@ docker compose -f https://github.com/L480/plugkeeper.git up -d
 
 Open `http://<server-ip>:8080`, add your charger and enter the URL it shows you.
 
+<details>
+<summary><b>Supported chargers</b> (a selection)</summary>
+
+Any charger works that speaks OCPP 1.6J and lets you enter your own server with `ws://`. These are only some of them, yours doesn't have to be on the list.
+Plugkeeper itself is tested with the Vestel EVC04. The others come from the lists of [evcc](https://docs.evcc.io/en/chargers/ocpp-1-6j-compatible), the [Home Assistant OCPP integration](https://github.com/lbbrhzn/ocpp/blob/main/docs/supported-devices.md), [SteVe](https://github.com/steve-community/steve/wiki/Charging-Station-Compatibility) and [OCPP.Core](https://github.com/dallmann-consulting/OCPP.Core) or from the manufacturer's documentation and have not been tried with Plugkeeper. Some need a recent firmware or have OCPP switched off at first.
+
+- **ABB**: Terra AC
+- **ABL**: eMH2, eMH3, eM4 Single, eM4 Twin
+- **Alfen**: Eve Mini, Eve Single S-line, Eve Single Pro-line
+- **Alpha ESS**: Smile-G3-EVCT11
+- **Autel**: MaxiCharger AC, AC Compact
+- **Autoaid**: Intelligent Wallbox, Business Wallbox
+- **Beny**: BCP series
+- **cFos**: Power Brain
+- **Charge Amps**: Halo, Luna
+- **Compleo**: eBox smart (formerly innogy)
+- **CTEK**: Chargestorm Connected 1 and 2
+- **Delta**: AC Mini
+- **Easee**: Home, Charge, Charge Lite, Charge Core
+- **Elecq**: Home, Biz, Station
+- **eledio**: go
+- **EM2GO**: Duo Power, Pro Power
+- **EN+**: AC EV Charger, Caro
+- **enercab**: smart
+- **EntraTek**: Power Dot Fix, Power Dot Pro 2
+- **Etrel**: INCH Pro
+- **EVBox**: Elvi
+- **FastAmps**: Alpha 7
+- **FoxESS**: A-series
+- **Free2move eSolutions**: eProWallbox
+- **Fronius**: Wattpilot
+- **Garo**: Entity Pro
+- **go-e**: Charger V3, CORE, PRO, Gemini, Gemini flex
+- **Grizzl-E**: Mini Connect (OCPP can cost extra)
+- **Growatt**: THOR
+- **Hager**: witty one, witty plus, witty pro, witty park 2
+- **Homecharge**: HC11L
+- **Huawei**: SCharger-7KS-S0, SCharger-22KT-S0
+- **Joint**: EVC10
+- **Juice**: Charger me
+- **Kathrein**: KWB-AC20, KWB-AC35, KWB-AC40, KWB-AC60
+- **KEBA**: KeContact P30 x-series
+- **Legrand**: Green'Up
+- **Masterplug**: EVCM3T7
+- **Mennekes**: AMTRON 4You, 4Business, Premium 11, Professional 22
+- **Morek**: Smart AC Charger
+- **NEcharge**: Pro
+- **Ocular**: LTE Plus v3
+- **OpenEVSE**: ESP32 firmware
+- **Orbis**: Viaris
+- **Ratio**: Solar
+- **Rheidon**: PC200, PC200 Pro
+- **Rolec**: EVO, WallPod
+- **Schneider Electric**: Schneider Charge, EVlink Pro AC, EVlink Smart Wallbox
+- **Simpson & Partners**: Home series
+- **SmartEVSE**: v3
+- **SolarEdge**: ONE EV Charger, ONE EV Charger Pro
+- **SolaX**: X3-HAC
+- **Sungrow**: AC011E, AC22E-01
+- **SyncEV**: Compact
+- **Teison**: Smart MINI
+- **Teltonika**: TeltoCharge
+- **Timxon**: EAW-A007S
+- **Tinkerforge**: WARP2, WARP3, WARP4
+- **Topdon**: PulseQ
+- **V2C**: Trydan
+- **Vestel**: EVC04 (tested with Plugkeeper)
+- **Wallbe**: Pro Plus
+- **Wallbox**: Pulsar Plus, Pulsar Max, Commander 2, Copper SB
+- **Webasto**: Live, NEXT
+- **Zaptec**: Go, Go 2, Pro
+
+Is yours missing or not working? [Open an issue](https://github.com/L480/plugkeeper/issues).
+
+</details>
+
 ## What you get
 
 <picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/sessions-dark.png"><img align="right" width="54%" src="docs/assets/sessions-light.png" alt="List of charging sessions with person, card, energy, duration and cost"></picture>
