@@ -1,8 +1,8 @@
 <h1 align="center"><img src="web/logo.svg" width="36" height="36" align="absmiddle" alt=""> Plugkeeper</h1>
 
 <p align="center">
-A lightweight OCPP 1.6 backend for your own wallbox.<br>
-RFID cards, a gapless charging log, price history and a REST API. One container, nothing else.
+Decide who can charge at your wallbox, and see how much they charged and what it cost.<br>
+RFID cards, monthly statements by email, one self-hosted container. For every charger with OCPP 1.6.
 </p>
 
 <p align="center">
