@@ -120,7 +120,7 @@ The body is ignored; the caller cannot choose the card or the charger. The route
 
 ## Charging links
 
-Let a person start and stop their own charges from the phone, without a login: *People & cards → ⋯ of a digital card → Create charging link*. The page shows the charger, the person and card, the energy and cost of the charge until the car is unplugged, and one button.
+Let a person start and stop their own charges from the phone, without a login: *People & cards*, then *Create charging link* in the **⋯ menu** of a digital card. The page shows the charger, the person and card, the energy and cost of the charge until the car is unplugged, and one button.
 
 ```
 https://plugkeeper.example.org/charge/#<token>

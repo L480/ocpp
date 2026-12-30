@@ -2,7 +2,7 @@
 
 <p align="center">
 A lightweight OCPP 1.6 backend for your own wallbox.<br>
-RFID cards, a gapless charging log, price history and a REST API. One container, SQLite, nothing else.
+RFID cards, a gapless charging log, price history and a REST API. One container, nothing else.
 </p>
 
 <p align="center">
@@ -22,8 +22,6 @@ docker compose -f https://github.com/L480/plugkeeper.git up -d
 ```
 
 Open `http://<server-ip>:8080`, add your charger and enter the URL it shows you.
-
-<sub>The UI has no login: everyone in your network can use it, never expose it to the internet ([Security](#security)).</sub>
 
 ## What you get
 
@@ -69,7 +67,7 @@ Once a month everybody gets their statement by email, on the day you choose and 
 
 ### And behind it
 
-- **Works offline**: chargers authorize from their own card list while the backend is away (*Settings → Charger → ⋯ → OCPP configuration → Apply recommended*) and replay what they queued, with the original times.
+- **Works offline**: chargers authorize from their own card list while the backend is away (*Settings → Charger*, then in the **⋯ menu** *OCPP configuration → Apply recommended*) and replay what they queued, with the original times.
 - **Prices with history**: per kWh as default, for a person or a card, in euros, Swiss francs, US dollars and other currencies. A new electricity provider only applies from its start date, old sessions keep their price.
 - **REST API** for everything, e.g. all sessions of a card in a period ([docs/api.md](docs/api.md)).
 - **Charging links** have a path of their own, the only one that has to be reachable without your login ([docs/api.md](docs/api.md#charging-links)).
@@ -79,11 +77,6 @@ Once a month everybody gets their statement by email, on the day you choose and 
 - **Small and phone-friendly**: a 20 MB image that idles under 10 MB RAM, a UI for desktop and phone, light and dark.
 
 <sub>All pictures show fictional demo data.</sub>
-
-## Settings and updates
-
-Email, time zone and host names are set in [docker-compose.yml](docker-compose.yml): download it, edit it and run `docker compose up -d` next to it. Your data stays.
-To update, run the same command again with `--pull always` at the end.
 
 ## API
 
@@ -104,16 +97,6 @@ More in [docs/api.md](docs/api.md).
 
 Set `SMTP_HOST` and `SMTP_FROM` (plus `SMTP_USERNAME`/`SMTP_PASSWORD`), switch on *Monthly email* for a person and pick a day under *Settings → Email → Schedule*.
 The statement arrives as an HTML table you can restyle with a Jinja2 template. Failures show up on the overview and as a metric. Details in [docs/email.md](docs/email.md).
-
-## Try it without a charger
-
-From a clone of this repo, with the container running:
-
-```sh
-go run ./cmd/fakewallbox -server ws://127.0.0.1:8887 -id WB1 -seed 6 -seed-cards 04A1B2C3,04D4E5F6
-```
-
-It plays a charger with six months of history; add `WB1` and the cards in the UI first.
 
 ## Security
 
