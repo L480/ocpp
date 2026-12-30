@@ -26,8 +26,9 @@ Open `http://<server-ip>:8080`, add your charger and enter the URL it shows you.
 <details>
 <summary><b>Supported chargers</b> (a selection)</summary>
 
-Any charger works that speaks OCPP 1.6J and lets you enter your own server with `ws://`. These are only some of them, yours doesn't have to be on the list.
-Plugkeeper itself is tested with the Vestel EVC04. The others come from the lists of [evcc](https://docs.evcc.io/en/chargers/ocpp-1-6j-compatible), the [Home Assistant OCPP integration](https://github.com/lbbrhzn/ocpp/blob/main/docs/supported-devices.md), [SteVe](https://github.com/steve-community/steve/wiki/Charging-Station-Compatibility) and [OCPP.Core](https://github.com/dallmann-consulting/OCPP.Core) or from the manufacturer's documentation and have not been tried with Plugkeeper. Some need a recent firmware or have OCPP switched off at first.
+Plugkeeper supports every charger that speaks OCPP 1.6J. The following ones do, the list may be incomplete.
+
+The charger has to let you enter your own server with `ws://`. Plugkeeper itself is tested with the Vestel EVC04. The others come from the lists of [evcc](https://docs.evcc.io/en/chargers/ocpp-1-6j-compatible), the [Home Assistant OCPP integration](https://github.com/lbbrhzn/ocpp/blob/main/docs/supported-devices.md), [SteVe](https://github.com/steve-community/steve/wiki/Charging-Station-Compatibility) and [OCPP.Core](https://github.com/dallmann-consulting/OCPP.Core) or from the manufacturer's documentation and have not been tried with Plugkeeper. Some need a recent firmware or have OCPP switched off at first.
 
 - **ABB**: Terra AC
 - **ABL**: eMH2, eMH3, eM4 Single, eM4 Twin
