@@ -114,6 +114,13 @@ jobs:
           test "${code}" != "200"
           docker exec plugkeeper-ci /plugkeeper -healthcheck
           test "$(docker inspect -f '{{.Config.User}}' plugkeeper-ci)" = "8887:8887"
+      - name: Quick start (docker-compose.yml as it is, with this image)
+        run: |
+          trap 'docker compose logs; docker compose down -v' EXIT
+          docker tag plugkeeper:ci ghcr.io/l480/plugkeeper:latest
+          docker compose up -d --pull never
+          for _ in $(seq 1 20); do curl -fsS http://localhost:8080/healthz && break; sleep 0.5; done
+          curl -fsS "http://$(hostname -I | cut -d' ' -f1):8080/" | grep -q '<title>Plugkeeper</title>'
 
   hadolint:
     name: Hadolint
