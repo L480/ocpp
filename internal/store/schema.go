@@ -5,38 +5,32 @@ import (
 	"fmt"
 )
 
-// migrations are applied in order; the applied count lives in PRAGMA user_version.
-var migrations = []string{schemaV1, schemaV2, schemaV3, schemaV4}
+// schemaVersion lives in PRAGMA user_version. There are no migrations: a database of another version is refused.
+const schemaVersion = 4
 
-func migrate(db *sql.DB) error {
+func createSchema(db *sql.DB) error {
 	var v int
 	if err := db.QueryRow("PRAGMA user_version").Scan(&v); err != nil {
 		return err
 	}
-	if v > len(migrations) {
-		return fmt.Errorf("database schema %d is newer than this binary (%d)", v, len(migrations))
-	}
-	for i := v; i < len(migrations); i++ {
+	switch v {
+	case schemaVersion:
+		return nil
+	case 0:
 		tx, err := db.Begin()
 		if err != nil {
 			return err
 		}
-		if _, err := tx.Exec(migrations[i]); err != nil {
-			tx.Rollback()
-			return fmt.Errorf("migration %d: %w", i+1, err)
-		}
-		if _, err := tx.Exec(fmt.Sprintf("PRAGMA user_version=%d", i+1)); err != nil {
-			tx.Rollback()
+		defer tx.Rollback()
+		if _, err := tx.Exec(schema + fmt.Sprintf("PRAGMA user_version=%d;", schemaVersion)); err != nil {
 			return err
 		}
-		if err := tx.Commit(); err != nil {
-			return err
-		}
+		return tx.Commit()
 	}
-	return nil
+	return fmt.Errorf("the database has schema %d, this version needs schema %d", v, schemaVersion)
 }
 
-const schemaV1 = `
+const schema = `
 CREATE TABLE people(
   id INTEGER PRIMARY KEY,
   name TEXT NOT NULL UNIQUE COLLATE NOCASE,
@@ -56,6 +50,9 @@ CREATE TABLE cards(
   status TEXT NOT NULL DEFAULT 'active' CHECK(status IN ('active','blocked')),
   valid_until TEXT,
   archived_at TEXT,
+  max_a INTEGER,
+  default_a INTEGER,
+  schedule_from TEXT, schedule_to TEXT,
   created_at TEXT NOT NULL);
 CREATE TABLE prices(
   id INTEGER PRIMARY KEY,
@@ -79,6 +76,7 @@ CREATE TABLE charge_points(
   list_hash TEXT NOT NULL DEFAULT '',
   list_status TEXT NOT NULL DEFAULT 'pending',
   offline_notified INTEGER NOT NULL DEFAULT 0,
+  max_a INTEGER,
   created_at TEXT NOT NULL);
 CREATE TABLE connectors(
   cp_id TEXT NOT NULL REFERENCES charge_points(id),
@@ -203,6 +201,8 @@ CREATE TABLE meter_values(
   energy_wh INTEGER,
   power_w INTEGER,
   received_at TEXT NOT NULL DEFAULT '',
+  i1 INTEGER, i2 INTEGER, i3 INTEGER, -- mA per phase
+  u1 INTEGER, u2 INTEGER, u3 INTEGER, -- mV per phase
   PRIMARY KEY(session_id,ts)) WITHOUT ROWID;
 CREATE TABLE statement_items(
   id INTEGER PRIMARY KEY,
@@ -310,9 +310,6 @@ CREATE UNIQUE INDEX deliveries_scheduled_uq ON deliveries(person_id,period) WHER
 CREATE INDEX deliveries_due ON deliveries(state,next_attempt_at);
 CREATE INDEX deliveries_channel ON deliveries(channel_id,id);
 CREATE TABLE delivery_stats(key TEXT PRIMARY KEY, n INTEGER NOT NULL DEFAULT 0);
-`
-
-const schemaV2 = `
 CREATE TABLE start_hooks(
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   name TEXT NOT NULL UNIQUE COLLATE NOCASE,
@@ -325,29 +322,12 @@ CREATE TABLE start_hooks(
   last_used_at TEXT,
   last_result TEXT NOT NULL DEFAULT '');
 CREATE INDEX start_hooks_cp ON start_hooks(cp_id);
-`
-
-const schemaV3 = `
 CREATE TABLE card_links(
   card_id INTEGER PRIMARY KEY REFERENCES cards(id),
   cp_id TEXT NOT NULL REFERENCES charge_points(id),
   token_hash BLOB NOT NULL UNIQUE,
   created_at TEXT NOT NULL,
   last_used_at TEXT);
-`
-
-const schemaV4 = `
-ALTER TABLE cards ADD COLUMN max_a INTEGER;
-ALTER TABLE cards ADD COLUMN default_a INTEGER;
-ALTER TABLE cards ADD COLUMN schedule_from TEXT;
-ALTER TABLE cards ADD COLUMN schedule_to TEXT;
-ALTER TABLE charge_points ADD COLUMN max_a INTEGER;
-ALTER TABLE meter_values ADD COLUMN i1 INTEGER;
-ALTER TABLE meter_values ADD COLUMN i2 INTEGER;
-ALTER TABLE meter_values ADD COLUMN i3 INTEGER;
-ALTER TABLE meter_values ADD COLUMN u1 INTEGER;
-ALTER TABLE meter_values ADD COLUMN u2 INTEGER;
-ALTER TABLE meter_values ADD COLUMN u3 INTEGER;
 -- sent: the charger may hold a profile of this session, so removing the limit has to clear it, also after a restart
 CREATE TABLE session_current(
   session_id INTEGER PRIMARY KEY REFERENCES sessions(id),

@@ -500,7 +500,7 @@ func TestCardFilterIsUnambiguous(t *testing.T) {
 	if len(r.Items) != 1 || r.Items[0].UID != "1" {
 		t.Fatalf("card_uid: %+v", r.Items)
 	}
-	e.get("/api/v1/sessions?card=1", &r) // legacy: UID first
+	e.get("/api/v1/sessions?card=1", &r) // UID first
 	if len(r.Items) != 1 || r.Items[0].UID != "1" {
 		t.Fatalf("card: %+v", r.Items)
 	}

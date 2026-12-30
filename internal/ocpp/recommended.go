@@ -25,8 +25,8 @@ var Recommended = []Rec{
 	{"TransactionMessageRetryInterval", "60", "Seconds between those retries."},
 }
 
-// legacySampled is what a charger gets when it refuses the current and voltage readings.
-const legacySampled = "Energy.Active.Import.Register,Power.Active.Import"
+// sampledNoPhases is what a charger gets when it refuses the current and voltage readings.
+const sampledNoPhases = "Energy.Active.Import.Register,Power.Active.Import"
 
 // Same compares a configuration value with the wanted one: case-insensitive, lists as sets.
 func Same(key, a, b string) bool {

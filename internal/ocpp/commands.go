@@ -208,7 +208,7 @@ func (s *Server) ApplyRecommended(ctx context.Context, cp string) ([]KeyResult, 
 			return out, err
 		}
 		if st == "Rejected" && rec.Key == "MeterValuesSampledData" { // a charger that cannot report phases keeps what it had
-			want = legacySampled
+			want = sampledNoPhases
 			if st, err = s.ChangeConfig(ctx, cp, rec.Key, want); err != nil {
 				return out, err
 			}

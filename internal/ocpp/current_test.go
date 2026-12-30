@@ -747,7 +747,7 @@ func TestApplyRecommendedFallsBackWithoutPhases(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, k := range res {
-		if k.Key == "MeterValuesSampledData" && (k.Status != "Rejected" || k.Value != legacySampled) {
+		if k.Key == "MeterValuesSampledData" && (k.Status != "Rejected" || k.Value != sampledNoPhases) {
 			t.Fatalf("%+v", k)
 		}
 	}

@@ -1057,12 +1057,10 @@ def run(pw, kind, tag, vp):
             assert "<LAN address of this host>" in txt, txt
             expect(pg.get_by_test_id("server-url-hint").first).to_be_visible()
 
-    @step(f"{kind}: five navigation links and redirects to settings")
+    @step(f"{kind}: five navigation links")
     def navigation():
-        for old in ("charger", "notifications"):
-            go(old)
-            expect(pg).to_have_url(f"{BASE}/#/settings/{old}")
-            expect(pg.get_by_test_id(f"tab-{old}")).to_have_attribute("aria-current", "page")
+        go("settings/notifications")
+        expect(pg.get_by_test_id("tab-notifications")).to_have_attribute("aria-current", "page")
         nav = pg.locator("nav[aria-label=Main]:visible a")
         expect(nav).to_have_text(["Overview", "Sessions", "Billing", "People & cards" if kind == "desktop" else "People", "Settings"])
 

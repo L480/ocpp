@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"fmt"
 	"strings"
 	"sync"
 	"testing"
@@ -105,11 +106,11 @@ func (e *env) charge(uid string, from, to int64, at time.Time) int64 {
 	return o.ID
 }
 
-func TestMigrationsAndReopen(t *testing.T) {
+func TestSchemaAndReopen(t *testing.T) {
 	e := newEnv(t)
 	var v int
 	e.must(e.w.QueryRow("PRAGMA user_version").Scan(&v))
-	if v != len(migrations) {
+	if v != schemaVersion {
 		t.Fatalf("user_version %d", v)
 	}
 	p := e.person("Anna")
@@ -723,13 +724,15 @@ func TestQuickCheckRefusesGarbage(t *testing.T) {
 	}
 }
 
-func TestNewerSchemaRefused(t *testing.T) {
-	e := newEnv(t)
-	_, err := e.w.Exec("PRAGMA user_version=99")
-	e.must(err)
-	e.must(e.Close())
-	if _, err := Open(e.dir, time.UTC); err == nil {
-		t.Fatal("opened a newer schema")
+func TestOtherSchemaRefused(t *testing.T) {
+	for _, v := range []int{schemaVersion - 1, schemaVersion + 1} {
+		e := newEnv(t)
+		_, err := e.w.Exec(fmt.Sprintf("PRAGMA user_version=%d", v))
+		e.must(err)
+		e.must(e.Close())
+		if _, err := Open(e.dir, time.UTC); err == nil {
+			t.Fatalf("opened schema %d", v)
+		}
 	}
 }
 

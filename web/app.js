@@ -35,11 +35,6 @@ function drawNav(active) {
 async function route() {
   const my = ui.newRoute();
   const r = parse();
-  if (r.name === 'charger' || r.name === 'notifications') {
-    r.rest = [r.name];
-    r.name = 'settings';
-    history.replaceState(null, '', '#/settings/' + r.rest[0]);
-  }
   const known = NAV.some(([k]) => k === r.name);
   const name = known ? r.name : '';
   const [settingsTitle, settingsPage] = SETTINGS.get(r.rest.join('/')) || SETTINGS.get('charger');
