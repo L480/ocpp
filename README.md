@@ -1,8 +1,8 @@
 <h1 align="center"><img src="web/logo.svg" width="36" height="36" align="absmiddle" alt=""> Plugkeeper</h1>
 
 <p align="center">
-A lightweight backend for your own wallbox. <b>Native OCPP 1.6</b>, no Modbus, no vendor API.<br>
-RFID cards, a gapless charging log, price history and a REST API. One container, nothing else.
+A lightweight backend for your wallbox. <b>Native OCPP 1.6</b>, no Modbus, no vendor API.<br>
+RFID cards, current limits, charging schedules, a complete charging log, price history and a REST API. All in a single container.
 </p>
 
 <p align="center">
@@ -12,7 +12,7 @@ RFID cards, a gapless charging log, price history and a REST API. One container,
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/hero-dark.png">
-  <img src="docs/assets/hero-light.png" alt="The overview with the running charge, this month and the energy per month">
+  <img src="docs/assets/hero-light.png" alt="The overview with the current charging session, this month's usage and the energy per month">
 </picture>
 
 ## Quick start
@@ -21,14 +21,14 @@ RFID cards, a gapless charging log, price history and a REST API. One container,
 docker compose -f https://github.com/L480/plugkeeper.git up -d
 ```
 
-Open `http://<server-ip>:8080`, add your charger and enter the URL it shows you.
+Open `http://<server-ip>:8080` and add your charger. Then enter the URL shown there in the charger's own settings.
 
 <details>
 <summary><b>Supported chargers</b> (a selection)</summary>
 
-Plugkeeper supports every charger that speaks OCPP 1.6J. The following ones do, the list may be incomplete.
+Plugkeeper works with any charger that supports OCPP 1.6J and lets you enter your own server address (`ws://`). This list is a selection and may be incomplete.
 
-The charger has to let you enter your own server with `ws://`. Plugkeeper itself is tested with the Vestel EVC04. The others come from the lists of [evcc](https://docs.evcc.io/en/chargers/ocpp-1-6j-compatible), the [Home Assistant OCPP integration](https://github.com/lbbrhzn/ocpp/blob/main/docs/supported-devices.md), [SteVe](https://github.com/steve-community/steve/wiki/Charging-Station-Compatibility) and [OCPP.Core](https://github.com/dallmann-consulting/OCPP.Core) or from the manufacturer's documentation and have not been tried with Plugkeeper. Some need a recent firmware or have OCPP switched off at first.
+Plugkeeper has been tested with the Vestel EVC04. The other models come from the lists of [evcc](https://docs.evcc.io/en/chargers/ocpp-1-6j-compatible), the [Home Assistant OCPP integration](https://github.com/lbbrhzn/ocpp/blob/main/docs/supported-devices.md), [SteVe](https://github.com/steve-community/steve/wiki/Charging-Station-Compatibility) and [OCPP.Core](https://github.com/dallmann-consulting/OCPP.Core) or from the manufacturer's documentation and have not been tested with Plugkeeper. Some need recent firmware or ship with OCPP turned off.
 
 - **ABB**: Terra AC
 - **ABL**: eMH2, eMH3, eM4 Single, eM4 Twin
@@ -96,7 +96,7 @@ The charger has to let you enter your own server with `ws://`. Plugkeeper itself
 - **Webasto**: Live, NEXT
 - **Zaptec**: Go, Go 2, Pro
 
-Is yours missing or not working? [Open an issue](https://github.com/L480/plugkeeper/issues).
+Is your charger missing or not working? [Open an issue](https://github.com/L480/plugkeeper/issues).
 
 </details>
 
@@ -104,9 +104,9 @@ Is yours missing or not working? [Open an issue](https://github.com/L480/plugkee
 
 <picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/sessions-dark.png"><img align="right" width="54%" src="docs/assets/sessions-light.png" alt="List of charging sessions with person, card, energy, duration and cost"></picture>
 
-### A log without gaps
+### Every session on record
 
-Every session is stored before the charger gets its answer. Outages, restarts and repeated messages never lose or double an energy reading.
+Every session is saved before the charger gets a reply, so outages, restarts and repeated messages never lose or duplicate a reading. The details show the power curve and the current and voltage per phase.
 
 <br clear="both"><br>
 
@@ -114,92 +114,119 @@ Every session is stored before the charger gets its answer. Outages, restarts an
 
 ### Know who charged
 
-Hold a new card to the reader and assign it with one click. Unknown cards don't charge, and a person can have a monthly kWh limit.
+Hold a new card up to the reader, then assign it to a person with one click. Unknown cards can't charge, and you can set a monthly kWh limit for each person.
 
 <br clear="both"><br>
 
-<picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/link-dark.png"><img align="right" width="54%" src="docs/assets/link-light.png" alt="The page behind a charging link: energy, cost and power of the running charge and one button to stop it"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/link-dark.png"><img align="right" width="54%" src="docs/assets/link-light.png" alt="The page behind a charging link: energy, cost, power and current of the charging session and a button to stop it"></picture>
 
-### Give someone a link
+### Share a charging link
 
-A private link starts and stops a charge with one card, right from the phone and without a login, and shows what it costs. It can do nothing else, and a new link replaces the old one at once.
+A private link lets someone start and stop charging from their phone, set the current and see the cost, all without logging in. It works for one card only, and creating a new link disables the old one immediately.
+
+<br clear="both"><br>
+
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/current-dark.png"><img align="left" width="54%" src="docs/assets/current-light.png" alt="The start dialog with a card and a maximum current of 10 A"></picture>
+
+### Set the charging speed
+
+Pick the current when you start, or change it while the car is charging: on the overview, through a link or via the API. Each card can have its own default and a maximum that can't be exceeded. Your charger needs to support the OCPP *Smart Charging* profile.
+
+<br clear="both"><br>
+
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/schedule-dark.png"><img align="right" width="54%" src="docs/assets/schedule-light.png" alt="The page behind a charging link: the car is plugged in and can start at 22:00 or right now"></picture>
+
+### Charge when power is cheap
+
+Give a card a schedule, for example 22:00 to 06:00. Plug in when you get home and the car charges overnight. In a hurry? *Charge now* skips the schedule, unless you turn that off for the card. The charger stores the schedule itself, so a running session sticks to it even while the backend is down.
 
 <br clear="both"><br>
 
 <picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/statement-dark.png"><img align="left" width="54%" src="docs/assets/statement-light.png" alt="A cost statement with five sessions, the price per kWh and the total"></picture>
 
-### Bill it in two clicks
+### Create a statement in two clicks
 
-A statement per person with every session and the price that was valid on that day. Mark it as paid when the money is there.
+One statement per person lists every session at the price that applied that day. Mark it as paid once you have received the money.
 
 <br clear="both"><br>
 
 <picture><img align="right" width="54%" src="docs/assets/email.png" alt="The monthly email with the statement as a table"></picture>
 
-### Or let it run by itself
+### Or put it on autopilot
 
-Once a month everybody gets their statement by email, on the day you choose and in your own words if you like ([docs/email.md](docs/email.md)).
+Once a month, everyone gets their statement by email, on the day you choose and in your own words if you like ([docs/email.md](docs/email.md)).
 
 <br clear="both"><br>
 
-### And behind it
+### Under the hood
 
-- **Works offline**: chargers authorize from their own card list while the backend is away (*Settings → Charger*, then in the **⋯ menu** *OCPP configuration → Apply recommended*) and replay what they queued, with the original times.
-- **Prices with history**: per kWh as default, for a person or a card, in euros, Swiss francs, US dollars and other currencies. A new electricity provider only applies from its start date, old sessions keep their price.
-- **REST API** for everything, e.g. all sessions of a card in a period ([docs/api.md](docs/api.md)).
-- **Charging links** have a path of their own, the only one that has to be reachable without your login ([docs/api.md](docs/api.md#charging-links)).
-- **Start hooks**: another system starts a charge with one HTTP call and a token that can only use one card on one connector ([docs/api.md](docs/api.md#start-hooks)).
-- **Notifications and metrics**: email or signed webhook ([docs/notifications.md](docs/notifications.md)), Prometheus [metrics](docs/metrics.md).
-- **Vendor neutral**: plain OCPP 1.6, tested with a Vestel EVC04 ([docs/ocpp.md](docs/ocpp.md)). Coming from another service? See [docs/migration.md](docs/migration.md).
-- **Small and phone-friendly**: a 20 MB image that idles under 10 MB RAM, a UI for desktop and phone, light and dark.
+- **Works offline**: while the backend is down, chargers check cards against their own list, and later send everything they recorded with the original times. To turn this on, open *Settings → Charger*, then *OCPP configuration* in the **⋯ menu**, and click *Apply recommended*.
+- **Price history**: set the price per kWh as a default, per person or per card, in euros, Swiss francs, US dollars and other currencies. A new price applies from its start date, and older sessions keep theirs.
+- **REST API**: everything the UI can do ([docs/api.md](docs/api.md)).
+- **Charging links**: they use a separate path, the only one that has to be reachable without your login ([docs/api.md](docs/api.md#charging-links)).
+- **Start hooks**: let another system start charging with a single HTTP call. Each token works for one card on one connector only ([docs/api.md](docs/api.md#start-hooks)).
+- **Notifications**: by email or signed webhook ([docs/notifications.md](docs/notifications.md)).
+- **Prometheus metrics**: including power, current and voltage of the running session ([docs/metrics.md](docs/metrics.md)).
+- **Vendor neutral**: plain OCPP 1.6 ([docs/ocpp.md](docs/ocpp.md)). Switching from another backend? See [docs/migration.md](docs/migration.md).
+- **Lightweight**: a 20 MB image that uses less than 10 MB of RAM when idle, with a UI for desktop and phone in light and dark mode.
 
-<sub>All pictures show fictional demo data.</sub>
+<sub>All screenshots show fictional demo data.</sub>
 
 ## API
 
-Everything the UI does is also there for other systems, like your home automation. Three examples:
+Everything the UI can do is also available to other systems, such as your home automation. Four examples:
 
-### List the sessions of a card
+### List a card's sessions
 
 ```sh
 curl 'http://127.0.0.1:8080/api/v1/sessions?card=04A1B2C3&from=2026-11-01&to=2026-11-30'
 ```
 
-All sessions of a card in a period plus totals, as JSON (shortened):
+Returns all sessions of the card in that period, plus totals, as JSON (shortened):
+
 ```json
 { "items": [{ "id": 62672759, "uid": "04A1B2C3", "person_name": "Anna", "started_at": "2026-11-26T20:28:00Z",
               "energy_wh": 6155, "price_e4": 2890, "amount_cents": 178, "state": "completed", "billed": true }],
   "totals": { "count": 2, "energy_wh": 18392, "amount_cents": 532 } }
 ```
 
-### Start a charge
+### Start charging
 
 ```sh
-curl -X POST http://127.0.0.1:8080/api/v1/charge-points/WB1/start -d '{"card_id": 1}'
+curl -X POST http://127.0.0.1:8080/api/v1/charge-points/WB1/start -d '{"card_id": 1, "max_current": 10}'
 ```
 
-`WB1` is the id of the charger, `GET /api/v1/cards` lists the cards with their `id`. The session is billed to the person of that card.
+`WB1` is the ID of the charger, and `GET /api/v1/cards` lists the cards with their `id`. The session is billed to the person who owns the card.
+`max_current` is optional: the most the car may draw, in amps per phase.
 
-### Stop the running charge
+### Change the current while charging
+
+```sh
+curl -X POST http://127.0.0.1:8080/api/v1/charge-points/WB1/current -d '{"max_current": 8}'
+```
+
+The session keeps running with the new value. `0` pauses it, `null` returns to the card's default. This lets your home automation follow solar power or electricity prices.
+
+### Stop charging
 
 ```sh
 curl -X POST http://127.0.0.1:8080/api/v1/charge-points/WB1/stop
 ```
 
-Start and stop answer `{"ok": true}` once the charger has accepted the command.
+All three calls return `"ok": true` once the charger has accepted the command.
 
-More in [docs/api.md](docs/api.md).
+See [docs/api.md](docs/api.md) for the full API.
 
 ## Statements by email
 
-Set `SMTP_HOST` and `SMTP_FROM` (plus `SMTP_USERNAME`/`SMTP_PASSWORD`), switch on *Monthly email* for a person and pick a day under *Settings → Email → Schedule*.
-The statement arrives as an HTML table you can restyle with a Jinja2 template. Failures show up on the overview and as a metric. Details in [docs/email.md](docs/email.md).
+Set `SMTP_HOST` and `SMTP_FROM` (plus `SMTP_USERNAME`/`SMTP_PASSWORD`), turn on *Monthly email* for a person and pick a day under *Settings → Email → Schedule*.
+The statement arrives as an HTML table, which you can customize with a Jinja2 template. Failed emails show up on the overview and in the metrics. See [docs/email.md](docs/email.md) for details.
 
 ## Security
 
-- The UI and API have **no login**, and `docker-compose.yml` opens them to your whole network. For anything beyond that put them behind your own access layer (SSO proxy, VPN) and publish the port as `127.0.0.1:8080:8080`: Docker bypasses host firewalls like ufw. Whoever reaches them can send email through your SMTP account.
-- The charger port speaks plain `ws://`: keep it on your LAN, never forward it to the internet. Threat model: [SECURITY.md](SECURITY.md).
+- The UI and API have **no login**, and `docker-compose.yml` exposes them to your entire network. To make them reachable from outside, put them behind your own access layer (SSO proxy, VPN) and publish the port as `127.0.0.1:8080:8080`, because Docker bypasses host firewalls like ufw. Anyone who can reach them can also send email through your SMTP account.
+- The charger port uses unencrypted `ws://`. Keep it on your LAN and never forward it to the internet. See [SECURITY.md](SECURITY.md) for the threat model.
 
 ## License
 
-[MIT](LICENSE). Contributions: [CONTRIBUTING.md](CONTRIBUTING.md).
+[MIT](LICENSE). To contribute, see [CONTRIBUTING.md](CONTRIBUTING.md).

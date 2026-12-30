@@ -7,7 +7,7 @@ import (
 	"errors"
 	"time"
 
-	"github.com/L480/plugkeeper/internal/mail"
+	"github.com/L480/plugkeeper/internal/email"
 	"github.com/L480/plugkeeper/internal/store"
 )
 
@@ -28,32 +28,32 @@ type PreviewResult struct {
 // PreviewTemplate renders a template pair for a statement id, an event type or sample data.
 func (s *Service) PreviewTemplate(ctx context.Context, scope, subject, body string, statementID int64, eventType string) PreviewResult {
 	var data map[string]any
-	defS, defB := mail.DefaultSubject, mail.DefaultBody
+	defS, defB := email.DefaultSubject, email.DefaultBody
 	if scope == "event" {
-		defS, defB = mail.DefaultEventSubject, mail.DefaultEventBody
-		samples := mail.SampleEvents(s.St.Currency(ctx))
+		defS, defB = email.DefaultEventSubject, email.DefaultEventBody
+		samples := email.SampleEvents(s.St.Currency(ctx))
 		ev := samples[0]
 		for _, e := range samples {
 			if e.Type == eventType {
 				ev = e
 			}
 		}
-		data = mail.EventContext(ev)
+		data = email.EventContext(ev)
 	} else {
-		st, email := mail.SampleStatement(s.St.Loc)
+		st, addr := email.SampleStatement(s.St.Loc)
 		skipped := 1
 		if statementID > 0 {
 			if real, err := s.St.GetStatement(ctx, statementID); err == nil {
 				st = real
-				_, email, _ = s.St.PersonEmail(ctx, st.PersonID)
+				_, addr, _ = s.St.PersonEmail(ctx, st.PersonID)
 				skipped = 0
 			}
 		}
-		data = mail.StatementContext(st, email, s.St.Loc, skipped)
+		data = email.StatementContext(st, addr, s.St.Loc, skipped)
 	}
 	subj, html, err := s.renderEmail(subject, body, defS, defB, data)
 	if err != nil {
-		var re *mail.RenderError
+		var re *email.RenderError
 		res := PreviewResult{Error: err.Error()}
 		// the line is part of the message; extract it for the editor
 		if errors.As(err, &re) {
@@ -75,7 +75,7 @@ func (s *Service) PreviewTemplate(ctx context.Context, scope, subject, body stri
 	}
 	s.previews[tok] = preview{html, time.Now()}
 	s.mu.Unlock()
-	return PreviewResult{Subject: subj, Token: tok, Text: mail.PlainText(html)}
+	return PreviewResult{Subject: subj, Token: tok, Text: email.PlainText(html)}
 }
 
 func (s *Service) PreviewHTML(token string) (string, bool) {

@@ -1,7 +1,7 @@
 # Notifications
 
 Under *Settings → Notifications*, configure email or webhook deliveries for events. Events are written to the database in the same transaction as the
-change itself and delivered afterwards by a background worker, so a slow or dead target can never delay or fail an answer to the charger.
+change itself and delivered afterwards by a background worker, so a slow or unreachable target never delays a reply to the charger.
 Deliveries use the same queue as the statement emails: retries with backoff for up to 24 hours (`Retry-After` is respected up to the rest of the delivery's 24 hours; a longer wait fails the delivery at once, with the reason), a log with *Retry*/*Dismiss*,
 and metrics. After 24 hours a delivery is dropped as *expired* and stays listed.
 

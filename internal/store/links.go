@@ -12,6 +12,7 @@ const (
 	LinkStopped    = "stopped"
 	LinkNotRunning = "not_running" // no session, or one of another card
 	LinkWait       = "wait"        // too soon after the last command
+	LinkChanged    = "changed"
 )
 
 // CardLink lets its holder start and stop a charge with one digital card on one charger. Only the hash of the token is stored.

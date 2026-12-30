@@ -36,6 +36,7 @@ type Server struct {
 	stopped bool // set by Shutdown: a charger that connects now is turned away and tries again
 	wg      sync.WaitGroup
 	gates   map[connKey]*hookGate
+	pending map[connKey]*pendingStart // a chosen current waiting for the StartTransaction of its card
 }
 
 func (s *Server) init() {
@@ -202,6 +203,7 @@ type conn struct {
 	idFixLogged      atomic.Bool
 	dtLogged         atomic.Bool // the periodic DataTransfer was logged on this connection
 	enableTried      atomic.Bool // LocalAuthListEnabled rewritten once per connection
+	cs               curState    // what this connection knows about the current limits
 }
 
 // msgID is a full UUIDv4: some firmware keeps ids in an unterminated 36 byte buffer, and a shorter id comes back

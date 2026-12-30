@@ -4,6 +4,10 @@
 //
 // Control port: /plug?uid=  /plug?quiet=1 (a car the charger does not report)  /unplug  /tap?uid=  /offline  /online  /refuse-start?on=1|0  /state
 // (/refuse-start: RemoteStartTransaction answers Rejected and starts nothing)
+// /refuse-profile?on=1|0 (SetChargingProfile answers Rejected)
+//
+// Smart Charging like a Vestel EVC04: TxProfile in current (A) with real-time schedules, at most 5 periods and stack level 3.
+// The power is capped at limit x 230 V x 3 phases; a limit of 0 suspends the charge (SuspendedEVSE).
 package main
 
 import (
@@ -36,6 +40,19 @@ type session struct {
 	ending     bool
 }
 
+// profile is a charging profile that was accepted; it ends with the session.
+type profile struct {
+	id, stack int
+	tx        int64
+	start     time.Time
+	periods   []period
+}
+
+type period struct {
+	start float64 // seconds after the start of the schedule
+	limit int64
+}
+
 type listEntry struct {
 	status string
 	expiry time.Time
@@ -54,6 +71,8 @@ type wb struct {
 	plugged  bool
 	pending  string // card accepted before the car was plugged in
 	refuse   bool   // RemoteStartTransaction answers Rejected
+	refuseP  bool   // SetChargingProfile answers Rejected
+	profs    map[int]*profile
 	sess     *session
 	meter    int64
 	offset   time.Duration // accelerated time drift while charging
@@ -87,11 +106,124 @@ func newWB() *wb {
 			"AllowOfflineTxForUnknownId": "FALSE", "LocalPreAuthorize": "FALSE", "AuthorizeRemoteTxRequests": "FALSE",
 			"HeartbeatInterval": "43200", "MeterValueSampleInterval": "60", "MeterValuesSampledData": "Energy.Active.Import.Register", "MeterValuesSampledDataMaxLength": "4",
 			"TransactionMessageAttempts": "3", "TransactionMessageRetryInterval": "20", "ConnectorPhaseRotation": "NotApplicable",
+			"ChargeProfileMaxStackLevel": "3", "ChargingScheduleAllowedChargingRateUnit": "Current", "ChargingScheduleMaxPeriods": "5", "MaxChargingProfilesInstalled": "5",
 			"FreeModeActive": "FALSE", "ClockAlignedDataInterval": "0", "ContinueChargingAfterPowerLoss": "TRUE", "NewTransactionAfterPowerLoss": "FALSE",
 		}}
 }
 
-var readonly = map[string]bool{"SupportedFeatureProfiles": true, "LocalAuthListMaxLength": true, "SendLocalListMaxLength": true, "MeterValuesSampledDataMaxLength": true}
+var readonly = map[string]bool{"SupportedFeatureProfiles": true, "LocalAuthListMaxLength": true, "SendLocalListMaxLength": true, "MeterValuesSampledDataMaxLength": true,
+	"ChargeProfileMaxStackLevel": true, "ChargingScheduleAllowedChargingRateUnit": true, "ChargingScheduleMaxPeriods": true, "MaxChargingProfilesInstalled": true}
+
+const (
+	maxPeriods = 5
+	maxStack   = 3
+	maxInstall = 5
+)
+
+// limitNow is the current of the profile with the highest stack level; the caller holds mu.
+func (w *wb) limitNow() (int64, bool) {
+	var best *profile
+	for _, p := range w.profs {
+		if best == nil || p.stack > best.stack || p.stack == best.stack && p.id < best.id {
+			best = p
+		}
+	}
+	if best == nil {
+		return 0, false
+	}
+	el := time.Since(best.start).Seconds()
+	lim := best.periods[0].limit
+	for _, p := range best.periods {
+		if p.start <= el {
+			lim = p.limit
+		}
+	}
+	return lim, true
+}
+
+// powerNow is what the car draws now; the caller holds mu.
+func (w *wb) powerNow() int64 {
+	if lim, ok := w.limitNow(); ok {
+		return min(w.powerW, lim*230*3)
+	}
+	return w.powerW
+}
+
+// refreshStatus moves a running charge between Charging and SuspendedEVSE as the limit allows.
+func (w *wb) refreshStatus() {
+	w.mu.Lock()
+	want := ""
+	if w.sess != nil && !w.sess.ending {
+		want = "Charging"
+		if lim, ok := w.limitNow(); ok && lim == 0 {
+			want = "SuspendedEVSE"
+		}
+	}
+	cur := w.status
+	w.mu.Unlock()
+	if want != "" && want != cur && (cur == "Charging" || cur == "SuspendedEVSE") {
+		w.setStatus(want)
+	}
+}
+
+func (w *wb) setProfile(m map[string]any) string {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	cs, _ := m["csChargingProfiles"].(map[string]any)
+	if w.refuseP || cs == nil || fmt.Sprint(cs["chargingProfilePurpose"]) != "TxProfile" {
+		return "Rejected"
+	}
+	num := func(v any) int64 { f, _ := v.(float64); return int64(f) }
+	tx, stack, id := num(cs["transactionId"]), int(num(cs["stackLevel"])), int(num(cs["chargingProfileId"]))
+	if w.sess == nil || w.sess.ending || tx == 0 || tx != w.sess.txID || stack > maxStack {
+		return "Rejected"
+	}
+	sch, _ := cs["chargingSchedule"].(map[string]any)
+	raw, _ := sch["chargingSchedulePeriod"].([]any)
+	if sch == nil || fmt.Sprint(sch["chargingRateUnit"]) != "A" || len(raw) == 0 || len(raw) > maxPeriods {
+		return "Rejected"
+	}
+	p := &profile{id: id, stack: stack, tx: tx, start: time.Now()}
+	if x, ok := sch["startSchedule"].(string); ok {
+		t, err := time.Parse(time.RFC3339, x)
+		if err != nil {
+			return "Rejected"
+		}
+		p.start = t
+	}
+	for _, r := range raw {
+		pm, _ := r.(map[string]any)
+		l, ok := pm["limit"].(float64)
+		if !ok || l < 0 {
+			return "Rejected"
+		}
+		p.periods = append(p.periods, period{float64(num(pm["startPeriod"])), int64(l)})
+	}
+	if _, ok := w.profs[id]; !ok && len(w.profs) >= maxInstall {
+		return "Rejected"
+	}
+	if w.profs == nil {
+		w.profs = map[int]*profile{}
+	}
+	w.profs[id] = p
+	return "Accepted"
+}
+
+func (w *wb) clearProfile(m map[string]any) string {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	n := 0
+	for id := range w.profs {
+		if v, ok := m["id"]; !ok || int(v.(float64)) == id {
+			delete(w.profs, id)
+			n++
+		}
+	}
+	if n == 0 {
+		return "Unknown"
+	}
+	return "Accepted"
+}
 
 func ts(t time.Time) string { return t.UTC().Format("2006-01-02T15:04:05Z") }
 
@@ -386,6 +518,14 @@ func (w *wb) handle(action string, p json.RawMessage) any {
 		}
 		go w.stop("Remote", "")
 		return map[string]string{"status": "Accepted"}
+	case "SetChargingProfile":
+		st := w.setProfile(m)
+		go w.refreshStatus()
+		return map[string]string{"status": st}
+	case "ClearChargingProfile":
+		st := w.clearProfile(m)
+		go w.refreshStatus()
+		return map[string]string{"status": st}
 	case "UnlockConnector":
 		return map[string]string{"status": "Unlocked"}
 	case "ChangeAvailability":
@@ -555,12 +695,15 @@ func (w *wb) charge(s *session) {
 		if w.offset < 20*time.Hour {
 			w.offset += step - real
 		}
-		w.meter += w.powerW * 60 / 3600
+		power := w.powerNow()
+		w.meter += power * 60 / 3600
 		now := time.Now().Add(w.offset).UTC()
 		meter := w.meter
 		steps++
 		prov := w.provisional && steps == 3
+		sampled := strings.ToLower(w.config["MeterValuesSampledData"])
 		w.mu.Unlock()
+		go w.refreshStatus()
 		if prov {
 			w.enqueue(queued{action: "StopTransaction", payload: func() any {
 				w.mu.Lock()
@@ -573,9 +716,25 @@ func (w *wb) charge(s *session) {
 			w.mu.Lock()
 			tx := s.txID
 			w.mu.Unlock()
-			return map[string]any{"connectorId": 1, "transactionId": tx, "meterValue": []any{map[string]any{"timestamp": ts(now), "sampledValue": []any{
+			sv := []any{
 				map[string]any{"value": fmt.Sprint(meter), "measurand": "Energy.Active.Import.Register", "unit": "Wh"},
-				map[string]any{"value": fmt.Sprint(w.powerW), "measurand": "Power.Active.Import", "unit": "W"}}}}}
+				map[string]any{"value": fmt.Sprint(power), "measurand": "Power.Active.Import", "unit": "W"}}
+			if strings.Contains(sampled, "current.import") {
+				// a little different per phase, like a real car
+				for i, d := range []float64{0.1, 0, -0.1} {
+					a := float64(power) / 690
+					if power > 0 {
+						a += d
+					}
+					sv = append(sv, map[string]any{"value": fmt.Sprintf("%.1f", a), "measurand": "Current.Import", "phase": fmt.Sprintf("L%d", i+1), "unit": "A"})
+				}
+			}
+			if strings.Contains(sampled, "voltage") {
+				for i, v := range []string{"229.4", "230.8", "232.1"} {
+					sv = append(sv, map[string]any{"value": v, "measurand": "Voltage", "phase": fmt.Sprintf("L%d-N", i+1), "unit": "V"})
+				}
+			}
+			return map[string]any{"connectorId": 1, "transactionId": tx, "meterValue": []any{map[string]any{"timestamp": ts(now), "sampledValue": sv}}}
 		}})
 	}
 }
@@ -591,6 +750,7 @@ func (w *wb) stop(reason, uid string) {
 	meter := w.meter
 	now := time.Now().Add(w.offset).UTC()
 	w.sess = nil
+	w.profs = nil // a profile of a transaction ends with it
 	plugged := w.plugged
 	w.mu.Unlock()
 	w.enqueue(queued{action: "StopTransaction", payload: func() any {
@@ -642,7 +802,11 @@ func (w *wb) state() map[string]any {
 	if w.sess != nil {
 		tx = w.sess.txID
 	}
-	return map[string]any{"online": w.ws != nil, "status": w.status, "plugged": w.plugged, "charging": w.sess != nil, "transaction_id": tx,
+	var limit any
+	if l, ok := w.limitNow(); ok {
+		limit = l
+	}
+	return map[string]any{"limit_a": limit, "online": w.ws != nil, "status": w.status, "plugged": w.plugged, "charging": w.sess != nil, "transaction_id": tx,
 		"meter_wh": w.meter, "queued": len(w.queue), "list_version": w.listVer, "list_size": len(w.list), "cache_size": len(w.cache)}
 }
 
@@ -686,6 +850,12 @@ func (w *wb) control(addr string) {
 	mux.HandleFunc("/refuse-start", func(rw http.ResponseWriter, r *http.Request) {
 		w.mu.Lock()
 		w.refuse = r.URL.Query().Get("on") == "1"
+		w.mu.Unlock()
+		reply(rw, w.state())
+	})
+	mux.HandleFunc("/refuse-profile", func(rw http.ResponseWriter, r *http.Request) {
+		w.mu.Lock()
+		w.refuseP = r.URL.Query().Get("on") == "1"
 		w.mu.Unlock()
 		reply(rw, w.state())
 	})

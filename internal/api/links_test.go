@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/L480/plugkeeper/internal/mail"
+	"github.com/L480/plugkeeper/internal/email"
 	"github.com/L480/plugkeeper/internal/notify"
 	"github.com/L480/plugkeeper/internal/store"
 )
@@ -24,7 +24,8 @@ type linkWB struct {
 	calls []string
 }
 
-func (f *linkWB) StartByLink(_ context.Context, cp string, c store.Card) (string, error) {
+func (f *linkWB) StartByLink(_ context.Context, cp string, c store.Card, ch store.CurrentChange) (string, error) {
+	f.changes = append(f.changes, ch)
 	f.calls = append(f.calls, "start "+cp+" "+c.Label)
 	return f.res, nil
 }
@@ -51,7 +52,7 @@ func newLinkEnv(t *testing.T) *linkEnv {
 	e := &env{t: t, st: st, now: time.Date(2026, 6, 1, 12, 0, 0, 0, time.UTC)}
 	st.Now = func() time.Time { return e.now }
 	wb := &linkWB{fakeWB: fakeWB{online: map[string]bool{"SECRET-CP-ID": true}}, res: store.HookStarted}
-	api := &Server{St: st, WB: wb, AllowedHosts: []string{"plugkeeper.example.org"}, Notify: notify.New(st, mail.Config{}, nil), Static: os.DirFS("../../web")}
+	api := &Server{St: st, WB: wb, AllowedHosts: []string{"plugkeeper.example.org"}, Notify: notify.New(st, email.Config{}, nil), Static: os.DirFS("../../web")}
 	e.srv = httptest.NewServer(api.Handler())
 	t.Cleanup(func() { e.srv.Close(); st.Close() })
 	if err := st.CreateCP(bg, "SECRET-CP-ID", "Garage"); err != nil {
@@ -80,7 +81,12 @@ func (e *linkEnv) create() string {
 
 func (e *linkEnv) call(method, path, token string, hdr ...string) hookReply {
 	e.t.Helper()
-	req, err := http.NewRequest(method, e.srv.URL+path, strings.NewReader(`{"card_id":1,"charge_point":"x","session_id":1}`))
+	return e.callBody(method, path, token, "", hdr...)
+}
+
+func (e *linkEnv) callBody(method, path, token, body string, hdr ...string) hookReply {
+	e.t.Helper()
+	req, err := http.NewRequest(method, e.srv.URL+path, strings.NewReader(body))
 	if err != nil {
 		e.t.Fatal(err)
 	}
@@ -232,7 +238,7 @@ func TestLinkCommands(t *testing.T) {
 	if len(e.wb.calls) != 0 {
 		t.Fatalf("commands: %v", e.wb.calls)
 	}
-	// the body is ignored, and a caller cannot pose as somebody else in the change log
+	// a caller cannot pose as somebody else in the change log
 	e.call("POST", "/charge/stop", e.tok, "Cf-Access-Authenticated-User-Email", "boss@example.org")
 	if len(e.wb.calls) != 1 || e.wb.calls[0] != "stop SECRET-CP-ID Remote" {
 		t.Fatalf("commands: %v", e.wb.calls)

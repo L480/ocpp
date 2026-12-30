@@ -67,7 +67,7 @@ func dsn(path string, ro bool) string {
 	return "file:" + path + "?" + v.Encode()
 }
 
-// Open opens (and migrates) plugkeeper.db in dir; it refuses a corrupt database.
+// Open opens or creates plugkeeper.db in dir; it refuses a corrupt database.
 func Open(dir string, loc *time.Location) (*Store, error) {
 	path := filepath.Join(dir, "plugkeeper.db")
 	w, err := sql.Open("sqlite", dsn(path, false))
@@ -80,7 +80,7 @@ func Open(dir string, loc *time.Location) (*Store, error) {
 		w.Close()
 		return nil, fmt.Errorf("database check failed: %v %s", err, qc)
 	}
-	if err := migrate(w); err != nil {
+	if err := createSchema(w); err != nil {
 		w.Close()
 		return nil, err
 	}

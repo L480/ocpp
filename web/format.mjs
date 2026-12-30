@@ -74,7 +74,7 @@ export const isLocalMidnight = (iso, tz) => toLocalInput(iso, tz, true).endsWith
 
 export const reviewText = {
   start_ts: 'start time implausible', stop_ts: 'end time implausible', estimated: 'end estimated, stop message missing',
-  pending: 'saved changes need confirmation', negative: 'meter reading decreased', 'lower-stop': 'end reading below a reading seen earlier', 'no-meter-start': 'start reading missing', 'no-meter-stop': 'end reading missing', 'late-energy': 'energy arrived after billing, check the end reading', relative: 'meter counted per session, converted', extended: 'energy after the end added', orphan: 'stop without a start', 'changed-after-review': 'values changed since you confirmed them', overlap: 'overlaps a neighbouring session (its end or a billed one)', implausible: 'more than 200 kWh in one session',
+  pending: 'saved changes need confirmation', negative: 'meter reading decreased', 'lower-stop': 'end reading lower than an earlier reading', 'no-meter-start': 'start reading missing', 'no-meter-stop': 'end reading missing', 'late-energy': 'energy arrived after billing, check the end reading', relative: 'meter counted per session, converted', extended: 'energy after the end added', orphan: 'stop without a start', 'changed-after-review': 'values changed since you confirmed them', overlap: 'overlaps a neighbouring session (its end or a billed one)', implausible: 'more than 200 kWh in one session',
 };
 
 export const stopReason = {
@@ -181,3 +181,49 @@ export function chargerURL(hostname, port) {
   return privateIP ? { url: `ws://${hostname}:${port}`, hint: '' }
     : { url: `ws://<LAN address of this host>:${port}`, hint: 'Use the address of the machine this runs on in your network; this page was opened through another name.' };
 }
+
+// What a card gets on a charger, the same rule as the server: the highest it may draw and what applies without a choice.
+export function currentRule(cardMax, cardDefault, chargerMax) {
+  const set = [cardDefault, cardMax, chargerMax].filter((v) => v != null);
+  const highest = Math.min(chargerMax ?? 32, cardMax ?? 80);
+  return { highest, default: set.length ? Math.min(highest, ...set) : null };
+}
+
+// The options of a current select: "" is what applies without a choice, then the highest down to 6 A. A chosen value that
+// is out of the range (0 = paused, or a maximum lowered later) stays selectable so the select shows the truth.
+export function currentOptions({ highest, default: dflt, chosen = null }) {
+  const out = [{ value: '', text: dflt != null ? `Default (${dflt} A)` : 'No limit' }];
+  const list = [];
+  for (let a = highest; a >= 6; a--) list.push(a);
+  if (chosen != null && !list.includes(chosen)) list.push(chosen);
+  list.sort((a, b) => b - a);
+  for (const a of list) out.push({ value: String(a), text: a === 0 ? 'Paused' : `${a} A` });
+  return { options: out, selected: chosen == null ? '' : String(chosen) };
+}
+
+// Held back by the card's schedule: the limit is 0 although nobody asked for a pause. A charger that refuses it keeps charging.
+export const pausedBySchedule = (c) => !!c && c.limit === 0 && c.chosen !== 0 && !!c.schedule && !c.ignore_schedule && !['rejected', 'not_supported'].includes(c.state);
+
+// Phase readings of a session as rows. x.phases are the last readings, x.meter_values the history; a running charge shows the
+// current reading and the highest so far, a finished one only the highest.
+export function phaseRows(x, running) {
+  const mv = x.meter_values || [];
+  const rows = [];
+  for (const p of x.phases || []) {
+    const i = Number(p.phase.slice(1)) - 1;
+    const cur = [p.current_ma, ...mv.map((m) => (m.current_ma || [])[i])].filter((v) => v != null);
+    const volt = [p.voltage_mv, ...mv.map((m) => (m.voltage_mv || [])[i])].filter((v) => v != null);
+    const a = (ma) => (ma / 1000).toFixed(1) + ' A';
+    const v = (mv_) => Math.round(mv_ / 1000);
+    const range = volt.length ? (v(Math.min(...volt)) === v(Math.max(...volt)) ? `${v(Math.max(...volt))} V` : `${v(Math.min(...volt))} to ${v(Math.max(...volt))} V`) : null;
+    const top = cur.length ? 'up to ' + a(Math.max(...cur)) : null;
+    if (running) {
+      rows.push({ phase: p.phase, main: [p.current_ma != null ? a(p.current_ma) : null, p.voltage_mv != null ? v(p.voltage_mv) + ' V' : null].filter(Boolean).join(' · ') || '–', small: [top, range].filter(Boolean).join(' · ') });
+    } else {
+      rows.push({ phase: p.phase, main: top || '–', small: range || '' });
+    }
+  }
+  return rows;
+}
+
+export const scheduleText = (s) => `${s.from} to ${s.to}`;

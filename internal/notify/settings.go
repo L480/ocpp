@@ -7,7 +7,7 @@ import (
 	"strconv"
 	"strings"
 
-	mailpkg "github.com/L480/plugkeeper/internal/mail"
+	"github.com/L480/plugkeeper/internal/email"
 	"github.com/L480/plugkeeper/internal/store"
 )
 
@@ -21,7 +21,7 @@ type EmailSettings struct {
 }
 
 func LoadEmailSettings(ctx context.Context, st *store.Store) EmailSettings {
-	m := EmailSettings{BCC: []string{}, Subject: mailpkg.DefaultSubject, Body: mailpkg.DefaultBody, Schedule: DefaultSchedule}
+	m := EmailSettings{BCC: []string{}, Subject: email.DefaultSubject, Body: email.DefaultBody, Schedule: DefaultSchedule}
 	if v, ok := st.GetSetting(ctx, "email.bcc"); ok {
 		_ = json.Unmarshal([]byte(v), &m.BCC)
 	}

@@ -1,5 +1,5 @@
-// Package mail renders Jinja2 templates and sends email over SMTP (stdlib only).
-package mail
+// Package email renders Jinja2 templates and sends email over SMTP (stdlib only).
+package email
 
 import (
 	"context"

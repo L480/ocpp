@@ -10,15 +10,15 @@ import (
 	"sync"
 	"time"
 
-	"github.com/L480/plugkeeper/internal/mail"
+	"github.com/L480/plugkeeper/internal/email"
 	"github.com/L480/plugkeeper/internal/store"
 )
 
 // Service runs the delivery worker, the event dispatcher, the statement email scheduler and the offline monitor.
 type Service struct {
 	St     *store.Store
-	SMTP   mail.Config
-	R      *mail.Renderer
+	SMTP   email.Config
+	R      *email.Renderer
 	HTTP   *http.Client
 	Online func(cp string) bool
 	Now    func() time.Time
@@ -30,8 +30,8 @@ type Service struct {
 	previews map[string]preview
 }
 
-func New(st *store.Store, smtp mail.Config, online func(string) bool) *Service {
-	return &Service{St: st, SMTP: smtp, R: &mail.Renderer{Loc: st.Loc, Currency: st.Currency}, Online: online, Now: st.Now,
+func New(st *store.Store, smtp email.Config, online func(string) bool) *Service {
+	return &Service{St: st, SMTP: smtp, R: &email.Renderer{Loc: st.Loc, Currency: st.Currency}, Online: online, Now: st.Now,
 		HTTP:   &http.Client{Timeout: 10 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
 		lastOn: map[string]time.Time{}, previews: map[string]preview{}}
 }
@@ -145,14 +145,14 @@ func (s *Service) deliver(ctx context.Context, d store.Delivery) store.Result {
 	if strings.TrimSpace(d.Subject) == "" || strings.TrimSpace(d.Body) == "" {
 		return store.Result{Outcome: "failed", Err: "the message was never rendered"} // never send an empty email
 	}
-	warn, err := s.SMTP.Send(ctx, mail.Message{To: d.Recipient, BCC: d.BCC, Subject: d.Subject, HTML: d.Body, Text: mail.PlainText(d.Body), ID: d.ExtID})
+	warn, err := s.SMTP.Send(ctx, email.Message{To: d.Recipient, BCC: d.BCC, Subject: d.Subject, HTML: d.Body, Text: email.PlainText(d.Body), ID: d.ExtID})
 	if err == nil {
 		return store.Result{Outcome: "sent", Warning: warn}
 	}
-	if se, ok := err.(*mail.SendError); ok && se.Unknown {
+	if se, ok := err.(*email.SendError); ok && se.Unknown {
 		return store.Result{Outcome: "unknown", Err: se.Msg + ": it may have been delivered, check before sending it again"}
 	}
-	if se, ok := err.(*mail.SendError); ok && !se.Temporary {
+	if se, ok := err.(*email.SendError); ok && !se.Temporary {
 		return store.Result{Outcome: "failed", Err: se.Msg}
 	}
 	return store.Result{Outcome: "retry", Err: err.Error(), Retry: s.retryAt(d.Attempts)}

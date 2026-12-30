@@ -3,7 +3,6 @@ package store
 import (
 	"strings"
 	"testing"
-	"time"
 )
 
 func hookEnv(t *testing.T) (*env, int64) {
@@ -192,58 +191,5 @@ func TestHookRecordAndNoSecretsLogged(t *testing.T) {
 	e.must(e.r.QueryRow(`SELECT token_hash FROM start_hooks`).Scan(&hash))
 	if strings.Contains(s, string(hash)) {
 		t.Fatal("hash logged")
-	}
-}
-
-func TestMigrationFromV1KeepsSessions(t *testing.T) {
-	dir := t.TempDir()
-	loc, _ := time.LoadLocation("Europe/Berlin")
-	all := migrations
-	migrations = all[:1]
-	s, err := Open(dir, loc)
-	migrations = all
-	if err != nil {
-		t.Fatal(err)
-	}
-	now := time.Date(2026, 3, 10, 12, 0, 0, 0, time.UTC)
-	s.Now = func() time.Time { return now }
-	if err := s.CreateCP(ctx, "CP1", "Garage"); err != nil {
-		t.Fatal(err)
-	}
-	p, _ := s.CreatePerson(ctx, PersonIn{Name: "Anna"})
-	const card = 1 // written by hand: the code of today needs the tables of today
-	for _, q := range []string{`INSERT INTO cards(id,uid,kind,person_id,created_at) VALUES(1,'04A1B2C3','digital',?,'2025-03-10T12:00:00Z')`,
-		`INSERT INTO card_owners(uid,person_id,from_at) VALUES('04A1B2C3',?,'2025-03-10T12:00:00Z')`} {
-		if _, err := s.w.Exec(q, p); err != nil {
-			t.Fatal(err)
-		}
-	}
-	o, err := s.StartSession(ctx, StartIn{CP: "CP1", Connector: 1, UID: "04A1B2C3", MeterStart: 100, TS: now, HasTS: true})
-	if err != nil {
-		t.Fatal(err)
-	}
-	var v int
-	s.w.QueryRow("PRAGMA user_version").Scan(&v)
-	if v != 1 {
-		t.Fatalf("user_version %d", v)
-	}
-	if err := s.Close(); err != nil {
-		t.Fatal(err)
-	}
-	s, err = Open(dir, loc)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
-	s.Now = func() time.Time { return now }
-	x, err := s.GetSession(ctx, o.ID)
-	if err != nil || x.State != "active" || x.PersonName != "Anna" {
-		t.Fatalf("%+v %v", x, err)
-	}
-	if _, _, err := s.CreateHook(ctx, HookIn{Name: "Car", CP: "CP1", CardID: card}); err != nil {
-		t.Fatal(err)
-	}
-	if _, _, err := s.SetLink(ctx, card, ""); err != nil {
-		t.Fatal(err)
 	}
 }

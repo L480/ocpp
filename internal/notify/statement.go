@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/L480/plugkeeper/internal/mail"
+	"github.com/L480/plugkeeper/internal/email"
 	"github.com/L480/plugkeeper/internal/store"
 )
 
@@ -134,7 +134,7 @@ func (s *Service) statementDelivery(m EmailSettings, st store.Statement, to, tri
 	d := store.Delivery{RenderedPaid: st.Status == "paid", Purpose: "statement", Type: "email", Trigger: trigger, StatementID: &sid, PersonID: &pid, Recipient: to}
 	bcc, _ := CleanAddresses(m.BCC, to)
 	d.BCC = bcc
-	subj, body, err := s.renderEmail(m.Subject, m.Body, mail.DefaultSubject, mail.DefaultBody, mail.StatementContext(st, to, s.St.Loc, st.Skipped))
+	subj, body, err := s.renderEmail(m.Subject, m.Body, email.DefaultSubject, email.DefaultBody, email.StatementContext(st, to, s.St.Loc, st.Skipped))
 	d.Subject, d.Body = subj, body
 	if err != nil {
 		d.State, d.LastError = "failed", err.Error()
@@ -154,17 +154,17 @@ func (s *Service) EmailStatement(ctx context.Context, id int64) (store.Delivery,
 	if st.Status == "cancelled" {
 		return store.Delivery{}, store.Conflict("A cancelled statement cannot be emailed")
 	}
-	_, email, err := s.St.PersonEmail(ctx, st.PersonID)
+	_, addr, err := s.St.PersonEmail(ctx, st.PersonID)
 	if err != nil {
 		return store.Delivery{}, err
 	}
-	if email == "" {
+	if addr == "" {
 		return store.Delivery{}, store.Bad("%s has no email address", st.PersonName)
 	}
 	if p, err := s.St.PreviewStatement(ctx, st.PersonID, st.PeriodEnd); err == nil {
 		st.Skipped = p.ExcludedReview + p.ExcludedNoPrice
 	}
-	d := s.statementDelivery(s.emailSettings(ctx), st, email, "manual")
+	d := s.statementDelivery(s.emailSettings(ctx), st, addr, "manual")
 	if d.State == "failed" {
 		return store.Delivery{}, store.Bad("The email template does not render: %s", d.LastError)
 	}
@@ -191,8 +191,8 @@ func (s *Service) SendTest(ctx context.Context, to string, subject, body *string
 	if body != nil {
 		m.Body = *body
 	}
-	st, email := mail.SampleStatement(s.St.Loc)
-	subj, html, err := s.renderEmail(m.Subject, m.Body, mail.DefaultSubject, mail.DefaultBody, mail.StatementContext(st, email, s.St.Loc, 1))
+	st, addr := email.SampleStatement(s.St.Loc)
+	subj, html, err := s.renderEmail(m.Subject, m.Body, email.DefaultSubject, email.DefaultBody, email.StatementContext(st, addr, s.St.Loc, 1))
 	if err != nil {
 		return store.Delivery{}, store.Bad("%v", err)
 	}
@@ -218,9 +218,9 @@ func (s *Service) waitDone(ctx context.Context, id int64) (store.Delivery, error
 
 // SaveTemplate stores the statement email templates after checking that they render.
 func (s *Service) SaveTemplate(ctx context.Context, subject, body string) error {
-	st, email := mail.SampleStatement(s.St.Loc)
+	st, addr := email.SampleStatement(s.St.Loc)
 	for _, skipped := range []int{0, 2} {
-		if _, _, err := s.renderEmail(subject, body, mail.DefaultSubject, mail.DefaultBody, mail.StatementContext(st, email, s.St.Loc, skipped)); err != nil {
+		if _, _, err := s.renderEmail(subject, body, email.DefaultSubject, email.DefaultBody, email.StatementContext(st, addr, s.St.Loc, skipped)); err != nil {
 			return store.Bad("%v", err)
 		}
 	}
@@ -236,7 +236,7 @@ func (s *Service) TestChannel(ctx context.Context, c store.Channel) (store.Deliv
 	if c.Type == "email" && !s.SMTP.Enabled() {
 		return store.Delivery{}, store.Conflict("Email is not configured (set SMTP_HOST and SMTP_FROM)")
 	}
-	ev := mail.SampleEvents(s.St.Currency(ctx))[1]
+	ev := email.SampleEvents(s.St.Currency(ctx))[1]
 	ev.Summary = "Test: " + ev.Summary
 	ds := s.deliveriesFor(c, ev, "test", "test")
 	if len(ds) == 0 {

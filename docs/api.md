@@ -1,6 +1,6 @@
 # REST API
 
-JSON over HTTP under `/api/v1`, no authentication of its own (put it behind your reverse proxy, see [SECURITY.md](../SECURITY.md)).
+JSON over HTTP under `/api/v1`. The API has no authentication of its own, so put it behind your reverse proxy (see [SECURITY.md](../SECURITY.md)).
 Everything the UI can do is available here. Errors are `{"error": "message"}` with a 4xx/5xx status. Times are RFC 3339 in UTC;
 `from`/`to` accept a date (`2026-11-01`, interpreted in the configured time zone, `to` includes the whole day) or an RFC 3339 time.
 
@@ -33,7 +33,7 @@ curl 'http://127.0.0.1:8080/api/v1/sessions?card=04A1B2C3&from=2026-11-01&to=202
 
 | | |
 |---|---|
-| `GET /sessions` | Filters: `card_uid` (exact UID), `card_id` (card id), `card` (UID first, else id; kept for old callers), `person` (id, or `none` for unassigned), `charge_point`, `from`, `to`, `state` (`active`, `completed`, `estimated`, `ignored`), `billed` (`true`/`false`), `review` (`true`/`false`), `limit` (max 1000), `offset` |
+| `GET /sessions` | Filters: `card_uid` (exact UID), `card_id` (card id), `card` (UID, or the id if no card has that UID), `person` (id, or `none` for unassigned), `charge_point`, `from`, `to`, `state` (`active`, `completed`, `estimated`, `ignored`), `billed` (`true`/`false`), `review` (`true`/`false`), `limit` (max 1000), `offset` |
 | `GET /sessions/{id}` | One session with its meter readings and a `version`. `reported` lists the values a correction replaces (`started_at`, `stopped_at`, `meter_start_wh`, `meter_stop_wh`) as the charger reported them (`null`: nothing reported), `overlap_note` says which neighbour a hard `overlap` collides with |
 | `PATCH /sessions/{id}` | `version` (required, from the detail), `person_id`, `note`, `meter_start_wh`, `meter_stop_wh`, `started_at`, `stopped_at`, `reviewed: true` (confirm the values as they are, together with the fields sent). Only `reviewed: true` closes an open review. A plain save keeps it open even if the correction removes the last reason (`pending`). When no review is open, a time or meter edit confirms the new values. A correction cannot be negative (400). A value edit that yields `implausible` is saved but the review stays open, also with `reviewed: true`; confirming again without value changes closes it. Any finished session that is not on a statement can be corrected, also after its review was closed; a running one takes person and note. Confirming needs both meter readings and both times, in order (400 names what is missing), and no overlap with the next session. Sessions on a statement are read-only; cancelling the statement makes them correctable again |
 | `POST /sessions/{id}/ignore` | `{version}`. Take a finished session that is not on a statement out of the books ("not ours", no energy, not billed); works without complete data and also for sessions that need no review. Audited |
@@ -57,7 +57,7 @@ A session without a price has `amount_cents: null`. The price is the one valid w
 | `GET /cards`, `POST /cards` | `{uid, label, person_id, valid_until, assign_earlier}`; `valid_until` as a date (`2026-01-31`) is valid through that whole local day, stored as the next local midnight; `assign_earlier` also gives the person the earlier unassigned sessions of this card |
 | `POST /cards/digital` | A card number for remote start from the UI (no physical card) |
 | `POST /cards/{id}/link`, `DELETE /cards/{id}/link` | Create or replace, and remove the [charging link](#charging-links) of a digital card |
-| `PATCH /cards/{id}` | `label`, `person_id`, `status` (`active`/`blocked`), `valid_until`, `archived` |
+| `PATCH /cards/{id}` | `label`, `person_id`, `status` (`active`/`blocked`), `valid_until`, `archived`, and for the [current](#change-the-current): `max_current` (6 to 80 A, the most this card can ever draw), `default_current` (not above `max_current`) and `schedule` (`{"from": "22:00", "to": "06:00", "enforced": false}`, local time, may cross midnight; with `enforced` no session can skip it). `null` removes a value |
 | `GET /rejected-tags`, `DELETE /rejected-tags/{uid}` | Unknown cards that were presented |
 | `GET /prices?scope=default\|person\|card&ref=<id>` | Price history of a scope |
 | `POST /prices` | `{scope, ref_id, price_e4, valid_from, label}`. `price_e4: null` ends a person/card override. Add `?dry_run=1` to see which unbilled sessions would change |
@@ -82,20 +82,41 @@ Sessions on a statement keep their price forever.
 ## Chargers
 
 `GET/POST /charge-points`, `GET/PATCH/DELETE /charge-points/{id}`, `GET /charge-points/{id}/log`, and the commands
-`POST /charge-points/{id}/{start|stop|unlock|reset|availability|clear-cache|sync-list|trigger|apply-recommended}`;
+`POST /charge-points/{id}/{start|stop|current|unlock|reset|availability|clear-cache|sync-list|trigger|apply-recommended}`;
 `GET/PUT /charge-points/{id}/config`. `GET /overview` is what the start page shows. `GET /changes` is a cheap change counter for polling.
+
+`PATCH /charge-points/{id}` takes `name`, `password` and `max_current` (6 to 80 A, `null` for none), which no session on this charger can exceed. `smart_charging` in `GET /charge-points` tells you whether the charger supports current limits.
 
 ### Start and stop a charge
 
 ```sh
-curl -X POST http://127.0.0.1:8080/api/v1/charge-points/WB1/start -d '{"card_id": 1}'
+curl -X POST http://127.0.0.1:8080/api/v1/charge-points/WB1/start -d '{"card_id": 1, "max_current": 10}'
 curl -X POST http://127.0.0.1:8080/api/v1/charge-points/WB1/stop
 ```
 
 * `start` takes the `card_id` (the `id` in `GET /cards`) and an optional `connector` (default 1). The session belongs to the person of that card.
+* `max_current` is optional: the most the car may draw, in amps per phase. `0` starts the session paused. Without it, the default of the card applies. A value above the maximum of the card or charger is a `400`.
+* `ignore_schedule: true` charges right away, even outside the card's charging schedule. Both options need a charger that supports the OCPP Smart Charging profile, see [docs/ocpp.md](ocpp.md#current-and-schedule).
 * `stop` ends the running session of connector 1, or of the `connector` or `session_id` in the body.
 * `{"ok": true}` means that the charger accepted the command. The session appears in `GET /sessions?state=active` when the charger reports its start.
 * `409` with the reason: the charger is offline or rejects the command, the card is blocked, no session is running. `404`: unknown charger or card.
+
+### Change the current
+
+```sh
+curl -X POST http://127.0.0.1:8080/api/v1/charge-points/WB1/current -d '{"max_current": 8}'
+```
+
+The session keeps running with the new value. This lets your home automation follow solar power or electricity prices.
+
+* `max_current`: from 6 up to what the card and charger allow. `0` pauses the session, `null` returns to the card's default. Leave it out to keep the current value.
+* `ignore_schedule`: `true` skips the card's schedule for this session only, `false` follows it again. If the schedule is `enforced`, `true` is a `400`. Send at least one of the two fields, an empty body is a `400`.
+* It applies to the running session of connector 1, or of the `connector` or `session_id` in the body.
+* The answer is `{"ok": true, "current": {...}}`. `current` contains `limit` (what the car may draw now, `0` while paused, `null` without a limit), `chosen`, `default`, `highest`, `schedule`, `ignore_schedule`, `changes_at` (when the schedule starts or ends next) and `state`: `pending` (not yet confirmed by the charger), `applied`, `rejected` or `not_supported`.
+  You also find it on the running session in `GET /charge-points`, `GET /overview` and `GET /sessions/{id}`.
+* `409` with the reason: no session is running, or the charger is offline, does not support current limits or rejected the value. `400`: the value is not allowed.
+
+If the charger reports current and voltage per phase, `GET /sessions/{id}` has the last reading in `phases` (`phase`, `current_ma`, `voltage_mv`), and each entry of `meter_values` has `current_ma` and `voltage_mv` for L1 to L3.
 
 These calls need access to the whole API. For a system that should only reach one card, use a [start hook](#start-hooks) or, for a digital card, a [charging link](#charging-links), which can also stop.
 
@@ -134,7 +155,7 @@ The body is ignored; the caller cannot choose the card or the charger. The route
 
 ## Charging links
 
-Let a person start and stop their own charges from the phone, without a login: *People & cards*, then *Create charging link* in the **⋯ menu** of a digital card. The page shows the charger, the person and card, the energy and cost of the charge until the car is unplugged, and one button.
+Let a person start and stop their own charges from the phone, without a login: *People & cards*, then *Create charging link* in the **⋯ menu** of a digital card. The page shows the charger, the person and card, the energy and cost of the charge until the car is unplugged, a button to start or stop and, if the charger supports it, a choice of the maximum current.
 
 ```
 https://plugkeeper.example.org/charge/#<token>
@@ -145,14 +166,16 @@ A link uses connector 1 and ends when the card moves to another person, is archi
 
 A reverse proxy can expose only `/charge/`: everything a link needs is there, and everything else has to stay behind your login.
 
-The page uses these calls, with `Authorization: Bearer <token>` and no other input. The token is in the fragment of the address, so it is never part of a request line.
+The page uses these calls, with `Authorization: Bearer <token>`. Only `start` and `current` take a body, a JSON object of up to 1 KiB. Anything invalid is a `400 {"result":"invalid"}`. The token is in the fragment of the address, so it is never part of a request line.
 
 | | |
 |---|---|
-| `GET /charge/status` | `charger`, `person` (whose card it is, empty while `busy`), `card`, `online`, `status`, `since`, `session` (`energy_wh`, `power_w`, `duration_s`, `amount_cents`) of this card, `ended` (the same for its charge that is over, until the charger reports that the car is gone), `busy` (another card charges, no details), `refused` (why the card cannot start), `wait_s` (the charger's `ConnectionTimeOut`), `currency` |
-| `POST /charge/start` | `200 started` or `already_started`, `409 busy`, `card_refused` or `rejected`, `429 wait` (3 s after a command, 30 s after a start), `503 offline` |
-| `POST /charge/stop` | `200 stopped`, `409 not_running` (also for the session of another card) or `rejected`, `429 wait`, `503 offline` |
+| `GET /charge/status` | `charger`, `person` (whose card it is, empty while `busy`), `card`, `online`, `status`, `since`, `session` (`energy_wh`, `power_w`, `duration_s`, `amount_cents`) of this card, `ended` (the same for its charge that is over, until the charger reports that the car is gone), `busy` (another card charges, no details), `refused` (why the card cannot start), `wait_s` (the charger's `ConnectionTimeOut`), `currency`, `current` ([as above](#change-the-current), for the running session or for one started now; missing while `busy` or if the charger does not support Smart Charging) |
+| `POST /charge/start` | Optional body `{"max_current": 10, "ignore_schedule": true}`. `200 started` or `already_started`, `400 invalid`, `409 busy`, `card_refused` or `rejected`, `429 wait` (3 s after a command, 30 s after a start), `503 offline` |
+| `POST /charge/current` | Body `{"max_current": 8}` (`null` returns to the default), `{"ignore_schedule": true}` or both. `200 changed`, `400 invalid`, `409 not_running` or `rejected`, `429 wait`, `503 offline` |
+| `POST /charge/stop` | No body. `200 stopped`, `409 not_running` (also for the session of another card) or `rejected`, `429 wait`, `503 offline` |
 
+A link can't pause a session: `max_current: 0` and `ignore_schedule: false` are `invalid`, because switching on and off repeatedly wears out the contactor of the charger.
 Every unknown, replaced or removed token gets the same `401 {"result":"unauthorized"}`. Commands that reach the charger are in the change log of the card (actor `charging link`).
 
 A start does not need a connected car: OCPP has no reliable sign for it, some chargers stay `Available` until a card is used. Without a car the charger gives up after its `ConnectionTimeOut` and the page says that nothing started.

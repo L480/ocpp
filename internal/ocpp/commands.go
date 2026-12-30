@@ -30,7 +30,8 @@ func (s *Server) simple(ctx context.Context, cp, action string, req any, ok ...s
 	return r.Status, rejected(r.Status)
 }
 
-func (s *Server) RemoteStart(ctx context.Context, cp string, connector int, uid string) error {
+// RemoteStart starts a charge with a card; ch is the current the person chose for it.
+func (s *Server) RemoteStart(ctx context.Context, cp string, connector int, uid string, ch store.CurrentChange) error {
 	a, err := s.St.CheckCard(ctx, uid)
 	if err != nil {
 		return err
@@ -41,7 +42,15 @@ func (s *Server) RemoteStart(ctx context.Context, cp string, connector int, uid 
 	if connector < 1 {
 		connector = 1
 	}
+	if err := s.prepareChoice(ctx, cp, uid, ch); err != nil {
+		return err
+	}
+	k := connKey{cp, connector}
+	p := s.setPending(ctx, k, uid, ch)
 	_, err = s.simple(ctx, cp, "RemoteStartTransaction", map[string]any{"connectorId": connector, "idTag": uid}, "Accepted")
+	if err != nil {
+		s.dropPending(k, p)
+	}
 	return err
 }
 
@@ -140,7 +149,8 @@ func (s *Server) GetConfig(ctx context.Context, cp string) ([]store.ConfigKey, e
 
 // usedKeys are the keys this backend reads or recommends.
 func usedKeys() []string {
-	keys := []string{"SupportedFeatureProfiles", "LocalAuthListMaxLength", "SendLocalListMaxLength", "HeartbeatInterval", "ConnectionTimeOut", "NumberOfConnectors", "ContinueChargingAfterPowerLoss"}
+	keys := []string{"SupportedFeatureProfiles", "LocalAuthListMaxLength", "SendLocalListMaxLength", "HeartbeatInterval", "ConnectionTimeOut", "NumberOfConnectors", "ContinueChargingAfterPowerLoss",
+		"ChargeProfileMaxStackLevel", "ChargingScheduleAllowedChargingRateUnit", "ChargingScheduleMaxPeriods", "MaxChargingProfilesInstalled"}
 	for _, r := range Recommended {
 		keys = append(keys, r.Key)
 	}
@@ -192,11 +202,18 @@ func (s *Server) ApplyRecommended(ctx context.Context, cp string) ([]KeyResult, 
 		if !ok || Same(rec.Key, cur, rec.Want) {
 			continue
 		}
-		st, err := s.ChangeConfig(ctx, cp, rec.Key, rec.Want)
+		want := rec.Want
+		st, err := s.ChangeConfig(ctx, cp, rec.Key, want)
 		if err != nil {
 			return out, err
 		}
-		out = append(out, KeyResult{rec.Key, rec.Want, st})
+		if st == "Rejected" && rec.Key == "MeterValuesSampledData" { // a charger that cannot report phases keeps what it had
+			want = sampledNoPhases
+			if st, err = s.ChangeConfig(ctx, cp, rec.Key, want); err != nil {
+				return out, err
+			}
+		}
+		out = append(out, KeyResult{rec.Key, want, st})
 	}
 	if _, err := s.GetConfig(ctx, cp); err != nil {
 		return out, err

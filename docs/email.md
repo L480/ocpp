@@ -1,11 +1,11 @@
 # Statement emails
 
-Statements can be emailed to the person they are for, by hand (*Send by email* on a statement) or on a schedule (*Settings → Email → Schedule*).
+You can email a statement to its person manually (*Send by email* on a statement) or on a schedule (*Settings → Email → Schedule*).
 The email contains the statement as an HTML table, with a plain-text version derived from it.
 
 ## SMTP settings
 
-From the container environment only. Nothing is stored in the database, and user name and password are never shown by the UI or the API.
+SMTP is configured through environment variables only. Nothing is stored in the database, and the UI and API never show the username or password.
 
 | Variable | Default | |
 |---|---|---|
@@ -22,16 +22,16 @@ The server certificate is always verified. Timeouts are 30 seconds. Without `SMT
 *Settings → Email → Schedule*: on/off (off by default), day of month 1–28 and time in the configured time zone (default: day 1, 08:00).
 A run bills **everything up to the end of the previous month** for every person with an email address and *Monthly email* switched on, creates the statement and emails it.
 
-* Persons without sessions to bill get nothing. Sessions that need a review or have no price are left out and the email says so.
+* People without sessions to bill get no email. Sessions that need review or have no price are left out, and the email says so.
 * One statement email per person and month, even after a restart or a crash in the middle of a run.
-* After downtime only the latest missed run is made up. Switching the schedule on or changing it never runs a past month.
+* After downtime, only the most recent missed run is caught up. Switching the schedule on or changing it never runs a past month.
 * Daylight saving: a time that does not exist runs at the next valid minute, a time that happens twice runs once.
 * *Dry run* prepares recipients in the same order as the next run. Each provisional statement reserves its meter ranges for the rest of the preview. The entire preview then rolls back.
 
 ## The email text
 
 *Settings → Email → Email text* is a Jinja2 template for subject and HTML body, with a live preview (fictional data) and *Reset to default*.
-An error shows with its line number, and a template that does not render cannot be saved. Unknown variables are errors.
+Errors are shown with their line number, and a template that does not render cannot be saved. Unknown variables are errors.
 
 ```
 {{ person.name }}  {{ statement.period }}  {{ statement.number }}  {{ statement.total|money }}  {{ statement.energy_kwh|kwh }}

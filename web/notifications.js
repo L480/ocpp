@@ -34,7 +34,7 @@ async function editChannel(c, people, cps, eventTypes, reload) {
   const bcc = h('input', { value: (c.config.bcc || []).join(', '), placeholder: 'optional' });
   const url = h('input', { value: c.config.url || '', placeholder: 'https://example.org/hook', 'data-testid': 'ch-url', inputmode: 'url' });
   const ctype = h('input', { value: c.config.content_type || '', placeholder: 'application/json' });
-  const wbody = h('textarea', { rows: 6, spellcheck: 'false', placeholder: 'Empty sends the event as JSON. Jinja2, e.g. {"text": {{ event.summary|tojson }}}', 'data-testid': 'ch-body' });
+  const wbody = h('textarea', { rows: 6, spellcheck: 'false', placeholder: 'Leave empty to send the event as JSON, or use Jinja2, e.g. {"text": {{ event.summary|tojson }}}', 'data-testid': 'ch-body' });
   wbody.value = c.config.body || '';
   const hdrs = h('textarea', { rows: 3, spellcheck: 'false', placeholder: c.config.header_names && c.config.header_names.length ? 'Stored: ' + c.config.header_names.join(', ') + ' (values are hidden). Enter lines to replace them all.' : 'Authorization: Bearer …' });
   const secret = h('input', { type: 'password', autocomplete: 'new-password', placeholder: c.config.secret_set ? 'set (hidden), type to replace' : 'optional signing secret' });
@@ -49,16 +49,16 @@ async function editChannel(c, people, cps, eventTypes, reload) {
     hookBox.hidden = email;
     if (email && !editor) {
       editor = templateEditor({ scope: 'event', subject: c.config.subject || '', body: c.config.body || '', defaults: { subject: '', body: '' }, vars: VARS_EVENT, extra: () => ({ event_type: firstEvent() }) });
-      emailBox.append(field('To', to, 'Comma separated.'), field('BCC', bcc), h('p', { class: 'sub', text: 'Leave subject and body empty to use the default text.' }), editor.node);
+      emailBox.append(field('To', to, 'Separate addresses with commas.'), field('BCC', bcc), h('p', { class: 'sub', text: 'Leave subject and body empty to use the default text.' }), editor.node);
     }
   };
   type.addEventListener('change', mount);
-  hookBox.append(field('URL', url, isNew ? 'http or https. Private network addresses are allowed.' : 'The server (scheme, host, port) cannot change; create a new channel for another one.'), field('Content type', ctype, 'Empty means application/json.'), field('Body template (optional)', wbody),
+  hookBox.append(field('URL', url, isNew ? 'http or https. Private network addresses are allowed.' : 'The server (scheme, host, port) cannot be changed. Create a new channel to use a different one.'), field('Content type', ctype, 'Leave empty for application/json.'), field('Body template (optional)', wbody),
     field('Extra headers (one per line)', hdrs), field('Signing secret', secret), h('label', { class: 'check' }, clearSecret, 'Remove the stored secret'));
   const list = (title, items, label) => h('details', {}, h('summary', { text: title }), h('div', { class: 'checks' }, items.map(([k, i]) => h('label', { class: 'check' }, i, label(k)))));
   const body = h('div', { class: 'stack' }, field('Name', name), field('Type', type), h('label', { class: 'check' }, enabled, 'Enabled'),
     list('Events', evs, (k) => k), field('Sessions and statements of', who), list('People', pp, personName),
-    cps.length > 1 || c.cp_ids.length ? list('Only for these chargers (none = all)', cc, (k) => (cps.find((p) => p.id === k) || {}).name || k) : null, emailBox, hookBox);
+    cps.length > 1 || c.cp_ids.length ? list('Only for these chargers (none selected = all)', cc, (k) => (cps.find((p) => p.id === k) || {}).name || k) : null, emailBox, hookBox);
   body.addEventListener('input', () => { if (editor) editor.preview(); });
   const peopleBox = body.querySelectorAll('details')[1];
   const showPeople = () => { peopleBox.hidden = who.value === 'all'; };
@@ -72,12 +72,12 @@ async function editChannel(c, people, cps, eventTypes, reload) {
       ? { to: split(to.value), bcc: split(bcc.value), subject: editor.subject(), body: editor.body() }
       : { url: url.value, content_type: ctype.value, body: wbody.value };
     if (type.value === 'webhook') {
-      if (!isNew && originOf(url.value) !== originOf(c.config.url || '')) throw new Error('The server of a channel cannot change, create a new channel');
+      if (!isNew && originOf(url.value) !== originOf(c.config.url || '')) throw new Error('The server of a channel cannot be changed. Create a new channel instead.');
       if (hdrs.value.trim()) {
         config.headers = {};
         for (const line of hdrs.value.split('\n').map((l) => l.trim()).filter(Boolean)) {
           const i = line.indexOf(':');
-          if (i < 1) throw new Error('Headers look like “Name: value”');
+          if (i < 1) throw new Error('Enter headers as “Name: value”');
           config.headers[line.slice(0, i).trim()] = line.slice(i + 1).trim();
         }
       }
@@ -108,8 +108,8 @@ export async function render(root) {
   const drawChannels = () => redraw(channels, 'channels', true, () => Promise.all([get('/notifications/channels'), get('/notifications/settings'), get('/people?archived=1'), get('/charge-points')]), ([chs, set, people, cps]) => {
     add.onclick = () => editChannel(null, people, cps, set.event_types, drawChannels);
     return [h('div', { class: 'row between' }, h('h2', { text: 'Channels' }), add),
-    h('p', { class: 'sub', text: 'Get an email or a webhook call when something happens. Delivery is in the background and never slows down the charger.' }),
-    h('p', { class: 'sub', text: 'A person filter applies to events about a session or statement; charger, card and email events are always delivered.' }),
+    h('p', { class: 'sub', text: 'Get an email or webhook call when something happens. Delivery runs in the background and never slows down the charger.' }),
+    h('p', { class: 'sub', text: 'Filtering by person only affects session and statement events. Charger, card and email events are always delivered.' }),
     chs.length ? h('div', { class: 'list', 'data-testid': 'channels' }, chs.map((c) => h('div', { class: 'item', 'data-testid': 'channel-row' },
       h('span', { class: 't row' }, icon(c.type === 'webhook' ? 'webhook' : 'email', 20), c.name), h('span', { class: 'r' }, c.enabled ? chip(c.type, 'ok') : chip('off · ' + c.type, 'gray')),
       h('span', { class: 's' }, `${c.events.length} event${c.events.length === 1 ? '' : 's'}`,
@@ -123,12 +123,12 @@ export async function render(root) {
   });
   const drawOffline = () => redraw(offline, 'offline', true, () => get('/notifications/settings'), (set) => {
     const minutes = h('input', { type: 'number', min: 1, max: 1440, value: set.offline_minutes, 'data-testid': 'offline-min' });
-    return [h('h2', { text: 'Charger offline' }), inlineForm([field('Report after (minutes)', minutes, 'Short interruptions, like the nightly restart, stay silent.')],
+    return [h('h2', { text: 'Charger offline' }), inlineForm([field('Report after (minutes)', minutes, 'Shorter interruptions, such as a nightly restart, are not reported.')],
       h('button', { class: 'btn primary', text: 'Save', onclick: async () => { if (await act(() => put('/notifications/settings', { offline_minutes: Number(minutes.value) }), 'Saved')) drawOffline(); } }))];
   });
   const drawDeliveries = () => redraw(deliveries, 'deliveries', true, () => get('/notifications/deliveries?limit=50'), (dels) => [h('h2', { text: 'Deliveries' }), deliveryList(dels, drawDeliveries, '/notifications/deliveries')]);
   const drawEvents = () => redraw(events, 'events', true, () => get('/events?limit=8'), (evs) => [h('h2', { text: 'Recent events' }), evs.length ? h('div', { class: 'list timeline' }, evs.map((e) => h('div', { class: 'item' }, h('span', { class: 't', text: e.summary }),
-    h('span', { class: 's' }, dt(e.occurred_at), e.type, e.late ? chip('late', 'gray') : null)))) : empty('Nothing happened yet.')]);
+    h('span', { class: 's' }, dt(e.occurred_at), e.type, e.late ? chip('late', 'gray') : null)))) : empty('No events yet.')]);
   await Promise.all([drawChannels(), drawOffline(), drawDeliveries(), drawEvents()]);
   await redraw(root, 'page', true, async () => null, () => [tabs('Settings', 'notifications'),
     h('div', { class: 'split' }, channels, offline, deliveries, events)]);

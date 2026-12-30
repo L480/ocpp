@@ -39,7 +39,7 @@ func newLinkRig(t *testing.T) *linkRig {
 
 func (r *linkRig) startWant(c store.Card, want string, starts int32) {
 	r.t.Helper()
-	got, err := r.srv.StartByLink(bg, "WB1", c)
+	got, err := r.srv.StartByLink(bg, "WB1", c, store.CurrentChange{})
 	if err != nil || got != want || r.starts.Load() != starts {
 		r.t.Fatalf("%q %v (want %q), %d commands (want %d)", got, err, want, r.starts.Load(), starts)
 	}

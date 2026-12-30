@@ -32,8 +32,8 @@ export async function list(root, query) {
       await redraw(out, 'preview', true, async () => { try { return await post('/statements/preview', params); } catch (e) { toast(e.message, 'err'); return null; } }, (p) => {
         if (!p) return [];
         const warn = [];
-        if (p.excluded_review) warn.push(h('div', { class: 'banner' }, h('span', { text: `${p.excluded_review} session${p.excluded_review > 1 ? 's' : ''} need a review first and are not included.` }), h('a', { href: '#/sessions?review=1', text: 'Review' })));
-        if (p.excluded_no_price) warn.push(h('div', { class: 'banner' }, h('span', { text: `${p.excluded_no_price} session${p.excluded_no_price > 1 ? 's' : ''} without a price are not included.` }), h('a', { href: '#/settings/prices', text: 'Set a price' })));
+        if (p.excluded_review) warn.push(h('div', { class: 'banner' }, h('span', { text: `${p.excluded_review} session${p.excluded_review > 1 ? 's' : ''} not included: review needed.` }), h('a', { href: '#/sessions?review=1', text: 'Review' })));
+        if (p.excluded_no_price) warn.push(h('div', { class: 'banner' }, h('span', { text: `${p.excluded_no_price} session${p.excluded_no_price > 1 ? 's' : ''} not included: no price set.` }), h('a', { href: '#/settings/prices', text: 'Set a price' })));
         return [...warn, p.items.length ? [linesTable(p.items, { wh: p.total_wh, cents: p.total_cents }),
           h('div', { class: 'row end' }, h('button', { class: 'btn primary', 'data-testid': 'new-create', text: 'Create statement', onclick: async () => {
             const s = await act(() => post('/statements', { ...params, hash: p.hash }), 'Statement created');
@@ -64,7 +64,7 @@ export async function detail(root, id) {
       h('div', { class: 'row end' },
         h('button', { class: 'btn', 'data-testid': 'st-csv', text: 'Download CSV', onclick: () => download(fileName('statement', s.number), statementCSV(s, app.tz, app.currency)) }),
         s.status !== 'cancelled' ? h('button', { class: 'btn', 'data-testid': 'st-email', text: 'Send by email', onclick: async () => {
-          await confirmBox('Send by email?', `${s.person_name} gets statement ${s.number} at their saved email address.`, 'Send', false, async () => {
+          await confirmBox('Send by email?', `Statement ${s.number} will be sent to the saved email address of ${s.person_name}.`, 'Send', false, async () => {
             const d = await post(`/statements/${id}/email`);
             toast(`Queued for ${d.recipient}`);
           });
@@ -76,7 +76,7 @@ export async function detail(root, id) {
       h('div', { class: 'card' },
         linesTable(s.items, { wh: s.total_wh, cents: s.total_cents }),
         s.status !== 'cancelled' ? h('div', { class: 'row separate' }, h('button', { class: 'btn small danger', 'data-testid': 'st-cancel', text: 'Cancel statement', onclick: async () => {
-          if (await confirmBox('Cancel statement?', 'The sessions become unbilled again and can be put on a new statement. The statement stays in the list as cancelled.', 'Cancel statement', true, async () => { await post(`/statements/${id}/cancel`); toast('Statement cancelled'); })) draw(true);
+          if (await confirmBox('Cancel statement?', 'Its sessions become unbilled and can be added to a new statement. The statement stays in the list as cancelled.', 'Cancel statement', true, async () => { await post(`/statements/${id}/cancel`); toast('Statement cancelled'); })) draw(true);
         } })) : null)];
   });
   await draw(true);

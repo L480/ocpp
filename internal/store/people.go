@@ -40,6 +40,10 @@ type Card struct {
 	CreatedAt  time.Time  `json:"created_at"`
 	PriceE4    *int64     `json:"price_e4"`
 	Link       *CardLink  `json:"link"`
+	// null = no maximum / default / charging schedule
+	MaxCurrent     *int64    `json:"max_current"`
+	DefaultCurrent *int64    `json:"default_current"`
+	Schedule       *Schedule `json:"schedule"`
 }
 
 var dateRe = regexp.MustCompile(`^\d{4}-\d\d-\d\d$`)
@@ -297,14 +301,17 @@ func (s *Store) DeletePerson(ctx context.Context, id int64) error {
 	})
 }
 
-const cardCols = `c.id,c.uid,c.label,c.kind,c.person_id,p.name,c.status,c.valid_until,c.archived_at,c.created_at,l.cp_id,l.created_at,l.last_used_at`
+const cardCols = `c.id,c.uid,c.label,c.kind,c.person_id,p.name,c.status,c.valid_until,c.archived_at,c.created_at,l.cp_id,l.created_at,l.last_used_at,c.max_a,c.default_a,c.schedule_from,c.schedule_to,c.schedule_enforced`
 const cardFrom = ` FROM cards c JOIN people p ON p.id=c.person_id LEFT JOIN card_links l ON l.card_id=c.id`
 
 func scanCard(r interface{ Scan(...any) error }) (Card, error) {
 	var c Card
-	var vu, arch, lcp, lcr, lu sql.NullString
+	var vu, arch, lcp, lcr, lu, hf, ht sql.NullString
+	var mx, df sql.NullInt64
 	var cr string
-	err := r.Scan(&c.ID, &c.UID, &c.Label, &c.Kind, &c.PersonID, &c.PersonName, &c.Status, &vu, &arch, &cr, &lcp, &lcr, &lu)
+	var enforced bool
+	err := r.Scan(&c.ID, &c.UID, &c.Label, &c.Kind, &c.PersonID, &c.PersonName, &c.Status, &vu, &arch, &cr, &lcp, &lcr, &lu, &mx, &df, &hf, &ht, &enforced)
+	c.MaxCurrent, c.DefaultCurrent, c.Schedule = nullInt(mx), nullInt(df), scheduleOf(hf, ht, enforced)
 	if lcp.Valid {
 		c.Link = &CardLink{CP: lcp.String, CreatedAt: pt(lcr.String), LastUsedAt: ptp(lu)}
 	}
@@ -463,6 +470,17 @@ type CardPatch struct {
 	Status     *string     `json:"status"`
 	ValidUntil Opt[string] `json:"valid_until"`
 	Archived   *bool       `json:"archived"`
+
+	MaxCurrent     Opt[int64]    `json:"max_current,omitzero"`
+	DefaultCurrent Opt[int64]    `json:"default_current,omitzero"`
+	Schedule       Opt[Schedule] `json:"schedule,omitzero"`
+}
+
+func checkAmps(name string, v int64) error {
+	if v < minAmps || v > maxAmps {
+		return Bad("%s must be between %d and %d A", name, minAmps, maxAmps)
+	}
+	return nil
 }
 
 func (s *Store) UpdateCard(ctx context.Context, id int64, p CardPatch) error {
@@ -494,6 +512,52 @@ func (s *Store) UpdateCard(ctx context.Context, id int64, p CardPatch) error {
 		}
 		if p.ValidUntil.Set {
 			set("valid_until", vu)
+		}
+		if p.MaxCurrent.Set || p.DefaultCurrent.Set || p.Schedule.Set {
+			var mx, df sql.NullInt64
+			if err := tx.QueryRowContext(ctx, `SELECT max_a,default_a FROM cards WHERE id=?`, id).Scan(&mx, &df); err != nil {
+				return err
+			}
+			newMax, newDef := nullInt(mx), nullInt(df)
+			if p.MaxCurrent.Set {
+				newMax = p.MaxCurrent.V
+			}
+			if p.DefaultCurrent.Set {
+				newDef = p.DefaultCurrent.V
+			}
+			if newMax != nil {
+				if err := checkAmps("Maximum current", *newMax); err != nil {
+					return err
+				}
+			}
+			if newDef != nil {
+				if err := checkAmps("Default current", *newDef); err != nil {
+					return err
+				}
+			}
+			if newMax != nil && newDef != nil && *newDef > *newMax {
+				return Bad("The default current cannot be above the maximum")
+			}
+			if p.Schedule.Set && p.Schedule.V != nil {
+				if err := p.Schedule.V.Check(); err != nil {
+					return err
+				}
+			}
+			if p.MaxCurrent.Set {
+				set("max_a", p.MaxCurrent.arg())
+			}
+			if p.DefaultCurrent.Set {
+				set("default_a", p.DefaultCurrent.arg())
+			}
+			if p.Schedule.Set {
+				var f, t any
+				if p.Schedule.V != nil {
+					f, t = p.Schedule.V.From, p.Schedule.V.To
+				}
+				set("schedule_from", f)
+				set("schedule_to", t)
+				set("schedule_enforced", p.Schedule.V != nil && p.Schedule.V.Enforced)
+			}
 		}
 		who := owner
 		if p.PersonID != nil {

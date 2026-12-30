@@ -1,11 +1,11 @@
 // Start hooks of one charger: another system starts a charge with one HTTP call.
 import { h, redraw, get, post, patch, del, act, toast, dialog, secretDialog, confirmBox, field, chip, dt } from './lib.js';
 
-const WORDS = { started: 'started', already_started: 'already started', busy: 'busy', not_plugged_in: 'not plugged in', card_refused: 'card refused', rejected: 'charger rejected it', offline: 'charger offline', error: 'error' };
+const WORDS = { started: 'started', already_started: 'already started', busy: 'busy', not_plugged_in: 'not plugged in', card_refused: 'card refused', rejected: 'rejected by the charger', offline: 'charger offline', error: 'error' };
 
 async function showToken(hook, token) {
   const cmd = `curl -X POST -H 'Authorization: Bearer ${token}' ${location.origin}/hooks/start/${hook.id}`;
-  await secretDialog('Token for ' + hook.name, 'Copy it now, it is not shown again.', cmd, 'hook');
+  await secretDialog('Token for ' + hook.name, 'Copy it now. It will not be shown again.', cmd, 'hook');
 }
 
 async function editHook(cp, hook, multi, reload) {
@@ -29,7 +29,7 @@ async function editHook(cp, hook, multi, reload) {
     if (enabled.checked !== hook.enabled) b.enabled = enabled.checked;
     if (Object.keys(b).length) await patch('/start-hooks/' + hook.id, b);
   };
-  const body = h('div', { class: 'stack' }, field('Name', name, 'Shown in the change log, e.g. the system that calls it.'), field('Card', sel, 'The charge is booked to this card.'), multi ? field('Connector', conn) : null,
+  const body = h('div', { class: 'stack' }, field('Name', name, 'Shown in the change log, for example the name of the system that calls it.'), field('Card', sel, 'Sessions started by this hook use this card.'), multi ? field('Connector', conn) : null,
     hook ? h('label', { class: 'check' }, enabled, 'Enabled') : null);
   if (await dialog(hook ? 'Edit start hook' : 'Add start hook', body, 'Save', submit)) {
     if (made) await showToken(made, made.token);
@@ -42,7 +42,7 @@ export function hooksCard(cp) {
   const multi = (cp.connectors || []).filter((k) => k.id > 0).length > 1;
   const draw = () => redraw(box, 'hooks-' + cp.id, true, async () => (await get('/start-hooks')).filter((x) => x.charge_point === cp.id), (hooks) => [
     h('div', { class: 'row between' }, h('h2', { text: 'Start hooks' }), h('button', { class: 'btn small', 'data-testid': 'hook-add', text: 'Add start hook', onclick: () => editHook(cp, null, multi, draw) })),
-    h('p', { class: 'sub', text: 'Another system can start a charge with one of the cards, with one HTTP call. Each hook has its own token.' }),
+    h('p', { class: 'sub', text: 'Let another system start charging with a single HTTP call. Each hook has its own token and uses one card.' }),
     hooks.length ? h('div', { class: 'list' }, hooks.map((k) => h('div', { class: 'item', 'data-testid': 'hook-row' },
       h('span', { class: 't', text: k.name }), h('span', { class: 'r' }, k.broken ? chip(k.broken, 'bad') : k.enabled ? chip('on', 'ok') : chip('off', 'gray')),
       h('span', { class: 's' }, `${k.person_name} · ${k.card_label || k.card_uid}`, multi ? `connector ${k.connector}` : null,
@@ -51,7 +51,7 @@ export function hooksCard(cp) {
           h('button', { class: 'btn small', 'data-testid': 'hook-edit', text: 'Edit', onclick: () => editHook(cp, k, multi, draw) }),
           h('button', { class: 'btn small', 'data-testid': 'hook-rotate', text: 'New token', onclick: async () => {
             let r;
-            if (await confirmBox('New token?', 'The old token stops working at once.', 'New token', true, async () => { r = await post(`/start-hooks/${k.id}/rotate`); })) { await showToken(r, r.token); draw(); }
+            if (await confirmBox('New token?', 'The old token stops working immediately.', 'New token', true, async () => { r = await post(`/start-hooks/${k.id}/rotate`); })) { await showToken(r, r.token); draw(); }
           } }),
           h('button', { class: 'btn small danger', 'data-testid': 'hook-delete', text: 'Delete', onclick: async () => {
             if (await confirmBox('Delete start hook?', `“${k.name}” stops working.`, 'Delete', true, async () => { await del('/start-hooks/' + k.id); toast('Deleted'); })) draw();

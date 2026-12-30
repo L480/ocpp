@@ -5,7 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"github.com/L480/plugkeeper/internal/mail"
+	"github.com/L480/plugkeeper/internal/email"
 	"github.com/L480/plugkeeper/internal/notify"
 	"io"
 	"net/http"
@@ -18,13 +18,42 @@ import (
 	"github.com/L480/plugkeeper/internal/store"
 )
 
-type fakeWB struct{ online map[string]bool }
+type fakeWB struct {
+	online  map[string]bool
+	noSmart bool // the charger has no Smart Charging
+	state   string
+	changes []store.CurrentChange // what start and current commands carried
+	set     store.Current
+	setErr  error
+	chRes   string // answer of ChangeByLink
+}
 
-func (f *fakeWB) Online(id string) bool                                  { return f.online[id] }
-func (f *fakeWB) RemoteStart(context.Context, string, int, string) error { return nil }
-func (f *fakeWB) RemoteStop(context.Context, string, int64) error        { return nil }
-func (f *fakeWB) Unlock(context.Context, string, int) error              { return nil }
-func (f *fakeWB) Reset(context.Context, string, string) error            { return ocpp.ErrOffline }
+func (f *fakeWB) Online(id string) bool { return f.online[id] }
+func (f *fakeWB) RemoteStart(_ context.Context, _ string, _ int, _ string, ch store.CurrentChange) error {
+	f.changes = append(f.changes, ch)
+	return nil
+}
+func (f *fakeWB) SetCurrent(_ context.Context, _ string, _ int64, ch store.CurrentChange) (store.Current, error) {
+	f.changes = append(f.changes, ch)
+	return f.set, f.setErr
+}
+func (f *fakeWB) CurrentState(string, int64) string {
+	if f.state != "" {
+		return f.state
+	}
+	return "applied"
+}
+func (f *fakeWB) SmartCharging(string, []store.ConfigKey) bool { return !f.noSmart }
+func (f *fakeWB) ChangeByLink(_ context.Context, _ string, _ store.Card, ch store.CurrentChange) (string, error) {
+	f.changes = append(f.changes, ch)
+	if f.chRes != "" {
+		return f.chRes, nil
+	}
+	return store.LinkChanged, nil
+}
+func (f *fakeWB) RemoteStop(context.Context, string, int64) error { return nil }
+func (f *fakeWB) Unlock(context.Context, string, int) error       { return nil }
+func (f *fakeWB) Reset(context.Context, string, string) error     { return ocpp.ErrOffline }
 func (f *fakeWB) ChangeAvailability(context.Context, string, int, string) (string, error) {
 	return "Accepted", nil
 }
@@ -39,7 +68,7 @@ func (f *fakeWB) ApplyRecommended(context.Context, string) ([]ocpp.KeyResult, er
 }
 func (f *fakeWB) SyncList(context.Context, string) (string, error) { return "in sync", nil }
 func (f *fakeWB) NotifyCardsChanged(bool)                          {}
-func (f *fakeWB) StartByLink(context.Context, string, store.Card) (string, error) {
+func (f *fakeWB) StartByLink(context.Context, string, store.Card, store.CurrentChange) (string, error) {
 	return store.HookStarted, nil
 }
 func (f *fakeWB) StopByLink(context.Context, string, store.Card) (string, error) {
@@ -65,7 +94,7 @@ func newEnv(t *testing.T) *env {
 	}
 	e := &env{t: t, st: st, now: time.Date(2026, 6, 1, 12, 0, 0, 0, time.UTC)}
 	st.Now = func() time.Time { return e.now }
-	api := &Server{St: st, WB: &fakeWB{online: map[string]bool{"WB1": true}}, Version: "1.2.3", AllowedHosts: []string{"plugkeeper.example.org"}, Notify: notify.New(st, mail.Config{}, nil)}
+	api := &Server{St: st, WB: &fakeWB{online: map[string]bool{"WB1": true}}, Version: "1.2.3", AllowedHosts: []string{"plugkeeper.example.org"}, Notify: notify.New(st, email.Config{}, nil)}
 	e.srv = httptest.NewServer(api.Handler())
 	t.Cleanup(func() { e.srv.Close(); st.Close() })
 	if err := st.CreateCP(bg, "WB1", "Garage"); err != nil {
@@ -471,7 +500,7 @@ func TestCardFilterIsUnambiguous(t *testing.T) {
 	if len(r.Items) != 1 || r.Items[0].UID != "1" {
 		t.Fatalf("card_uid: %+v", r.Items)
 	}
-	e.get("/api/v1/sessions?card=1", &r) // legacy: UID first
+	e.get("/api/v1/sessions?card=1", &r) // UID first
 	if len(r.Items) != 1 || r.Items[0].UID != "1" {
 		t.Fatalf("card: %+v", r.Items)
 	}

@@ -26,6 +26,7 @@ func (s *Server) Maintain(ctx context.Context, logDays int) {
 			return
 		case <-sweep.C:
 			s.St.CheckList() // a new month starts the limits over
+			s.reconcileAll()
 			if n, err := s.St.SweepLostStops(ctx); err != nil {
 				log.Printf("sweep: %v", err)
 			} else if n > 0 {

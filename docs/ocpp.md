@@ -1,7 +1,7 @@
 # OCPP and your charger
 
-OCPP 1.6J (JSON over WebSocket, subprotocol `ocpp1.6`), central system role, vendor neutral. Core profile plus the Local Auth List profile
-and Remote Trigger. Developed against a Vestel EVC04; nothing in the code depends on it.
+OCPP 1.6J (JSON over WebSocket, subprotocol `ocpp1.6`), central system role, vendor neutral. Core profile plus Local Auth List,
+Remote Trigger and Smart Charging. Developed against a Vestel EVC04; nothing in the code depends on it.
 
 ## Connecting a charger
 
@@ -9,24 +9,25 @@ In the charger's OCPP settings:
 
 | Setting | Value |
 |---|---|
-| Server URL | `ws://<host>:8887` (no TLS: the charger port is for your LAN). Most chargers, the EVC04 included, have their own field for the id |
+| Server URL | `ws://<host>:8887` (no TLS: the charger port is for your LAN). Most chargers, the EVC04 included, have a separate field for the ID |
 | Charge point id | Any id; add the same one under *Settings → Charger* in the UI |
-| Without an id field | Put the id into the URL instead: `ws://<host>:8887/<ChargePointId>` (no `/` at the end) |
+| Without an ID field | Add the ID to the URL instead: `ws://<host>:8887/<ChargePointId>` (no `/` at the end) |
 | Password | Optional. If you set one in the UI, enter the same as HTTP Basic password (security profile 1) |
 
-An unknown id is refused and shows up under *Settings → Charger → Unknown chargers*, *Add* takes the id over.
-The charger port serves nothing but WebSocket, never the UI or API. Don't expose it to the internet: with profile 1 the password travels in clear text.
+A charger with an unknown ID is rejected and listed under *Settings → Charger → Unknown chargers*. Click *Add* to accept it.
+The charger port only serves WebSocket connections, never the UI or API. Don't expose it to the internet: with profile 1 the password is sent in clear text.
 
 ## What the server does
 
-| Message | Behaviour |
+| Message | Behavior |
 |---|---|
 | `Authorize` | Known, active, not expired card of an active person under their monthly limit → `Accepted`, otherwise `Blocked`, `Expired` or `Invalid`. Unknown cards are remembered and listed |
 | `StartTransaction` | Creates the session and answers with its id **after** it is written to disk. A repeated message returns the same session |
-| `MeterValues` | Stored, drive the live view and the monthly limit |
+| `MeterValues` | Stored, used for the live view and the monthly limit. Current and voltage per phase are only shown and never affect billing |
 | `StopTransaction` | Closes the session. Late or repeated messages are idempotent, energy is meter stop − meter start |
 | `StatusNotification`, `Heartbeat`, `BootNotification` | Status, errors, clock. Nothing answers before the data is stored |
 | `SendLocalList` | Pushed after every card change (full list, versioned) so the charger can authorize offline |
+| `SetChargingProfile`, `ClearChargingProfile` | Sent to the charger to limit the current of a running session, see [Current and schedule](#current-and-schedule) |
 
 Lenient parsing: numbers sent as strings, unknown fields and different casing are accepted. Malformed messages get a `CallError`.
 
@@ -35,12 +36,35 @@ Lenient parsing: numbers sent as strings, unknown fields and different casing ar
 Chargers queue transaction messages while offline and replay them with their original timestamps, so nothing is lost:
 
 * a session that starts and ends during the outage appears with its real start and end;
-* repeated messages (the charger did not see our answer) are recognised and change nothing;
+* repeated messages (the charger did not see our answer) are recognized and change nothing;
 * a charger that reboots its connection (`BootNotification`) does **not** end a session that keeps reporting meter values or `Charging`;
 * if the stop message never arrives, the session is closed from the last meter reading and flagged *needs review*. That is a guess: any message with a later receive time (a reading, a stop) takes it back and the session runs again.
 
 Cards are checked against the charger's local list while offline. That needs `LocalAuthListEnabled` and `LocalAuthorizeOffline` set to `true` on the charger;
 *OCPP configuration → Apply recommended* in the **⋯ menu** of the charger (*Settings → Charger*) does that after you confirm, and nothing else is changed without a click.
+
+## Current and schedule
+
+A session can have a maximum current, and a card can have a charging schedule. Both need a charger that supports the Smart Charging profile (`SupportedFeatureProfiles`) with limits in amps.
+
+What a car may draw is determined like this:
+
+1. The maximum is the lower of the card's and the charger's maximum. If the charger has none, 32 A is the most you can choose.
+2. If no current is chosen, the lowest of the card's default and both maximums applies. If none of them is set, there is no limit and nothing is sent to the charger.
+3. A current chosen in the UI, through a charging link or the API replaces the default, but can't exceed the maximum. `0` pauses the session.
+4. Outside the card's schedule the current is 0 and the car waits. *Charge now* (`ignore_schedule`) skips the schedule for this session, unless the card always has to follow it (`enforced`).
+
+The backend sends the charger a `TxProfile` that includes the schedule: 0 A until 22:00, then the chosen current until 06:00, and so on. The charger keeps to it by itself, even while the backend is down.
+The profile is sent again after every change, whenever the charger reconnects, and each time the schedule starts or ends. If the charger rejects a profile with several periods, it gets only the current one, and the next one when its time comes. In that case the schedule needs a running backend.
+A limit that no longer applies is removed with `ClearChargingProfile`. If the charger answers `NotSupported`, nothing more is sent until it reconnects.
+
+Good to know:
+
+* **This is no safety feature.** It does not replace the limit your electrician set in the charger, or the fuse.
+* A session that starts while the backend is down has no limit and no schedule until the backend is back.
+* The car may charge briefly before the first profile arrives.
+* Some cars don't wake up after a long pause. Unplug and plug in again, or use *Charge now* from the start.
+* So far this has only been tested with a simulated charger. The Vestel EVC04 reports support for it (limits in amps, up to 5 periods).
 
 ## Meter gaps
 
@@ -58,7 +82,7 @@ Tested with a Vestel EVC04 (firmware 3.187.0). What it needs and how the backend
 * **Local list version.** After every start `GetLocalListVersion` answers `-1` although the list feature is on. The backend writes `LocalAuthListEnabled=TRUE` once per connection and asks again; if the charger reports the setting off it is left alone and *Settings → Charger* shows a hint. After each `SendLocalList` the version is verified, only a matching version shows *in sync*, otherwise the same tab warns *sent, not confirmed by the charger*. After a timeout the version decides whether the list was applied.
 * **Damaged message ids.** The firmware keeps ids in an unterminated buffer, a short id can come back with the tail of an older, longer one. Our ids are full UUIDv4 and an answer whose id merely starts with the id of the one call in flight is accepted (logged once per connection).
 * **Log size.** `ClockAlignedDataInterval=10` makes it send readings for connector 0 and 1 every 10 s, also idle. Readings without a transaction and the periodic `CT-StationCurrentInformation` message (after the first per connection) are not logged; JSON is stored compacted; frames of sessions are kept 7 days, the readings are in `meter_values`. The recommended settings set `ClockAlignedDataInterval=0`.
-* **Previous backend.** A `StopTransaction` replayed on the first connection that is older than the moment the charger was added here is not turned into a session. It is answered, its raw frame is kept and the charger's history shows *stop from a previous backend ignored*. Newer stops become a session that needs review, which can be closed with *Not ours, ignore* (audited, no energy).
+* **Previous backend.** A `StopTransaction` replayed on the first connection that is older than the moment the charger was added here is not turned into a session. It is answered, its raw frame is kept and the charger's history shows *stop from a previous backend ignored*. Newer stops become a session that needs review, which can be closed with *Ignore session* (audited, no energy).
 * Remote start without a car: `Preparing`, back to `Available` after 30 s. A soft reset takes about 160 s offline; a running session continues.
 * `fakewallbox -vestel` reproduces all of this (`-damage-ids`, `-reset-wait` for the rest).
 
@@ -71,11 +95,11 @@ Tested with a Vestel EVC04 (firmware 3.187.0). What it needs and how the backend
 * **Configuration.** `GetConfiguration` is sent without keys first; if that fails or times out, the keys we use are requested by name.
 * `InternalError` is only answered for real storage failures: it makes this charger drop the connection.
 * **Broken numbers.** A missing, `null`, non-numeric, `NaN` or absurd `meterStart`, `meterStop` or `transactionId` is stored, not rejected. No `meterStart` leaves the start empty (*no-meter-start*), no `meterStop` uses the last reading (*no-meter-stop*), a stop without transaction id is treated like a stop of an unknown id.
-* **Identity.** Sessions are recognised by the charger's original values (connector, card, start time and meter as reported, or the original id and stop for stops without a start). Corrections in the UI never change them, so a replayed message is never a second session.
+* **Identity.** Sessions are recognized by the charger's original values (connector, card, start time and meter as reported, or the original id and stop for stops without a start). Corrections in the UI never change them, so a replayed message is never a second session.
 * **Delayed starts.** A `StartTransaction` that arrives after a later session on the same connector is inserted as history, ended at its last reading and bounded by the next session's meter start (*estimated*); its real stop replaces the estimate. NaN, infinite and negative samples and negative meter values are dropped like missing ones.
 * **Readings without a transaction id are no facts.** They only feed the live display (power, kWh) of the one running session on exactly that connector, if their timestamp is within 5 minutes of now. They never change energy, end, estimate, limit or review. Connector 0 and idle chargers are ignored.
 * **Unknown transaction ids.** Readings whose transaction id is unknown, `0` or negative are never attached to another session. They stay in the raw log (90 days) and are answered with success.
-* **Stops with a placeholder id.** A `StopTransaction` with id `0`, `-1` or none is a fact of its own: charger, id, time, meter and card are its key, so a repeat is recognised before any session is looked for, also when the first one already closed the session.
+* **Stops with a placeholder id.** A `StopTransaction` with id `0`, `-1` or none is a fact of its own: charger, id, time, meter and card are its key, so a repeat is recognized before any session is looked for, also when the first one already closed the session.
 * **The next session only limits this one where it cuts in.** Its start reading counts as a boundary only if it is above 0 and not below this session's own start; a register that restarts (0 at every start, or a count per transaction) is no boundary and no overlap. A confirmation is only reopened when the boundary lies below this session's highest value or end (more than 100 Wh), so a normal following charge never reopens a confirmed session.
 * **Overlap.** A finished session that starts below the next session's start and ends more than 100 Wh above it is flagged *overlap* ("ends above the start of the next session"). Equal start readings are an ordinary review a confirmation closes. An ignored next session still ends the session before it but gives no boundary.
 * **A register range is billed once, in both directions.** A session that starts (above 0) more than 100 Wh below the highest frozen end of a billed session on the same connector is flagged *overlap* too ("starts below the end of an already billed session (statement …)"), however many unbilled sessions lie between them. The mirror: a session that ends more than 100 Wh above the start of a later billed session that began inside it ("ends above the start of an already billed session (statement …)"), unless the register restarted in between, seen from that later session. Only sessions since the register last restarted count: the newest earlier session whose start reading is above this one's marks a restart, and the sessions before it are not compared. Sessions without a start reading or with a start of 0 neither block nor mark a restart; a charger that reports 0 for every start is never compared. An orphan has no connector and is compared with every connector of its charger. Only a non-ignored session strictly between the two on their known connector can mark a restart. An orphan never marks a restart, so two orphans have no restart marker. Overlap is not billed, whatever was confirmed before, and no confirmation closes it: cancel that statement or correct the numbers. Creating or cancelling a statement and inserting, moving, ignoring or restoring a session recheck affected unbilled sessions on the charger. A statement freezes its lines one by one, oldest first, each judged against everything frozen before it; the preview is that same run rolled back, so it offers exactly what creating takes.

@@ -560,7 +560,7 @@ func TestListChunksAndNotSupported(t *testing.T) {
 func TestCommandsAndOffline(t *testing.T) {
 	h := newHarness(t)
 	h.person("Anna", "AB12")
-	if err := h.srv.RemoteStart(bg, "WB1", 1, "AB12"); err != ErrOffline {
+	if err := h.srv.RemoteStart(bg, "WB1", 1, "AB12", store.CurrentChange{}); err != ErrOffline {
 		t.Fatalf("offline: %v", err)
 	}
 	c := h.connect("/WB1")
@@ -569,10 +569,10 @@ func TestCommandsAndOffline(t *testing.T) {
 	c.onCall = func(action string, payload json.RawMessage) (any, string) {
 		return map[string]any{"status": status}, ""
 	}
-	if err := h.srv.RemoteStart(bg, "WB1", 1, "AB12"); err != nil {
+	if err := h.srv.RemoteStart(bg, "WB1", 1, "AB12", store.CurrentChange{}); err != nil {
 		t.Fatal(err)
 	}
-	if err := h.srv.RemoteStart(bg, "WB1", 1, "UNKNOWN"); err == nil {
+	if err := h.srv.RemoteStart(bg, "WB1", 1, "UNKNOWN", store.CurrentChange{}); err == nil {
 		t.Fatal("unknown card may not remote start")
 	}
 	status = "Rejected"
@@ -618,7 +618,7 @@ func TestApplyRecommendedCaseInsensitive(t *testing.T) {
 	}
 	mu.Lock()
 	defer mu.Unlock()
-	if strings.Join(changed, ";") != "AllowOfflineTxForUnknownId=false;MeterValuesSampledData=Energy.Active.Import.Register,Power.Active.Import" || len(res) != 2 {
+	if strings.Join(changed, ";") != "AllowOfflineTxForUnknownId=false;MeterValuesSampledData=Energy.Active.Import.Register,Power.Active.Import,Current.Import,Voltage" || len(res) != 2 {
 		t.Fatalf("%v %v", changed, res)
 	}
 }

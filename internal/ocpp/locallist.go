@@ -37,6 +37,7 @@ func (c *conn) postConnect() {
 			log.Printf("ocpp: %s TriggerMessage: %v", c.id, err)
 		}
 	}
+	c.reconcile(true) // a new connection knows nothing that is applied
 }
 
 // NotifyCardsChanged pushes the card list to every connected charger; blocked also clears the caches.

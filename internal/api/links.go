@@ -2,6 +2,9 @@ package api
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
+	"io"
 	"log"
 	"net/http"
 	"strconv"
@@ -15,13 +18,20 @@ import (
 var linkFiles = []string{"charge.js", "panel.js", "lib.js", "icons.js", "format.mjs", "guard.mjs", "style.css", "logo.svg",
 	"fonts/fira-sans-400.woff2", "fonts/fira-sans-500.woff2", "fonts/fira-sans-600.woff2", "fonts/fira-code.woff2"}
 
-// linkHandler serves the page behind a charging link and its three calls, nothing else: a proxy opens /charge/ to the internet.
-// No call takes any input besides the token, and the token stays in the fragment of the address, so no log or referrer sees it.
+// linkHandler serves the page behind a charging link and its calls, nothing else: a proxy opens /charge/ to the internet.
+// The only input besides the token is a small strict body that can choose a current up to the card's maximum or switch the
+// schedule off, never pause; the token stays in the fragment of the address, so no log or referrer sees it.
 func (s *Server) linkHandler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /charge/status", s.withLink(s.linkStatus))
-	mux.HandleFunc("POST /charge/start", s.withLink(s.linkCommand("start", s.WB.StartByLink)))
-	mux.HandleFunc("POST /charge/stop", s.withLink(s.linkCommand("stop", s.WB.StopByLink)))
+	mux.HandleFunc("POST /charge/start", s.withLink(s.linkCommand("start", false, s.WB.StartByLink)))
+	mux.HandleFunc("POST /charge/stop", s.withLink(s.linkCommand("stop", false, func(ctx context.Context, cp string, c store.Card, ch store.CurrentChange) (string, error) {
+		if !ch.Empty() {
+			return "", store.Bad("A stop takes no input")
+		}
+		return s.WB.StopByLink(ctx, cp, c)
+	})))
+	mux.HandleFunc("POST /charge/current", s.withLink(s.linkCommand("current", true, s.WB.ChangeByLink)))
 	if s.Static != nil {
 		file := func(path, name string) {
 			mux.HandleFunc("GET /charge/"+path, func(w http.ResponseWriter, r *http.Request) {
@@ -95,6 +105,8 @@ type linkView struct {
 	WaitS    int            `json:"wait_s"` // how long the charger waits for a car after a start
 	Session  *linkSession   `json:"session"`
 	Ended    *linkSession   `json:"ended"` // the charge of this card that is over while its car is still on the cable
+	// what the running charge has, or what a start would get now; absent while busy or without Smart Charging
+	Current *store.Current `json:"current,omitempty"`
 }
 
 // stillPlugged tells whether the car of an ended charge is still on the cable: Finishing means just that, and some chargers
@@ -128,9 +140,23 @@ func (s *Server) linkStatus(w http.ResponseWriter, r *http.Request, c store.Card
 			v.Status, v.Since = k.Status, k.Since
 		}
 	}
+	smart := s.WB.SmartCharging(cp.ID, cp.Config)
 	if running {
 		v.Session = &linkSession{x.EnergyWh, x.PowerW, x.DurationS, x.AmountCents}
+		if smart {
+			s.stamp(&x)
+			v.Current = x.Current
+		}
 	} else {
+		if smart {
+			rule, err := s.St.RuleFor(ctx, cp.ID, c.UID)
+			if err != nil {
+				s.linkError(w, r, err)
+				return
+			}
+			cur := rule.View(s.St.Now(), s.St.Loc)
+			v.Current = &cur
+		}
 		l, err := s.St.LastSession(ctx, cp.ID, 1)
 		if err != nil && err != store.ErrNotFound {
 			s.linkError(w, r, err)
@@ -152,18 +178,59 @@ func (s *Server) linkStatus(w http.ResponseWriter, r *http.Request, c store.Card
 var linkCodes = map[string]int{
 	store.HookStarted: 200, store.HookAlreadyStarted: 200, store.LinkStopped: 200,
 	store.HookBusy: 409, store.HookCardRefused: 409, store.HookRejected: 409, store.LinkNotRunning: 409,
-	store.LinkWait: 429, store.HookOffline: 503,
+	store.LinkWait: 429, store.HookOffline: 503, store.LinkChanged: 200,
 }
 
-func (s *Server) linkCommand(action string, send func(context.Context, string, store.Card) (string, error)) linkFunc {
+type linkBody struct {
+	MaxCurrent     store.Opt[int64] `json:"max_current"`
+	IgnoreSchedule *bool            `json:"ignore_schedule"`
+}
+
+var errInvalid = errors.New("invalid")
+
+// readLinkBody reads the strict body of a link call: at most 1 KiB, known fields only. A link can never pause and can only switch
+// the schedule off, because switching a charge on and off in turns wears out the contactor.
+func readLinkBody(w http.ResponseWriter, r *http.Request) (store.CurrentChange, error) {
+	d := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024))
+	d.DisallowUnknownFields()
+	var b linkBody
+	if err := d.Decode(&b); err != nil {
+		if errors.Is(err, io.EOF) {
+			return store.CurrentChange{}, nil
+		}
+		return store.CurrentChange{}, errInvalid
+	}
+	if _, err := d.Token(); err != io.EOF {
+		return store.CurrentChange{}, errInvalid
+	}
+	if b.MaxCurrent.Set && b.MaxCurrent.V != nil && *b.MaxCurrent.V == 0 || b.IgnoreSchedule != nil && !*b.IgnoreSchedule {
+		return store.CurrentChange{}, errInvalid
+	}
+	return store.CurrentChange{Chosen: b.MaxCurrent, IgnoreSchedule: b.IgnoreSchedule}, nil
+}
+
+func (s *Server) linkCommand(action string, needsBody bool, send func(context.Context, string, store.Card, store.CurrentChange) (string, error)) linkFunc {
 	return func(w http.ResponseWriter, r *http.Request, c store.Card) {
 		ctx := store.WithActor(r.Context(), "charging link")
-		res, err := send(ctx, c.Link.CP, c)
+		ch, err := readLinkBody(w, r)
+		if err == nil && needsBody && ch.Empty() {
+			err = errInvalid
+		}
+		if err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"result": "invalid"})
+			return
+		}
+		res, err := send(ctx, c.Link.CP, c, ch)
+		var se *store.Err
+		if errors.As(err, &se) && se.Code == http.StatusBadRequest {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"result": "invalid"})
+			return
+		}
 		if err != nil {
 			s.linkError(w, r, err)
 			return
 		}
-		if res == store.HookStarted || res == store.LinkStopped || res == store.HookRejected {
+		if res == store.HookStarted || res == store.LinkStopped || res == store.LinkChanged || res == store.HookRejected {
 			if err := s.St.RecordLinkCall(context.WithoutCancel(ctx), c.ID, action, res); err != nil {
 				log.Printf("api: charging link: recording the call failed: %v", err)
 			}
