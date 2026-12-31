@@ -56,7 +56,7 @@ What a car may draw is determined like this:
 3. A current chosen in the UI, through a charging link or the API replaces the default, but can't exceed the maximum. `0` pauses the session.
 4. Outside the card's schedule the current is 0 and the car waits. *Charge now* (`ignore_schedule`) skips the schedule for this session, unless the card always has to follow it (`enforced`).
 
-The backend sends the charger a `TxProfile` that includes the schedule: 0 A until 22:00, then the chosen current until 06:00, and so on. The charger keeps to it by itself, even while the backend is down.
+A schedule can be limited to some weekdays. A window belongs to the day it starts on, so a schedule for Friday from 22:00 to 06:00 ends on Saturday morning. The backend sends the charger a `TxProfile` that includes the schedule: 0 A until 22:00, then the chosen current until 06:00, and so on. With one day a week the profile can have a gap of several days, and the backend looks 8 days ahead. The charger keeps to it by itself, even while the backend is down.
 The profile is sent again after every change, whenever the charger reconnects, and each time the schedule starts or ends. If the charger rejects a profile with several periods, it gets only the current one, and the next one when its time comes. In that case the schedule needs a running backend.
 A limit that no longer applies is removed with `ClearChargingProfile`. If the charger answers `NotSupported`, nothing more is sent until it reconnects.
 

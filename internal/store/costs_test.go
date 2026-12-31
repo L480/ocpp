@@ -169,3 +169,20 @@ func TestCostsPowerIsTheCardsUsualPowerAndCapped(t *testing.T) {
 		t.Fatalf("%+v", r)
 	}
 }
+
+// the charge waits for the one night of the week the card may charge in
+func TestCostsWaitForTheDayOfTheSchedule(t *testing.T) {
+	e := newEnv(t)
+	e.card("T1", e.person("Cleo"))
+	c := e.cardOf("T1")
+	e.price("default", 0, i64(5000), time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC))
+	e.now = time.Date(2026, 3, 10, 17, 0, 0, 0, time.UTC) // Tuesday 18:00 local
+	thu := time.Date(2026, 3, 12, 0, 0, 0, 0, time.UTC)
+	e.put(rin(thu.Add(21*time.Hour), 8*time.Hour, 0.10)) // Thursday 22:00 to Friday 06:00 local
+	rule := Rule{Schedule: &Schedule{From: "22:00", To: "06:00", Days: []string{"thu"}}}
+	r, err := e.StartCosts(ctx, c, rule)
+	e.must(err)
+	if a, ok := e.costItem(r, 5000); !ok || a != 50 {
+		t.Fatalf("%+v", r)
+	}
+}

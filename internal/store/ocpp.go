@@ -789,7 +789,10 @@ func (s *Store) SweepLostStops(ctx context.Context) (int, error) {
 			}
 			n++
 		}
-		return s.announceFinished(ctx, tx)
+		if err := s.announceFinished(ctx, tx); err != nil {
+			return err
+		}
+		return s.announceReminders(ctx, tx)
 	})
 	return n, err
 }

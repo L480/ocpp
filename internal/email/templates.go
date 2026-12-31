@@ -187,6 +187,9 @@ func SampleEvents(cur store.Currency) []store.Event {
 	e = base("limit.reached", "Clara reached the monthly limit on Garage; charging is being stopped.")
 	e.Person, e.Session = "Clara", sess
 	add(e)
+	e = base("car.done", "Anna's car has finished charging on Garage but is still plugged in.")
+	e.Person, e.Card, e.Session = "Anna", "Blue fob", sess
+	add(e)
 	e = base("charge_point.offline", "Garage has been offline for 15 minutes.")
 	e.Detail = map[string]any{"minutes": 15}
 	add(e)
@@ -195,6 +198,9 @@ func SampleEvents(cur store.Currency) []store.Event {
 	e.Detail = map[string]any{"error_code": "GroundFailure", "status": "Faulted"}
 	add(e)
 	add(base("charge_point.error_cleared", "Garage no longer reports an error."))
+	e = base("charge_point.free", "Garage is available again.")
+	e.Connector = nil
+	add(e)
 	e = base("charge_point.unknown", "An unknown charger \"WB9\" tried to connect.")
 	e.ChargePoint, e.Connector = "WB9", nil
 	add(e)

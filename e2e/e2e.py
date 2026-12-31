@@ -424,6 +424,8 @@ def run(pw, kind, tag, vp):
         pg.get_by_test_id("ch-url").fill(f"http://127.0.0.1:{args.hook_port}/hook")
         pg.locator("dialog summary", has_text="Events").click()
         pg.get_by_test_id("ev-session.completed").check()
+        pg.get_by_test_id("ev-charge_point.free").check()
+        expect(pg.get_by_test_id("ev-car.done")).to_be_attached()
         pg.locator("dialog input[type=password]").fill("s3cret")
         pg.get_by_test_id("dlg-ok").click()
         ch = until(lambda: [c for c in api("GET", "/notifications/channels") if c["name"] == f"hook {tag}"], "channel saved")[0]
@@ -439,6 +441,10 @@ def run(pw, kind, tag, vp):
         ts = h["x-plugkeeper-timestamp"]
         sig = "sha256=" + hmac.new(b"s3cret", ts.encode() + b"." + body, hashlib.sha256).hexdigest()
         assert h["x-plugkeeper-signature"] == sig, "bad signature"
+        # the charger was available for more than a minute by now: free for the next car, about nobody
+        free = json.loads(until(lambda: next((x for x in hooks if json.loads(x[1])["type"] == "charge_point.free"), None), "free event")[1])
+        assert free["charge_point"] == "WB1" and not free.get("person") and not free.get("card") and not free.get("session"), free
+        assert free["summary"].endswith(" is available again."), free
         go("settings/notifications")
         expect(pg.get_by_test_id("log-row").first).to_contain_text("sent")
         shot("notifications")
@@ -1334,6 +1340,49 @@ def run(pw, kind, tag, vp):
             assert "<LAN address of this host>" in txt, txt
             expect(pg.get_by_test_id("server-url-hint").first).to_be_visible()
 
+    @step(f"{kind}: a schedule is limited to days, the toggles fit and are easy to hit")
+    def schedule_days():
+        pname, puid = f"Days {tag}", f"04D2D{tag}"
+        pid = api("POST", "/people", {"name": pname})["id"]
+        api("POST", "/cards", {"uid": puid, "label": "Days fob", "person_id": pid})
+        row = lambda: pg.get_by_test_id(f"person-{pname}").get_by_test_id("card-row").filter(has_text=puid)
+        go("people")
+        row().get_by_test_id("menu").click()
+        row().get_by_test_id("current-card").click()
+        expect(pg.get_by_test_id("cc-day-mon")).to_be_disabled()  # no schedule yet
+        pg.get_by_test_id("cc-from").fill("22:00")
+        pg.get_by_test_id("cc-to").fill("06:00")
+        for d in ("mon", "tue", "wed", "thu", "fri", "sat", "sun"):
+            expect(pg.get_by_test_id(f"cc-day-{d}")).to_have_attribute("aria-pressed", "true")
+            box = pg.get_by_test_id(f"cc-day-{d}").bounding_box()
+            assert box["height"] >= 44 and box["width"] >= (40 if vp["width"] < 640 else 44), (d, box)
+        assert pg.evaluate("document.documentElement.scrollWidth") <= vp["width"], "days: sideways scroll"
+        for d in ("sat", "sun"):
+            pg.get_by_test_id(f"cc-day-{d}").click()
+        shot("card-days-dialog")
+        pg.get_by_test_id("dlg-ok").click()
+        expect(row()).to_contain_text("Mon to Fri 22:00 to 06:00")
+        c = [c for c in api("GET", "/cards") if c["uid"] == puid][0]
+        assert c["schedule"]["days"] == ["mon", "tue", "wed", "thu", "fri"], c
+        # all days on again: the list is gone
+        row().get_by_test_id("menu").click()
+        row().get_by_test_id("current-card").click()
+        pg.get_by_test_id("cc-day-sat").click()
+        pg.get_by_test_id("cc-day-sun").click()
+        pg.get_by_test_id("dlg-ok").click()
+        expect(row()).to_contain_text("22:00 to 06:00")
+        expect(row()).not_to_contain_text("Mon")
+        c = [c for c in api("GET", "/cards") if c["uid"] == puid][0]
+        assert "days" not in c["schedule"], c
+        # no day at all is refused in the dialog
+        row().get_by_test_id("menu").click()
+        row().get_by_test_id("current-card").click()
+        for d in ("mon", "tue", "wed", "thu", "fri", "sat", "sun"):
+            pg.get_by_test_id(f"cc-day-{d}").click()
+        pg.get_by_test_id("dlg-ok").click()
+        expect(pg.get_by_test_id("dlg-error")).to_contain_text("Choose at least one day")
+        pg.get_by_test_id("dlg-cancel").click() if pg.get_by_test_id("dlg-cancel").count() else pg.keyboard.press("Escape")
+
     @step(f"{kind}: a dynamic price is sent through the API, shown, priced into the stop after list and removed")
     def dynamic_price():
         import datetime
@@ -1451,6 +1500,7 @@ def run(pw, kind, tag, vp):
     navigation()
     pages()
     dynamic_price()
+    schedule_days()
     shot("overview")
     ctx.close()
 

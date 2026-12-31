@@ -242,4 +242,30 @@ export function phaseRows(x, running) {
   return rows;
 }
 
-export const scheduleText = (s) => `${s.from} to ${s.to}`;
+export const DAYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
+const dayName = (d) => d[0].toUpperCase() + d.slice(1);
+
+// Mon to Fri, Mon, Wed: runs of three or more days are shortened; no days or all seven give ''
+export function daysText(days) {
+  const on = DAYS.filter((d) => (days || []).includes(d));
+  if (!on.length || on.length === 7) return '';
+  const out = [];
+  for (let i = 0; i < on.length;) {
+    let j = i;
+    while (j + 1 < on.length && DAYS.indexOf(on[j + 1]) === DAYS.indexOf(on[j]) + 1) j++;
+    if (j - i >= 2) out.push(`${dayName(on[i])} to ${dayName(on[j])}`);
+    else for (let k = i; k <= j; k++) out.push(dayName(on[k]));
+    i = j + 1;
+  }
+  return out.join(', ');
+}
+
+export const scheduleText = (s) => [daysText(s.days), `${s.from} to ${s.to}`].filter(Boolean).join(' ');
+
+// The next start of a schedule from changes_at: the time, with the weekday when it is not within the next 24 hours.
+export function nextStartText(iso, now, tz) {
+  const time = datetime(iso, tz).slice(11);
+  const ahead = Date.parse(iso) - now;
+  if (ahead < 24 * 3600e3) return time;
+  return new Date(iso).toLocaleDateString('en', { weekday: 'short', timeZone: tz }) + ' ' + time;
+}

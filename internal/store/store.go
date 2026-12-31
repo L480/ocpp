@@ -27,6 +27,8 @@ type Store struct {
 	Now  func() time.Time
 	// OnList runs after a commit that changed what the charger's local authorization list should contain
 	OnList func()
+	// Connected tells whether a charger is connected now; nil counts every charger as connected
+	Connected func(cp string) bool
 
 	touched    map[int64]*touch // sessions derived in the running write transaction (single writer)
 	byOperator bool             // that transaction is an operator's edit: they are looking at what it changes

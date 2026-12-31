@@ -4,7 +4,9 @@ import (
 	"context"
 	"database/sql"
 	"regexp"
+	"slices"
 	"sort"
+	"strings"
 	"time"
 )
 
@@ -18,9 +20,73 @@ const (
 
 // Schedule is the daily charging schedule of a card in the local time of the server zone; it may cross midnight.
 type Schedule struct {
-	From     string `json:"from"`
-	To       string `json:"to"`
-	Enforced bool   `json:"enforced"` // no session can skip it
+	From     string   `json:"from"`
+	To       string   `json:"to"`
+	Enforced bool     `json:"enforced"`       // no session can skip it
+	Days     []string `json:"days,omitempty"` // the days a window starts on; empty = every day
+}
+
+// DayNames are the weekdays of Schedule.Days in the order of time.Weekday from Monday on.
+var DayNames = []string{"mon", "tue", "wed", "thu", "fri", "sat", "sun"}
+
+// dayIndex is Monday = 0.
+func dayIndex(w time.Weekday) int { return (int(w) + 6) % 7 }
+
+// mask has bit i set for the day DayNames[i]; Days was checked, nil means every day.
+func (h Schedule) mask() uint8 {
+	if len(h.Days) == 0 {
+		return 127
+	}
+	var m uint8
+	for _, d := range h.Days {
+		for i, n := range DayNames {
+			if d == n {
+				m |= 1 << i
+			}
+		}
+	}
+	return m
+}
+
+// normalize puts the days in weekday order and drops the list when it has all seven.
+func (h *Schedule) normalize() {
+	if m := h.mask(); m == 127 {
+		h.Days = nil
+	} else {
+		h.Days = h.Days[:0:0]
+		for i, n := range DayNames {
+			if m&(1<<i) != 0 {
+				h.Days = append(h.Days, n)
+			}
+		}
+	}
+}
+
+func (h Schedule) checkDays() error {
+	if h.Days == nil {
+		return nil
+	}
+	if len(h.Days) == 0 {
+		return Bad("Choose at least one day for the charging schedule")
+	}
+	seen := map[string]bool{}
+	for _, d := range h.Days {
+		if !slices.Contains(DayNames, d) {
+			return Bad("Unknown day %q, use mon, tue, wed, thu, fri, sat or sun", d)
+		}
+		if seen[d] {
+			return Bad("The day %s is listed twice", d)
+		}
+		seen[d] = true
+	}
+	return nil
+}
+
+func daysText(days []string) string {
+	if len(days) == 0 {
+		return ""
+	}
+	return strings.Join(days, ",")
 }
 
 var hmRe = regexp.MustCompile(`^([01]\d|2[0-3]):([0-5]\d)$`)
@@ -42,7 +108,7 @@ func (h Schedule) Check() error {
 	case f == t:
 		return Bad("The charging schedule must not start and end at the same time")
 	}
-	return nil
+	return h.checkDays()
 }
 
 // Current is what the rule gives a session now; State is added by the OCPP server, which knows what the charger has.
@@ -183,14 +249,25 @@ type boundary struct {
 	in bool // the schedule starts
 }
 
-// boundaries lists the next times the schedule begins or ends, in the local wall clock; time.Date keeps them right across a DST change.
+// boundaries lists the next times a window of the schedule begins or ends, in the local wall clock; time.Date keeps them right
+// across a DST change. A window belongs to the day it starts on, and a single day a week needs a look 8 days ahead.
 func (r Rule) boundaries(now time.Time, loc *time.Location) []boundary {
 	f, _ := hm(r.Schedule.From)
 	t, _ := hm(r.Schedule.To)
+	m := r.Schedule.mask()
 	l := now.In(loc)
+	over := 0
+	if f > t {
+		over = 1
+	}
 	var out []boundary
-	for d := 0; d < 4; d++ {
-		for _, b := range []boundary{{time.Date(l.Year(), l.Month(), l.Day()+d, f/60, f%60, 0, 0, loc), true}, {time.Date(l.Year(), l.Month(), l.Day()+d, t/60, t%60, 0, 0, loc), false}} {
+	for d := -1; d <= 8; d++ {
+		start := time.Date(l.Year(), l.Month(), l.Day()+d, f/60, f%60, 0, 0, loc)
+		if m&(1<<dayIndex(start.Weekday())) == 0 {
+			continue
+		}
+		end := time.Date(l.Year(), l.Month(), l.Day()+d+over, t/60, t%60, 0, 0, loc)
+		for _, b := range []boundary{{start, true}, {end, false}} {
 			if b.at.After(now) {
 				out = append(out, b)
 			}
@@ -203,12 +280,21 @@ func (r Rule) boundaries(now time.Time, loc *time.Location) []boundary {
 func (r Rule) insideSchedule(now time.Time, loc *time.Location) bool {
 	f, _ := hm(r.Schedule.From)
 	t, _ := hm(r.Schedule.To)
+	m := r.Schedule.mask()
 	l := now.In(loc)
-	m := l.Hour()*60 + l.Minute()
+	min := l.Hour()*60 + l.Minute()
+	today := m&(1<<dayIndex(l.Weekday())) != 0
 	if f < t {
-		return m >= f && m < t
+		return today && min >= f && min < t
 	}
-	return m >= f || m < t
+	yesterday := m&(1<<dayIndex((l.Weekday()+6)%7)) != 0
+	return today && min >= f || yesterday && min < t
+}
+
+// pausedAt: the rule asks for 0 A at that time, so a car that stands still is not done but waiting.
+func (r Rule) pausedAt(t time.Time, loc *time.Location) bool {
+	seg := r.Segments(t, loc, 1)
+	return len(seg) > 0 && seg[0].Amps == 0
 }
 
 // Segments lists what applies from now on: the first is valid now, the next ones start where the schedule begins or ends, at most n.
@@ -269,23 +355,27 @@ type CurrentJob struct {
 	Sent      bool // the charger may hold a profile of this session
 }
 
-const jobSQL = `SELECT s.id,s.connector_id,cp.max_a,c.max_a,c.default_a,c.schedule_from,c.schedule_to,COALESCE(c.schedule_enforced,0),sc.chosen_a,COALESCE(sc.ignore_schedule,0),COALESCE(sc.sent,0)
+const jobSQL = `SELECT s.id,s.connector_id,cp.max_a,c.max_a,c.default_a,c.schedule_from,c.schedule_to,c.schedule_days,COALESCE(c.schedule_enforced,0),sc.chosen_a,COALESCE(sc.ignore_schedule,0),COALESCE(sc.sent,0)
 FROM sessions s JOIN charge_points cp ON cp.id=s.cp_id LEFT JOIN cards c ON c.uid=s.uid LEFT JOIN session_current sc ON sc.session_id=s.id `
 
-func scheduleOf(from, to sql.NullString, enforced bool) *Schedule {
+func scheduleOf(from, to, days sql.NullString, enforced bool) *Schedule {
 	if !from.Valid || !to.Valid {
 		return nil
 	}
-	return &Schedule{from.String, to.String, enforced}
+	h := &Schedule{From: from.String, To: to.String, Enforced: enforced}
+	if days.Valid && days.String != "" {
+		h.Days = strings.Split(days.String, ",")
+	}
+	return h
 }
 
 func loadJobs(ctx context.Context, q dbq, where string, args ...any) ([]CurrentJob, error) {
 	return collect(func(r scanner) (j CurrentJob, err error) {
 		var cpMax, cMax, cDef, chosen sql.NullInt64
-		var from, to sql.NullString
+		var from, to, days sql.NullString
 		var enforced bool
-		err = r.Scan(&j.SessionID, &j.Connector, &cpMax, &cMax, &cDef, &from, &to, &enforced, &chosen, &j.Rule.IgnoreSchedule, &j.Sent)
-		j.Rule.ChargerMax, j.Rule.CardMax, j.Rule.CardDefault, j.Rule.Chosen, j.Rule.Schedule = nullInt(cpMax), nullInt(cMax), nullInt(cDef), nullInt(chosen), scheduleOf(from, to, enforced)
+		err = r.Scan(&j.SessionID, &j.Connector, &cpMax, &cMax, &cDef, &from, &to, &days, &enforced, &chosen, &j.Rule.IgnoreSchedule, &j.Sent)
+		j.Rule.ChargerMax, j.Rule.CardMax, j.Rule.CardDefault, j.Rule.Chosen, j.Rule.Schedule = nullInt(cpMax), nullInt(cMax), nullInt(cDef), nullInt(chosen), scheduleOf(from, to, days, enforced)
 		return
 	})(q.QueryContext(ctx, jobSQL+where, args...))
 }
@@ -315,16 +405,16 @@ func (s *Store) currentJob(ctx context.Context, q dbq, id int64) (CurrentJob, er
 func (s *Store) RuleFor(ctx context.Context, cp, uid string) (Rule, error) {
 	var r Rule
 	var cpMax, cMax, cDef sql.NullInt64
-	var from, to sql.NullString
+	var from, to, days sql.NullString
 	var enforced bool
 	if err := s.r.QueryRowContext(ctx, `SELECT max_a FROM charge_points WHERE id=?`, cp).Scan(&cpMax); err != nil {
 		return r, notFound(err)
 	}
-	err := s.r.QueryRowContext(ctx, `SELECT max_a,default_a,schedule_from,schedule_to,schedule_enforced FROM cards WHERE uid=?`, NormUID(uid)).Scan(&cMax, &cDef, &from, &to, &enforced)
+	err := s.r.QueryRowContext(ctx, `SELECT max_a,default_a,schedule_from,schedule_to,schedule_days,schedule_enforced FROM cards WHERE uid=?`, NormUID(uid)).Scan(&cMax, &cDef, &from, &to, &days, &enforced)
 	if err != nil && err != sql.ErrNoRows {
 		return r, err
 	}
-	r.ChargerMax, r.CardMax, r.CardDefault, r.Schedule = nullInt(cpMax), nullInt(cMax), nullInt(cDef), scheduleOf(from, to, enforced)
+	r.ChargerMax, r.CardMax, r.CardDefault, r.Schedule = nullInt(cpMax), nullInt(cMax), nullInt(cDef), scheduleOf(from, to, days, enforced)
 	return r, nil
 }
 

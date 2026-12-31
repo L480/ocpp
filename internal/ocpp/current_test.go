@@ -809,3 +809,17 @@ func TestPhasesReachTheSession(t *testing.T) {
 		t.Fatalf("%+v", x.Phases)
 	}
 }
+
+// Wednesday night is open, Thursday night is not: the profile jumps to Friday
+func TestProfileFollowsTheDaysOfTheSchedule(t *testing.T) {
+	r := newCurRig(t)
+	r.patchCard(store.CardPatch{MaxCurrent: amp(16), DefaultCurrent: amp(10),
+		Schedule: store.Opt[store.Schedule]{Set: true, V: &store.Schedule{From: "22:00", To: "06:00", Days: []string{"fri", "wed"}}}})
+	r.startTx()
+	r.waitSets(1)
+	p := r.last()
+	ps := p.P.Schedule.Periods
+	if !equal(r.limits(p), []int64{10, 0, 10, 0, 10}) || ps[1].Start != 7*3600+60 || ps[2].Start != 47*3600+60 || ps[3].Start != 55*3600+60 {
+		t.Fatalf("%+v", ps)
+	}
+}

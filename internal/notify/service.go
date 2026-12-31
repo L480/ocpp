@@ -206,7 +206,7 @@ func matches(c store.Channel, e store.Event) bool {
 
 // aboutPerson: only these events belong to one person; charger, card and email events go through regardless of the filter.
 func aboutPerson(typ string) bool {
-	return strings.HasPrefix(typ, "session.") || strings.HasPrefix(typ, "statement.") || typ == "limit.reached"
+	return strings.HasPrefix(typ, "session.") || strings.HasPrefix(typ, "statement.") || typ == "limit.reached" || typ == "car.done"
 }
 
 func contains[T comparable](l []T, v T) bool {

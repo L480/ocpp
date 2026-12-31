@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { createGuard } from '../web/guard.mjs';
-import { amount, ct, currentRule, currentOptions, pausedBySchedule, phaseRows, scheduleText, formDiff, sessionPatch, signedKwh, isLocalMidnight, chargerURL, statusText, powerSeconds, chargingSeconds, stopAfterOptions } from '../web/format.mjs';
+import { amount, ct, currentRule, currentOptions, pausedBySchedule, phaseRows, scheduleText, daysText, nextStartText, formDiff, sessionPatch, signedKwh, isLocalMidnight, chargerURL, statusText, powerSeconds, chargingSeconds, stopAfterOptions } from '../web/format.mjs';
 
 test('a redraw of a page the user left is dropped', () => {
   const g = createGuard();
@@ -303,4 +303,26 @@ test('an unavailable charger reads out of service, a mismatch is not a pause by 
   const base = { limit: 0, chosen: null, schedule: { from: '22:00', to: '06:00' }, ignore_schedule: false };
   assert.equal(pausedBySchedule({ ...base, state: 'mismatch' }), false);
   assert.equal(pausedBySchedule({ ...base, state: 'applied' }), true);
+});
+
+test('the days of a schedule read as a short text', () => {
+  assert.equal(daysText(undefined), '');
+  assert.equal(daysText([]), '');
+  assert.equal(daysText(['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun']), '');
+  assert.equal(daysText(['mon', 'tue', 'wed', 'thu', 'fri']), 'Mon to Fri');
+  assert.equal(daysText(['mon', 'wed']), 'Mon, Wed');
+  assert.equal(daysText(['mon', 'tue']), 'Mon, Tue');
+  assert.equal(daysText(['fri', 'mon', 'tue', 'wed']), 'Mon to Wed, Fri');
+  assert.equal(daysText(['sat', 'sun']), 'Sat, Sun');
+  assert.equal(scheduleText({ from: '22:00', to: '06:00' }), '22:00 to 06:00');
+  assert.equal(scheduleText({ from: '22:00', to: '06:00', days: ['mon', 'tue', 'wed', 'thu', 'fri'] }), 'Mon to Fri 22:00 to 06:00');
+  assert.equal(scheduleText({ from: '10:00', to: '11:00', days: ['mon', 'wed'] }), 'Mon, Wed 10:00 to 11:00');
+});
+
+test('the next start shows the weekday only when it is more than a day away', () => {
+  const now = Date.parse('2026-11-25T12:00:00Z'); // Wednesday
+  assert.equal(nextStartText('2026-11-25T21:00:00Z', now, 'Europe/Berlin'), '22:00');
+  assert.equal(nextStartText('2026-11-26T10:30:00Z', now, 'Europe/Berlin'), '11:30'); // 22 h ahead
+  assert.equal(nextStartText('2026-11-30T09:00:00Z', now, 'Europe/Berlin'), 'Mon 10:00');
+  assert.equal(nextStartText('2026-11-26T12:00:00Z', now, 'Europe/Berlin'), 'Thu 13:00'); // exactly 24 h
 });
