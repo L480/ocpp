@@ -1,5 +1,5 @@
 // The panel of one charger: on the overview and behind a charging link.
-import { h, chip, measured, kwh, dt, F, field } from './lib.js';
+import { h, chip, measured, kwh, dt, money, F, field } from './lib.js';
 
 export const statusChip = (s, online) => chip(F.statusText[s] || s || 'Unknown', !online ? 'gray' : { Available: 'ok', Charging: 'ok', Preparing: '', SuspendedEV: 'gray', SuspendedEVSE: 'warn', Finishing: '', Faulted: 'bad', Unavailable: 'gray' }[s] || 'gray');
 
@@ -16,12 +16,19 @@ export function currentSelect(rule, onchange, id = 'current') {
 }
 
 // The select of the energy after which a charge stops; onchange gets Wh, null for no limit. Like currentSelect it lets go of the focus.
-export function stopAfterSelect(charged, chosen, onchange, id = 'stop-after') {
-  const { options, selected } = F.stopAfterOptions({ charged, chosen });
+// costs: what the whole charge costs at each amount (the server's stop_after_costs), shown behind it.
+export function stopAfterSelect(charged, chosen, onchange, id = 'stop-after', costs = null) {
+  const { options, selected } = F.stopAfterOptions({ charged, chosen, costs, money });
   const sel = h('select', { 'data-testid': id, 'aria-label': 'Stop after', onchange: () => { sel.blur(); onchange(sel.value === '' ? null : Number(sel.value)); } },
     options.map((o) => h('option', { value: o.value, text: o.text })));
   sel.value = selected;
   return sel;
+}
+
+// Puts new prices behind the amounts of a stop after select that is on screen: only the texts change, the selection and the focus stay.
+export function setStopAfterCosts(sel, costs) {
+  const text = new Map(F.stopAfterOptions({ charged: 0, chosen: null, costs, money }).options.map((o) => [o.value, o.text]));
+  for (const o of sel.options) if (text.has(o.value)) o.textContent = text.get(o.value);
 }
 
 // the selects of a charge side by side, one alone takes the whole width
@@ -50,7 +57,7 @@ export function chargerPanel(cp, c, opt) {
       h('div', {}, measured(kwh(x.energy_wh), 'live-kwh'), h('div', { class: 'sub' }, opt.owner(x))),
       h('div', { class: 'r' }, measured(x.power_w != null ? (x.power_w / 1000).toFixed(1) + ' kW' : '– kW', 'live-kw'), h('div', { class: 'sub', text: 'for ' + F.duration(F.powerSeconds(x, c, Date.now())) + ' h' }))));
     const pick = cur && opt.change && !asleep ? field('Maximum current', currentSelect({ highest: cur.highest, default: cur.default, chosen: cur.chosen }, (v) => opt.change({ max_current: v }))) : null;
-    const stop = opt.stopAfter ? field('Stop after', stopAfterSelect(x.energy_wh, x.stop_after_wh ?? null, opt.stopAfter)) : null;
+    const stop = opt.stopAfter ? field('Stop after', stopAfterSelect(x.energy_wh, x.stop_after_wh ?? null, opt.stopAfter, 'stop-after', cp.stop_after_costs)) : null;
     if (cur && opt.change && asleep) body.push(h('div', { class: 'row between', 'data-testid': 'paused' }, h('span', { text: 'Paused until ' + cur.schedule.from }),
       cur.schedule.enforced ? null : h('button', { class: 'btn small', 'data-testid': 'charge-now', text: 'Charge now', onclick: () => opt.change({ ignore_schedule: true }) })));
     body.push(selects(pick, stop));

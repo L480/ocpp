@@ -1,6 +1,7 @@
 <h1 align="center"><img src="web/logo.svg" width="36" height="36" align="absmiddle" alt=""> Plugkeeper</h1>
 
 <p align="center">
+<b>Share your wallbox. Know who charged and what it cost.</b><br>
 A lightweight backend for your wallbox. <b>Native OCPP 1.6</b>, no Modbus, no vendor API.<br>
 RFID cards, energy and current limits, charging schedules, a complete charging log, price history and a REST API. All in a single container.
 </p>
@@ -126,11 +127,11 @@ A private link lets someone start and stop charging from their phone, set the cu
 
 <br clear="both"><br>
 
-<picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/stop-after-dark.png"><img align="left" width="54%" src="docs/assets/stop-after-light.png" alt="The panel of a running charge with a maximum current and the energy to stop after, 20 kWh"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/stop-after-dark.png"><img align="left" width="54%" src="docs/assets/stop-after-light.png" alt="The panel of a running charge with a maximum current and the energy to stop after, 20 kWh, with the price of each amount in the list"></picture>
 
 ### Stop after 20 kWh
 
-Choose how much to charge and the session ends by itself. Set it when you start, change it while the car is charging, or let the person with the charging link decide. It works with any charger, even without *Smart Charging*.
+Choose how much to charge and the session ends by itself. Set it when you start, change it while the car is charging, or let the person with the charging link decide. The list shows the cost of each amount. It works with any charger, even without *Smart Charging*.
 
 <br clear="both"><br>
 
@@ -170,6 +171,7 @@ Once a month, everyone gets their statement by email, on the day you choose and 
 
 - **Works offline**: while the backend is down, chargers check cards against their own list, and later send everything they recorded with the original times. To turn this on, open *Settings → Charger*, then *OCPP configuration* in the **⋯ menu**, and click *Apply recommended*.
 - **Price history**: set the price per kWh as a default, per person or per card, in euros, Swiss francs, US dollars and other currencies. A new price applies from its start date, and older sessions keep theirs.
+- **Dynamic prices**: send prices from Tibber, evcc or any other source to the API, and every kWh is billed at the price in effect when it was charged ([docs/api.md](docs/api.md#dynamic-prices)).
 - **REST API**: everything the UI can do ([docs/api.md](docs/api.md)).
 - **Charging links**: they use a separate path, the only one that has to be reachable without your login ([docs/api.md](docs/api.md#charging-links)).
 - **Start hooks**: let another system start charging with a single HTTP call. Each token works for one card on one connector only ([docs/api.md](docs/api.md#start-hooks)).
@@ -232,6 +234,13 @@ The statement arrives as an HTML table, which you can customize with a Jinja2 te
 
 - The UI and API have **no login**, and `docker-compose.yml` exposes them to your entire network. To make them reachable from outside, put them behind your own access layer (SSO proxy, VPN) and publish the port as `127.0.0.1:8080:8080`, because Docker bypasses host firewalls like ufw. Anyone who can reach them can also send email through your SMTP account.
 - The charger port uses unencrypted `ws://`. Keep it on your LAN and never forward it to the internet. See [SECURITY.md](SECURITY.md) for the threat model.
+
+## Which one is right for you?
+
+- **Plugkeeper** if several people share a wallbox and you want to know who charged, how much, and what it cost. It takes care of cards, limits and statements for each person.
+- **[evcc](https://github.com/evcc-io/evcc)** if you want to charge from your own solar panels or when electricity is cheapest. It supports solar systems, home batteries and many cars. You can use both side by side, as long as evcc connects to the charger through something other than OCPP, such as Modbus. Most chargers talk to only one OCPP backend at a time.
+- **[OCPP for Home Assistant](https://github.com/lbbrhzn/ocpp)** if you want to monitor and control your charger in Home Assistant.
+- **[SteVe](https://github.com/steve-community/steve)** if you manage a large number of chargers or need older OCPP versions. It requires Java and a MySQL or MariaDB database.
 
 ## License
 

@@ -51,7 +51,8 @@ func (s *Store) version(ctx context.Context, q dbq, id int64, d Derived) (string
 		return "", err
 	}
 	var e4 int64 = -1
-	if x.PriceE4 != nil {
+	// the average of a running session moves with every reading, which must not fail an edit of its note
+	if x.PriceE4 != nil && !(x.State == "active" && x.PriceSource == "tariff") {
 		e4 = *x.PriceE4
 	}
 	return hashOf(d.Ver, fmt.Sprintf("%d|%s", e4, x.PriceSource)), nil

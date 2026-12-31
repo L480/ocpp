@@ -114,6 +114,8 @@ type linkView struct {
 	Ended    *linkSession   `json:"ended"` // the charge of this card that is over while its car is still on the cable
 	// what the running charge has, or what a start would get now; absent while busy or without Smart Charging
 	Current *store.Current `json:"current,omitempty"`
+	// what the whole charge costs if it stops at each amount of the stop-after list
+	StopAfterCosts *store.StopCosts `json:"stop_after_costs,omitempty"`
 }
 
 // stillPlugged tells whether the car of an ended charge is still on the cable: Finishing means just that, and some chargers
@@ -148,11 +150,15 @@ func (s *Server) linkStatus(w http.ResponseWriter, r *http.Request, c store.Card
 		}
 	}
 	smart := s.WB.SmartCharging(cp.ID, cp.Config)
+	pickedA := pickedCurrent(r, smart)
 	if running {
 		v.Session = &linkSession{x.EnergyWh, x.PowerW, x.DurationS, x.AmountCents, x.StopAfterWh}
 		if smart {
 			s.stamp(&x)
 			v.Current = x.Current
+		}
+		if j, err := s.St.CurrentJob(ctx, x.ID); err == nil {
+			v.StopAfterCosts, _ = s.St.RunningCosts(ctx, x, applyPicked(reaches(j.Rule, smart), pickedA))
 		}
 	} else {
 		if smart {
@@ -163,6 +169,11 @@ func (s *Server) linkStatus(w http.ResponseWriter, r *http.Request, c store.Card
 			}
 			cur := rule.View(s.St.Now(), s.St.Loc)
 			v.Current = &cur
+		}
+		if rule, err := s.St.RuleFor(ctx, cp.ID, c.UID); err == nil {
+			if sc, err := s.St.StartCosts(ctx, c, applyPicked(reaches(rule, smart), pickedA)); err == nil && len(sc.Items) > 0 {
+				v.StopAfterCosts = &sc
+			}
 		}
 		l, err := s.St.LastSession(ctx, cp.ID, 1)
 		if err != nil && err != store.ErrNotFound {
@@ -180,6 +191,26 @@ func (s *Server) linkStatus(w http.ResponseWriter, r *http.Request, c store.Card
 		v.Refused = a.Reason
 	}
 	writeJSON(w, http.StatusOK, v)
+}
+
+// pickedCurrent is the current the page has chosen; nothing without Smart Charging or when it is not a number.
+func pickedCurrent(r *http.Request, smart bool) *int64 {
+	n, err := strconv.ParseInt(r.URL.Query().Get("max_current"), 10, 64)
+	if err != nil || !smart {
+		return nil
+	}
+	return &n
+}
+
+// applyPicked puts the page's choice into the rule; a value that is not allowed (a maximum was lowered meanwhile) is ignored.
+func applyPicked(rule store.Rule, a *int64) store.Rule {
+	if a == nil {
+		return rule
+	}
+	if r, err := rule.Apply(store.CurrentChange{Chosen: store.Opt[int64]{Set: true, V: a}}); err == nil {
+		return r
+	}
+	return rule
 }
 
 var linkCodes = map[string]int{

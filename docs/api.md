@@ -44,8 +44,8 @@ curl 'http://127.0.0.1:8080/api/v1/sessions?card=04A1B2C3&from=2026-11-01&to=202
 
 `review_reasons` lists why a session needs review: `start_ts`, `stop_ts`, `estimated`, `negative`, `orphan`, `relative`, `extended`, `lower-stop`, `no-meter-start`, `no-meter-stop`, `late-energy`, `implausible` (more than 200 kWh in one session), `overlap` (the end is above the start of a later session that began at a higher reading, or the session starts below the frozen end of a billed session since the register last restarted; a confirmation cannot close it, cancel the statement or correct the numbers. Two sessions with the same start reading are an ordinary review). `changed-after-review` appears when facts changed after a review was confirmed. A session with missing or unordered values never has a closed review. `late_energy_wh` is the difference (can be negative) between what the statement billed and what the facts say now (kept for the case the statement is cancelled); `last_meter_wh` is the highest reading seen.
 
-Money is integer cents, energy integer Wh, prices integer 1/10000 of the currency. `amount_cents = round_half_up(energy_wh × price_e4 / 100000)` per session.
-A session without a price has `amount_cents: null`. The price is the one valid when the session **started**, looked up card → person → default.
+Money is integer cents, energy integer Wh, prices integer 1/10000 of the currency. With a fixed price `amount_cents = round_half_up(energy_wh × price_e4 / 100000)` per session.
+A session without a price has `amount_cents: null`. A fixed price is the one valid when the session **started**, looked up card → person → default. `price_source` says which one (`card`, `person`, `default`, `tariff` or, on a statement, `statement`). With a [dynamic price](#dynamic-prices), `price_e4` is the average price and `amount_cents` the total, rounded once.
 
 ## People, cards, prices
 
@@ -66,6 +66,45 @@ A session without a price has `amount_cents: null`. The price is the one valid w
 
 Old prices stay in the history, so changing the electricity provider only affects sessions that start from the new `valid_from`.
 Sessions on a statement keep their price forever.
+
+## Dynamic prices
+
+Use this if your electricity price changes during the day, for example with Tibber or aWATTar. Another system sends the prices to Plugkeeper, and every kWh is billed at the price in effect when it was charged. Plugkeeper doesn't fetch prices itself.
+
+* Card and person prices take precedence. For all other sessions, energy charged while a dynamic price is known is billed at that price, and the rest at the default price that was valid when the session started. If there is no default price either, the session has no price and can't be billed until you send the missing prices or set a default.
+* Plugkeeper uses the meter readings to work out when the energy was charged. If readings are missing because the backend was down, the energy is spread evenly over the gap.
+* `price_source` is `tariff`, `price_e4` is the average price and `amount_cents` the total, rounded once. Statements freeze both values, and statement emails show the average as well (`price_ct`).
+* You can send prices late or for the past: unbilled sessions are recalculated immediately. Sessions on a statement never change. If you cancel the statement, they are recalculated with the prices known at that point.
+* Send the final price per kWh, including all taxes and fees. Plugkeeper adds nothing.
+
+| | |
+|---|---|
+| `PUT /tariff` | `{"rates": [{"start": …, "end": …, "value": 0.2841}, …]}`, the same format as evcc's `GET /api/tariff/grid`. Returns `{"ok": true, "changed": 3, "until": "…"}` |
+| `GET /tariff?from=&to=` | `active`, `current` (the current rate or `null`), `until` (the end of the last known rate) and `rates`, starting with the current one or at `from`, up to `to`. You can send the response back with `PUT` |
+| `DELETE /tariff?from=` | Stops using dynamic prices. Removes all rates that start at `from` (default: now) or later and shortens the one in effect at that time. Earlier rates are kept for the sessions they belong to |
+
+* `value` is required: the price per kWh in the main unit of the currency (`0.2841` is 28.41 ct), from -10 to 1000 and stored with four decimals. Negative prices are allowed.
+* `start` and `end` are RFC 3339 times. `end` must be after `start`, by no more than 31 days. If you leave it out, the price lasts until the next one starts, and the last one lasts as long as the one before it. A single price needs an `end`.
+* You can send up to 1000 rates per call, in any order but without overlaps. Unknown fields are ignored.
+* New prices replace the stored ones for the same period, even if the intervals differ (hourly and quarter-hourly, for example). All other prices are kept. Sending the same prices again changes nothing and returns `"changed": 0`. Otherwise, each call adds one entry to the change log.
+* While dynamic prices are in use, the current one replaces the default price on the overview and in *People & cards*. If there is no price for the current time, the default price applies and the overview shows a warning (`tariff_missing` under `warnings` in `GET /overview`).
+
+Send the prices once an hour, for example with cron. With evcc:
+
+```sh
+curl -s http://evcc:7070/api/tariff/grid | curl -X PUT http://127.0.0.1:8080/api/v1/tariff -d @-
+```
+
+With Tibber, which only has start times:
+
+```sh
+curl -s https://api.tibber.com/v1-beta/gql -H "Authorization: Bearer $TIBBER_TOKEN" -H 'Content-Type: application/json' \
+  -d '{"query":"{viewer{homes{currentSubscription{priceInfo(resolution:QUARTER_HOURLY){today{startsAt total} tomorrow{startsAt total}}}}}}"}' |
+  jq '{rates: [.data.viewer.homes[0].currentSubscription.priceInfo | .today[], .tomorrow[] | {start: .startsAt, value: .total}]}' |
+  curl -X PUT http://127.0.0.1:8080/api/v1/tariff -d @-
+```
+
+Tibber's `total` covers energy and taxes. If it doesn't include your grid fees, add them in the filter, for example `value: (.total + 0.09)`.
 
 ## Statements
 
@@ -116,6 +155,7 @@ The session keeps running with the new value. This lets your home automation fol
 * The answer is `{"ok": true, "current": {...}}`. `current` contains `limit` (what the car may draw now, `0` while paused, `null` without a limit), `chosen`, `default`, `highest`, `schedule`, `ignore_schedule`, `changes_at` (when the schedule starts or ends next) and `state`: `pending` (not yet confirmed by the charger), `applied`, `rejected`, `not_supported` or `mismatch` (accepted, but the charger reports a higher limit), and `reported` (the limit the charger says it applies, `null` if unknown).
   You also find it on the running session in `GET /charge-points`, `GET /overview` and `GET /sessions/{id}`.
 * `409` with the reason: no session is running, or the charger is offline, does not support current limits or rejected the value. `400`: the value is not allowed.
+* Avoid pausing and resuming every few minutes. Frequent switching wears out the charger's contactor, and some cars stop responding after too many pauses.
 
 If the charger reports current and voltage per phase, `GET /sessions/{id}` has the last reading in `phases` (`phase`, `current_ma`, `voltage_mv`), and each entry of `meter_values` has `current_ma` and `voltage_mv` for L1 to L3.
 
@@ -129,6 +169,12 @@ The backend stops the running session with the first meter reading at or above t
 
 * `stop_after_wh`: 100 to 200000 Wh, `null` removes it. Leave it out and you get a `400`. A value not above what the session has already charged is a `400` too. `connector` and `session_id` work as for `stop`. `current` does not take it.
 * It is `stop_after_wh` on a running session in `GET /charge-points`, `GET /overview` and in the detail of any session that had one.
+
+In the UI, the list shows the total cost next to each amount. The API returns the same figures:
+
+* `stop_after_costs` is part of every charger with a running session in `GET /overview`, `GET /charge-points` and `GET /charge-points/{id}`: `{"approx": true, "items": [{"energy_wh": 20000, "amount_cents": 496}, …]}`. Each item is the cost of the **entire** session if it stops at that amount, including the energy charged so far. The list covers 5 to 100 kWh in steps of 5, starting above the energy already charged, plus the session's own `stop_after_wh`. Amounts without a known price are left out. If no price is known at all, the object is missing.
+* `GET /charge-points/{id}/costs?card_id=1&max_current=10&ignore_schedule=true` returns the same for a session that would start now with this card. `max_current` and `ignore_schedule` are optional and validated as for `start`. If no price is known, the response is `{"approx": false, "items": []}`.
+* With a fixed price, the amounts are exact (`approx: false`). With a [dynamic price](#dynamic-prices), the remaining cost is a forecast. It assumes that the car keeps charging at its current power (otherwise the card's usual power, or 11 kW) and takes the current limit and the schedule into account. If the price for a certain time isn't known yet, the forecast uses the price at the same time the day before, or else the default price.
 
 ### Check the limit and out of service
 
@@ -187,7 +233,7 @@ The page uses these calls, with `Authorization: Bearer <token>`. Only `start`, `
 
 | | |
 |---|---|
-| `GET /charge/status` | `charger`, `person` (whose card it is, empty while `busy`), `card`, `online`, `status`, `since`, `session` (`energy_wh`, `power_w`, `duration_s`, `amount_cents`, and `stop_after_wh` if set) of this card, `ended` (the same for its charge that is over, until the charger reports that the car is gone), `busy` (another card charges, no details), `refused` (why the card cannot start), `wait_s` (the charger's `ConnectionTimeOut`), `currency`, `current` ([as above](#change-the-current), for the running session or for one started now; missing while `busy` or if the charger does not support Smart Charging) |
+| `GET /charge/status` | `charger`, `person` (whose card it is, empty while `busy`), `card`, `online`, `status`, `since`, `session` (`energy_wh`, `power_w`, `duration_s`, `amount_cents`, and `stop_after_wh` if set) of this card, `ended` (the same for its charge that is over, until the charger reports that the car is gone), `busy` (another card charges, no details), `refused` (why the card cannot start), `wait_s` (the charger's `ConnectionTimeOut`), `currency`, `current` ([as above](#change-the-current), for the running session or for one started now; missing while `busy` or if the charger does not support Smart Charging), `stop_after_costs` ([as above](#stop-after-x-kwh), for the running charge or a start now; missing while `busy` or without a price). The query `max_current=10` is the current the page has picked: the prices are for it. A value that isn't allowed is ignored |
 | `POST /charge/start` | Optional body `{"max_current": 10, "ignore_schedule": true, "stop_after_wh": 20000}`. `200 started` or `already_started`, `400 invalid`, `409 busy`, `card_refused` or `rejected`, `429 wait` (3 s after a command, 30 s after a start), `503 offline` |
 | `POST /charge/current` | Body `{"max_current": 8}` (`null` returns to the default), `{"ignore_schedule": true}` or both. `200 changed`, `400 invalid`, `409 not_running` or `rejected`, `429 wait`, `503 offline` |
 | `POST /charge/stop-after` | Body `{"stop_after_wh": 20000}` (`null` removes it, the field is required). `200 changed`, `400 invalid`, `409 not_running`. Not slowed down: it only stores a value |

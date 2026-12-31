@@ -84,6 +84,7 @@ type Derived struct {
 	OverlapNote                 string // which neighbour is in the way
 	FP                          string // hash of the facts, the boundary where it limits this session, and the owner: a confirmed review holds only while it is unchanged
 	Ver                         string // FP plus corrections: what the operator saw
+	off                         int64  // added to the readings of a charger that counts per transaction
 }
 
 const tolerance = 100
@@ -209,7 +210,7 @@ func derive(f Facts) Derived {
 		}
 		return v
 	}
-	d := Derived{Start: f.Start, Last: top2, LastAt: lastAt, Person: f.Person, Note: f.Corr.Note, MeterStart: ms}
+	d := Derived{Start: f.Start, Last: top2, LastAt: lastAt, Person: f.Person, Note: f.Corr.Note, MeterStart: ms, off: off}
 	if f.Corr.SetPerson {
 		d.Person = f.Corr.Person
 	}

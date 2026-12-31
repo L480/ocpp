@@ -136,8 +136,10 @@ const emailExtra = {
 };
 
 export async function render(root, args, extra = emailExtra) {
-  const draw = (user = true) => redraw(root, 'page', user, () => Promise.all([get('/people'), get('/cards'), get('/rejected-tags'), get('/people?archived=1'), get('/prices?scope=default&ref=0')]), ([people, cards, rejected, all, defaults]) => {
+  const draw = (user = true) => redraw(root, 'page', user, () => Promise.all([get('/people'), get('/cards'), get('/rejected-tags'), get('/people?archived=1'), get('/prices?scope=default&ref=0'), get('/tariff')]), ([people, cards, rejected, all, defaults, tariff]) => {
     const def = currentPrice(defaults)?.price_e4;
+    const dyn = tariff.active && tariff.current ? tariff.current.price_e4 : null; // a dynamic price replaces the default one while a rate applies
+    const inherited = dyn != null ? { text: 'the dynamic price', price_e4: dyn } : { text: 'the default price', price_e4: def ?? null };
     const archived = all.filter((p) => p.archived_at);
     const newName = h('input', { placeholder: 'Name of a new person', 'aria-label': 'Name of a new person', maxlength: 80, 'data-testid': 'new-person-name', 'data-keep': 'new-person-name' });
     const addPerson = async () => {
@@ -150,10 +152,10 @@ export async function render(root, args, extra = emailExtra) {
             h('span', { class: 'row' },
               people.length ? h('button', { class: 'btn small', 'data-testid': 'assign', text: 'Assign', onclick: () => assignDialog(t, people, draw) }) : 'Add a person first',
               h('button', { class: 'btn small', text: 'Dismiss', onclick: async () => { if (await act(() => del('/rejected-tags/' + encodeURIComponent(t.uid)))) draw(); } }))))))) : null,
-      people.length ? people.map((p) => personCard(p, cards.filter((c) => c.person_id === p.id), people, draw, extra, def)) : h('div', { class: 'card' }, empty('No people yet.'))];
+      people.length ? people.map((p) => personCard(p, cards.filter((c) => c.person_id === p.id), people, draw, extra, inherited)) : h('div', { class: 'card' }, empty('No people yet.'))];
     const add = h('div', { class: 'row add-person' }, newName, h('button', { class: 'btn primary', 'data-testid': 'add-person', text: 'Add person', onclick: addPerson }));
-    const price = h('p', { class: 'sub' }, def != null ? 'Default price ' + perKwh(def) : 'No default price set', ' ',
-      h('a', { href: '#/settings/prices', text: def != null ? 'Change' : 'Set price' }));
+    const price = h('p', { class: 'sub', 'data-testid': 'price-line' }, dyn != null ? 'Dynamic price ' + perKwh(dyn) + ' right now' : def != null ? 'Default price ' + perKwh(def) : 'No default price set', ' ',
+      h('a', { href: '#/settings/prices', text: dyn != null ? 'Show' : def != null ? 'Change' : 'Set price' }));
     const archivedCard = archived.length ? h('div', { class: 'card' }, h('h2', { text: 'Archived' }), h('div', { class: 'list' }, archived.map((p) => h('div', { class: 'item' }, h('span', { class: 't', text: p.name }),
         h('span', { class: 's' }, h('span', { class: 'row' },
           h('button', { class: 'btn small', text: 'Unarchive', 'data-testid': 'unarchive', onclick: async () => { if (await act(() => patch('/people/' + p.id, { archived: false }), 'Restored')) draw(); } }),
@@ -163,8 +165,7 @@ export async function render(root, args, extra = emailExtra) {
   await draw();
 }
 
-function personCard(p, cards, people, reload, extra, def) {
-  const dflt = { text: 'the default price', price_e4: def ?? null };
+function personCard(p, cards, people, reload, extra, dflt) {
   const viaPerson = p.price_e4 != null ? { text: `the price of ${p.name}`, price_e4: p.price_e4 } : dflt;
   return h('div', { class: 'card', 'data-testid': 'person-' + p.name },
     h('div', { class: 'row identity' },

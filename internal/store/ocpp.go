@@ -332,13 +332,17 @@ func (s *Store) derive1(ctx context.Context, tx *sql.Tx, id int64) (Derived, err
 		return d, err
 	}
 	now := s.Now()
+	tw, tc, ts4, err := tariffOf(ctx, tx, f, d)
+	if err != nil {
+		return d, err
+	}
 	changed := c.changed
 	if d.State != c.state || nts2(d.End) != c.stop || d.Energy != c.energy {
 		changed = ts(now)
 	}
 	_, err = tx.ExecContext(ctx, `UPDATE sessions SET state=?,started_at=?,stopped_at=?,meter_start_wh=?,meter_stop_wh=?,last_meter_wh=?,last_meter_at=?,power_w=?,stop_reason=?,stop_uid=?,
-		review=?,note=?,energy_wh=?,raw_wh=?,person_id=?,owner_id=?,ignored=?,changed_at=? WHERE id=?`,
-		d.State, ts(d.Start), nts(d.End), d.MeterStart, d.MeterStop, d.Last, nts(d.LastAt), d.PowerW, d.Reason, d.StopUID, d.Review, d.Note, d.Energy, d.Raw, d.Person, c.owner, d.Ignored, changed, id)
+		review=?,note=?,energy_wh=?,raw_wh=?,person_id=?,owner_id=?,ignored=?,changed_at=?,tariff_wh=?,tariff_cost=?,tariff_start_e4=? WHERE id=?`,
+		d.State, ts(d.Start), nts(d.End), d.MeterStart, d.MeterStop, d.Last, nts(d.LastAt), d.PowerW, d.Reason, d.StopUID, d.Review, d.Note, d.Energy, d.Raw, d.Person, c.owner, d.Ignored, changed, tw, tc, ts4, id)
 	return d, err
 }
 

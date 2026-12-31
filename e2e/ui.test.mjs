@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { createGuard } from '../web/guard.mjs';
-import { currentRule, currentOptions, pausedBySchedule, phaseRows, scheduleText, formDiff, sessionPatch, signedKwh, isLocalMidnight, chargerURL, statusText, powerSeconds, chargingSeconds, stopAfterOptions } from '../web/format.mjs';
+import { amount, ct, currentRule, currentOptions, pausedBySchedule, phaseRows, scheduleText, formDiff, sessionPatch, signedKwh, isLocalMidnight, chargerURL, statusText, powerSeconds, chargingSeconds, stopAfterOptions } from '../web/format.mjs';
 
 test('a redraw of a page the user left is dropped', () => {
   const g = createGuard();
@@ -275,6 +275,27 @@ test('the stop after select offers 5 to 100 kWh above what is charged and keeps 
   assert.equal(low.options[1].text, '20 kWh');
   assert.equal(stopAfterOptions({ charged: 0, chosen: 200000 }).options.at(-1).text, '200 kWh');
   assert.equal(stopAfterOptions({ chosen: 100 }).options[1].text, '0.10 kWh');
+});
+
+test('the stop after select shows what the whole charge costs, approximately when it is a forecast', () => {
+  const money = (c) => (c < 0 ? '-' : '') + (Math.abs(c) / 100).toFixed(2) + ' €';
+  const costs = { approx: false, items: [{ energy_wh: 5000, amount_cents: 124 }, { energy_wh: 20000, amount_cents: 496 }, { energy_wh: 12500, amount_cents: -3 }] };
+  const exact = stopAfterOptions({ charged: 0, chosen: 12500, costs, money });
+  assert.deepEqual(exact.options.map((o) => o.text).slice(0, 5), ['No limit', '5 kWh (1.24 €)', '10 kWh', '12.50 kWh (-0.03 €)', '15 kWh']);
+  assert.equal(exact.options.find((o) => o.value === '20000').text, '20 kWh (4.96 €)');
+  const approx = stopAfterOptions({ charged: 0, costs: { ...costs, approx: true }, money });
+  assert.equal(approx.options[1].text, '5 kWh (≈ 1.24 €)');
+  assert.equal(approx.options[2].text, '10 kWh', 'an amount without an item has no price');
+  assert.equal(approx.options[0].text, 'No limit');
+  assert.equal(stopAfterOptions({ costs: { approx: false, items: [] }, money }).options[1].text, '5 kWh');
+  assert.equal(stopAfterOptions({ costs: null }).options[1].text, '5 kWh');
+});
+
+test('negative amounts and prices keep their sign and two decimals', () => {
+  assert.equal(amount(-5), '-0.05');
+  assert.equal(amount(-1234), '-12.34');
+  assert.equal(ct(-500), '-5.00');
+  assert.equal(ct(2841), '28.41');
 });
 
 test('an unavailable charger reads out of service, a mismatch is not a pause by the schedule', () => {
