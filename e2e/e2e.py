@@ -911,9 +911,16 @@ def run(pw, kind, tag, vp):
             oshot("idle")
             wb("/plug")
             expect(o.get_by_test_id("charge")).to_contain_text("Car plugged in")
+            held = []  # the start is held back until both are checked, or a quick charger is faster
+            o.route("**/charge/start", held.append)
             o.get_by_test_id("start").click()
             expect(o.get_by_test_id("start")).to_be_disabled()
             expect(o.get_by_test_id("charge").locator(".chip")).to_have_count(0)
+            for _ in range(50):
+                if held: break
+                o.wait_for_timeout(100)
+            held[0].continue_()
+            o.unroute("**/charge/start")
             expect(o.get_by_test_id("live-kwh")).to_be_visible(timeout=15000)
             x = until(lambda: [y for y in sessions_of(dig["uid"])["items"] if y["state"] == "active"], "session of the link")[0]
             assert x["person_name"] == name, x
