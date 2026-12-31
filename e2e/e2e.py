@@ -1390,7 +1390,7 @@ def run(pw, kind, tag, vp):
             # remove it
             go("settings/prices")
             pg.get_by_test_id("tariff-remove").click()
-            expect(pg.get_by_test_id("dialog")).to_contain_text("The default price applies from now on. Prices up to now stay with their sessions.")
+            expect(pg.get_by_test_id("dialog")).to_contain_text("From now on, the default price applies. Energy charged until now keeps its dynamic price.")
             pg.get_by_test_id("dlg-ok").click()
             expect(pg.get_by_test_id("tariff")).to_have_count(0)
             assert not api("GET", "/tariff")["active"]

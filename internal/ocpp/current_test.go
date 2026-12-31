@@ -242,22 +242,24 @@ func TestProfileAfterStartTransactionAnswer(t *testing.T) {
 		t.Fatal(p.P.Schedule.Start)
 	}
 	// the answer to StartTransaction went out before the profile
-	lg, _ := r.st.Log(bg, "WB1", "", 100)
 	posStart, posSet := -1, -1
-	for i, e := range lg { // newest first
-		if e.Dir == "out" && e.Action == "StartTransaction" {
-			posStart = i
+	r.until("both messages are not in the log", func() bool {
+		lg, _ := r.st.Log(bg, "WB1", "", 100)
+		posStart, posSet = -1, -1
+		for i, e := range lg { // newest first
+			if e.Dir == "out" && e.Action == "StartTransaction" {
+				posStart = i
+			}
+			if e.Dir == "out" && e.Action == "SetChargingProfile" {
+				posSet = i
+			}
 		}
-		if e.Dir == "out" && e.Action == "SetChargingProfile" {
-			posSet = i
-		}
-	}
-	if posStart < 0 || posSet < 0 || posSet > posStart {
+		return posStart >= 0 && posSet >= 0
+	})
+	if posSet > posStart {
 		t.Fatalf("order: answer at %d, profile at %d (newest first)", posStart, posSet)
 	}
-	if st := r.srv.CurrentState("WB1", id); st != "applied" {
-		t.Fatal(st)
-	}
+	r.until("the profile is not applied", func() bool { return r.srv.CurrentState("WB1", id) == "applied" })
 	r.sweep() // nothing changed: nothing is sent
 	if r.nSets() != 1 {
 		t.Fatalf("%d profiles", r.nSets())

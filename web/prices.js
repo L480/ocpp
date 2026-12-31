@@ -24,12 +24,12 @@ const until = (iso) => (F.dateOnly(iso, app.tz) === F.dateOnly(new Date().toISOS
 function drawTariff(box) {
   const draw = () => redraw(box, 'prices-tariff', true, () => get('/tariff'), (t) => !t.active ? null : h('div', { class: 'card', 'data-testid': 'tariff' },
     h('h2', { text: 'Dynamic price' }),
-    h('p', { class: 'sub', text: 'Sent by another system through the API. Replaces the default price; custom prices of people and cards still apply.' }),
+    h('p', { class: 'sub', text: 'Sent by another system through the API. It replaces the default price, but custom prices for people and cards still apply.' }),
     t.current ? h('div', { class: 'row' }, measured(perKwh(t.current.price_e4), 'tariff-now'),
       h('span', { class: 'sub', 'data-testid': 'tariff-until' }, `until ${until(t.current.end)}` + (t.until ? ` · prices known until ${F.datetime(t.until, app.tz)}` : '')))
-      : h('p', { 'data-testid': 'tariff-none', text: 'No price for right now. The default price applies.' }),
+      : h('p', { 'data-testid': 'tariff-none', text: 'There is no price for the current time, so the default price applies.' }),
     h('div', { class: 'row end' }, h('button', { class: 'btn danger', 'data-testid': 'tariff-remove', text: 'Remove', onclick: async () => {
-      if (await confirmBox('Remove the dynamic price?', 'The default price applies from now on. Prices up to now stay with their sessions.', 'Remove', true, async () => { await del('/tariff'); toast('Removed'); })) draw();
+      if (await confirmBox('Remove the dynamic price?', 'From now on, the default price applies. Energy charged until now keeps its dynamic price.', 'Remove', true, async () => { await del('/tariff'); toast('Removed'); })) draw();
     } }))));
   return draw();
 }
