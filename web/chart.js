@@ -124,14 +124,16 @@ export function powerChart(points, tz) {
   }
   const d = pts.map((p, i) => `${i ? 'L' : 'M'}${x(Date.parse(p.ts)).toFixed(1)},${y(p.power_w / 1000).toFixed(1)}`).join('');
   svg.append(el('path', { class: 'area', d: `${d}L${x(t1)},${y(0)}L${x(t0)},${y(0)}Z` }), el('path', { class: 'line', d }));
-  const hhmm = (t) => F.datetime(new Date(t).toISOString(), tz).slice(11);
-  svg.append(el('text', { class: 'ax', x: L, y: H - 7 }, hhmm(t0)), el('text', { class: 'ax', x: W - R, y: H - 7, 'text-anchor': 'end' }, hhmm(t1)), el('text', { class: 'ax', x: L, y: T + 2 }, 'kW'));
+  const iso = (t) => new Date(t).toISOString();
+  const from = F.dateOnly(iso(t0), tz) === F.dateOnly(iso(t1), tz) ? 11 : 0; // the date too when the charge runs past midnight
+  const at = (t) => F.datetime(iso(t), tz).slice(from);
+  svg.append(el('text', { class: 'ax', x: L, y: H - 7 }, at(t0)), el('text', { class: 'ax', x: W - R, y: H - 7, 'text-anchor': 'end' }, at(t1)), el('text', { class: 'ax', x: L, y: T + 2 }, 'kW'));
   const hit = el('rect', { x: L, y: T, width: W - L - R, height: H - T - B, fill: 'transparent' });
   hit.addEventListener('pointermove', (ev) => {
     const r = svg.getBoundingClientRect();
     const t = t0 + ((ev.clientX - r.left) / r.width * W - L) / (W - L - R) * span;
     const p = pts.reduce((a, b) => (Math.abs(Date.parse(b.ts) - t) < Math.abs(Date.parse(a.ts) - t) ? b : a));
-    showTip(ev, [hhmm(Date.parse(p.ts)), `${(p.power_w / 1000).toFixed(1)} kW`, kwh(p.energy_wh)]);
+    showTip(ev, [at(Date.parse(p.ts)), `${(p.power_w / 1000).toFixed(1)} kW`, kwh(p.energy_wh)]);
   });
   hit.addEventListener('pointerleave', hideTip);
   svg.append(hit);

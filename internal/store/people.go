@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 type Person struct {
@@ -21,7 +22,8 @@ type Person struct {
 	MonthlyLimitWh *int64     `json:"monthly_limit_wh"`
 	Email          string     `json:"email"`
 	MonthlyEmail   bool       `json:"monthly_email"`
-	RecordOnly     bool       `json:"record_only"` // statements are proof, for an employer for example, and ask for no payment
+	RecordOnly     bool       `json:"record_only"`       // statements are proof, for an employer for example, and ask for no payment
+	Details        string     `json:"statement_details"` // printed below the name on new statements
 	ArchivedAt     *time.Time `json:"archived_at"`
 	CreatedAt      time.Time  `json:"created_at"`
 	PriceE4        *int64     `json:"price_e4"`
@@ -88,7 +90,7 @@ func (s *Store) ListPeople(ctx context.Context, archived bool) ([]Person, error)
 	if err != nil {
 		return nil, err
 	}
-	q := `SELECT id,name,note,active,monthly_limit_wh,email,monthly_email,record_only,archived_at,created_at,NOT ` + personUsed + ` FROM people`
+	q := `SELECT id,name,note,active,monthly_limit_wh,email,monthly_email,record_only,statement_details,archived_at,created_at,NOT ` + personUsed + ` FROM people`
 	if !archived {
 		q += ` WHERE archived_at IS NULL`
 	}
@@ -96,7 +98,7 @@ func (s *Store) ListPeople(ctx context.Context, archived bool) ([]Person, error)
 		var lim sql.NullInt64
 		var arch sql.NullString
 		var cr string
-		err = r.Scan(&p.ID, &p.Name, &p.Note, &p.Active, &lim, &p.Email, &p.MonthlyEmail, &p.RecordOnly, &arch, &cr, &p.Deletable)
+		err = r.Scan(&p.ID, &p.Name, &p.Note, &p.Active, &lim, &p.Email, &p.MonthlyEmail, &p.RecordOnly, &p.Details, &arch, &cr, &p.Deletable)
 		p.MonthlyLimitWh, p.ArchivedAt, p.CreatedAt = nullInt(lim), ptp(arch), pt(cr)
 		_, p.PriceE4 = pb.lookup("person", p.ID, s.Now())
 		return
@@ -118,6 +120,7 @@ type PersonIn struct {
 	Email          string `json:"email"`
 	MonthlyEmail   bool   `json:"monthly_email"`
 	RecordOnly     bool   `json:"record_only"`
+	Details        string `json:"statement_details"`
 }
 
 func cleanEmail(e string) (string, error) {
@@ -128,10 +131,26 @@ func cleanEmail(e string) (string, error) {
 	return e, nil
 }
 
+// cleanDetails keeps the line breaks. The limits keep the head of a statement to a few lines.
+func cleanDetails(v string) (string, error) {
+	lines := strings.Split(strings.TrimSpace(strings.ReplaceAll(v, "\r\n", "\n")), "\n")
+	for i := range lines {
+		lines[i] = strings.TrimSpace(lines[i])
+	}
+	v = strings.Join(lines, "\n")
+	if len(lines) > 5 || utf8.RuneCountInString(v) > 300 {
+		return "", Bad("Details on statements can have up to 300 characters and 5 lines")
+	}
+	return v, nil
+}
+
 func (s *Store) CreatePerson(ctx context.Context, in PersonIn) (int64, error) {
 	in.Name = strings.TrimSpace(in.Name)
 	var err error
 	if in.Email, err = cleanEmail(in.Email); err != nil {
+		return 0, err
+	}
+	if in.Details, err = cleanDetails(in.Details); err != nil {
 		return 0, err
 	}
 	switch {
@@ -143,9 +162,9 @@ func (s *Store) CreatePerson(ctx context.Context, in PersonIn) (int64, error) {
 	var id int64
 	err = s.tx(ctx, func(tx *sql.Tx) error {
 		// the id of a deleted person is never given out again: the change log, events and emails still name it
-		r, err := tx.ExecContext(ctx, `INSERT INTO people(id,name,note,monthly_limit_wh,email,monthly_email,record_only,created_at) VALUES(
-			1+MAX((SELECT COALESCE(MAX(id),0) FROM people),(SELECT COALESCE(MAX(CAST(entity_id AS INTEGER)),0) FROM changes WHERE entity='person')),?,?,?,?,?,?,?)`,
-			in.Name, in.Note, in.MonthlyLimitWh, in.Email, in.MonthlyEmail, in.RecordOnly, ts(s.Now()))
+		r, err := tx.ExecContext(ctx, `INSERT INTO people(id,name,note,monthly_limit_wh,email,monthly_email,record_only,statement_details,created_at) VALUES(
+			1+MAX((SELECT COALESCE(MAX(id),0) FROM people),(SELECT COALESCE(MAX(CAST(entity_id AS INTEGER)),0) FROM changes WHERE entity='person')),?,?,?,?,?,?,?,?)`,
+			in.Name, in.Note, in.MonthlyLimitWh, in.Email, in.MonthlyEmail, in.RecordOnly, in.Details, ts(s.Now()))
 		if err != nil {
 			return err
 		}
@@ -166,6 +185,7 @@ type PersonPatch struct {
 	Email          *string    `json:"email"`
 	MonthlyEmail   *bool      `json:"monthly_email"`
 	RecordOnly     *bool      `json:"record_only"`
+	Details        *string    `json:"statement_details"`
 	Archived       *bool      `json:"archived"`
 }
 
@@ -207,6 +227,13 @@ func (s *Store) UpdatePerson(ctx context.Context, id int64, p PersonPatch) error
 		}
 		if p.RecordOnly != nil {
 			set("record_only", *p.RecordOnly)
+		}
+		if p.Details != nil {
+			d, err := cleanDetails(*p.Details)
+			if err != nil {
+				return err
+			}
+			set("statement_details", d)
 		}
 		if r.err != nil {
 			return r.err

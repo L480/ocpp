@@ -157,3 +157,63 @@ func TestPaymentBlock(t *testing.T) {
 		t.Fatalf("%d pages", n)
 	}
 }
+
+func TestPastMidnightAndDetails(t *testing.T) {
+	compress = false
+	defer func() { compress = true }()
+	in := input(t)
+	// the sample has one session past midnight; without it the note goes away
+	overnight := render(t, in)
+	stop := in.Statement.Items[1].StartedAt.Add(time.Hour)
+	in.Statement.Items[1].StoppedAt = &stop
+	sameDay := render(t, in)
+	if len(sameDay) >= len(overnight) {
+		t.Fatalf("no note about midnight: %d and %d bytes", len(overnight), len(sameDay))
+	}
+	in.Statement.Details = "Employee 4711\nMusterstraße 1\n12345 Musterstadt 🚗"
+	details := render(t, in)
+	if pages(details) != 1 || len(details) <= len(sameDay) {
+		t.Fatalf("%d pages, %d and %d bytes", pages(details), len(details), len(sameDay))
+	}
+	// the most that can be entered still fits, also as one word
+	for _, d := range []string{strings.Repeat("W", 300), strings.Repeat("Wort ", 60), strings.Repeat("x\n", 4) + "x"} {
+		in.Statement.Details = d
+		if n := pages(render(t, in)); n != 1 {
+			t.Fatalf("%d pages", n)
+		}
+	}
+}
+
+// The font has digits of different widths, so a time that fits says nothing about the next one.
+func TestTimesAndUsualNamesAreNotCut(t *testing.T) {
+	compress = false
+	defer func() { compress = true }()
+	const cut = "\x20\x26" // "…" in UTF-16
+	in := input(t)
+	base := in.Statement.Items[0]
+	base.CardLabel = "VW ID.4, M-AB 1234"
+	fill := func() Input {
+		x := in
+		x.Statement.Items = nil
+		for i := 0; i < 500; i++ {
+			it := base
+			it.StartedAt = base.StartedAt.Add(time.Duration(i) * (31*time.Hour + 17*time.Minute))
+			e := it.StartedAt.Add(9*time.Hour + 21*time.Minute)
+			it.StoppedAt = &e
+			m, n := int64(123456789), int64(123476768)
+			it.MeterStartWh, it.MeterStopWh, it.EnergyWh, it.AmountCents, it.PriceE4 = &m, &n, 200080, 200088, -20080
+			if i%2 == 1 {
+				it.CPName = "Carport"
+			}
+			x.Statement.Items = append(x.Statement.Items, it)
+		}
+		return x
+	}
+	if b := render(t, fill()); bytes.Contains(b, []byte(cut)) {
+		t.Error("something is cut")
+	}
+	base.CardLabel = strings.Repeat("Sehr langer Name ", 30)
+	if b := render(t, fill()); !bytes.Contains(b, []byte(cut)) {
+		t.Error("a cut is not recognised, so this test proves nothing")
+	}
+}

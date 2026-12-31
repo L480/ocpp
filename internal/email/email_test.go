@@ -78,7 +78,7 @@ func TestDefaultStatementTemplate(t *testing.T) {
 		t.Fatal("images or scripts in the default")
 	}
 	text := PlainText(html)
-	for _, want := range []string{"November 2026", "16.54 €", "2026-11-03 | 17:40–19:40 | Blue fob | 18.42 kWh | 34.36 | 6.33 €", "Total | | | 49.57 kWh"} {
+	for _, want := range []string{"November 2026", "16.54 €", "2026-11-03 | 17:40 – 19:40 | Blue fob | 18.42 kWh | 34.36 | 6.33 €", "2026-11-12 | 22:40 – 2026-11-13 06:12 | Blue fob", "Total | | | 49.57 kWh"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("plain text lacks %q:\n%s", want, text)
 		}

@@ -39,8 +39,8 @@ Errors are shown with their line number, and a template that does not render can
 {% if skipped_sessions %}{{ skipped_sessions }} sessions are not included yet{% endif %}
 ```
 
-Variables: `person.name`, `person.email`, `statement.{number,total,energy_kwh,session_count,period,period_start,period_end,created_at,paid,record_only}`,
-`month`, `month_iso`, `skipped_sessions`, `payment` ([only with a QR code](#payment-qr-code)), `currency.{code,unit}` (`EUR`, `ct/kWh`), and `sessions` with `date`, `start`, `end`, `duration`, `energy_kwh`, `price_ct` (the average with a [dynamic price](api.md#dynamic-prices)), `amount`, `card`, `charge_point`.
+Variables: `person.name`, `person.email`, `person.details`, `statement.{number,total,energy_kwh,session_count,period,period_start,period_end,created_at,paid,record_only}`,
+`month`, `month_iso`, `skipped_sessions`, `payment` ([only with a QR code](#payment-qr-code)), `currency.{code,unit}` (`EUR`, `ct/kWh`), and `sessions` with `date`, `start`, `end` (only the time, or date and time if the session ended on another day), `duration`, `energy_kwh`, `price_ct` (the average with a [dynamic price](api.md#dynamic-prices)), `amount`, `card`, `charge_point`.
 `statement.period` names the months the sessions are in (`February 2026`, `January – February 2026`); `month` is only the month of the period end.
 The default text says a paid statement is paid and shows no amount due. If payment changes between rendering and queueing an email or saving a retry, the worker renders it again before sending. An email that is still waiting (queued, failed or unknown) is rendered again when it is sent or retried after the statement was marked paid or unpaid; one that is being sent right now may go out as it is. Sessions left out are described as earlier sessions up to the cut-off date.
 Money is in **cents** (`6.33 €` = `633`), use the `money` filter, it follows the currency under *Settings → Prices*. Filters: `money`, `kwh`, `date`, `datetime`, `tojson`.
@@ -58,6 +58,8 @@ Check the delivery log under *Billing → Sent emails*, then *Retry* or *Dismiss
 *Attach the statement as a PDF* in the schedule card adds the statement as a PDF to every statement email, scheduled or manual, and the test email gets a sample.
 The PDF is generated when the email is sent, so a retry leaves out the payment details if the statement has been paid in the meantime. The PDF never says whether a statement is open or paid, but a cancelled one is marked as cancelled. If the PDF can't be created, the delivery log shows the reason and the email is not sent.
 The log shows *with PDF*. The same PDF is under *Download PDF* on a statement.
+
+*Details on statements* (*People & cards → Edit* in the **⋯ menu** of the person) adds up to five lines below the name, for example an employee number or an address. A statement keeps the details it was created with. To change them, cancel it and create a new one.
 
 ## Payment QR code
 

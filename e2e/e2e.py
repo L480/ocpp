@@ -397,6 +397,61 @@ def run(pw, kind, tag, vp):
         expect(pg.get_by_test_id("payment-edit")).to_contain_text("Add bank details")
         assert api("GET", "/payment")["iban"] == ""
 
+    @step(f"{kind}: a session past midnight, details on statements")
+    def overnight():
+        pid = [p for p in api("GET", "/people") if p["name"] == name][0]["id"]
+        go("people")
+        card = pg.get_by_test_id(f"person-{name}")
+        card.get_by_test_id("menu").first.click()
+        card.get_by_test_id("edit-person").click()
+        pg.get_by_test_id("pe-details").fill("1\n2\n3\n4\n5\n6")
+        pg.get_by_test_id("dlg-ok").click()
+        expect(pg.get_by_test_id("dialog")).to_contain_text("5 lines")
+        pg.get_by_test_id("pe-details").fill("Employee 4711\nMusterstraße 1, 12345 Musterstadt")
+        shot("person-details")
+        pg.get_by_test_id("dlg-ok").click()
+        expect(pg.get_by_test_id("dialog")).to_have_count(0)
+        st = api("POST", "/statements", {"person_id": pid, "end_date": today()})
+        sid = st["items"][0]["session_id"]
+        start, stop = "2026-11-12T21:40:00Z", "2026-11-13T05:12:00Z"
+
+        def moved(end):
+            def handler(route):
+                r = route.fetch()
+                d = r.json()
+                x = d["items"][0] if "items" in d else d
+                x["started_at"], x["stopped_at"] = start, end
+                if "meter_values" in d:
+                    d["duration_s"] = 27120
+                    d["meter_values"] = [{"ts": f"2026-11-{12 + (22 + h) // 24}T{(22 + h) % 24:02}:00:00Z", "power_w": 3600, "energy_wh": 1000 * h} for h in range(7)]
+                route.fulfill(response=r, json=d)
+            return handler
+
+        def view(end):
+            for url in (f"**/api/v1/statements/{st['id']}", f"**/api/v1/sessions/{sid}"):
+                pg.unroute(url)
+                pg.route(url, moved(end))
+        view(stop)
+        go(f"billing/{st['id']}")
+        expect(pg.get_by_test_id("lines")).to_contain_text(re.compile(r"2026-11-12 \d\d:40 – 2026-11-13 \d\d:12"))
+        expect(pg.get_by_test_id("st-details")).to_have_text("Employee 4711\nMusterstraße 1, 12345 Musterstadt")
+        box = pg.get_by_test_id("lines").evaluate("t => [t.parentElement.scrollWidth, t.parentElement.clientWidth]")
+        assert box[0] <= box[1], f"the lines are wider than the card: {box}"
+        shot("statement-overnight")
+        go(f"sessions/{sid}")
+        expect(pg.get_by_test_id("d-span")).to_have_text(re.compile(r"^2026-11-12 \d\d:40 – 2026-11-13 \d\d:12$"))
+        expect(pg.get_by_test_id("power-chart")).to_contain_text(re.compile(r"2026-11-1[23] \d\d:00.*2026-11-13 \d\d:00"))
+        sw = pg.evaluate("document.documentElement.scrollWidth")
+        assert sw <= vp["width"], f"session: scrollWidth {sw} > {vp['width']}"
+        shot("session-overnight")
+        view("2026-11-12T22:10:00Z")  # still the same day
+        go(f"sessions/{sid}")
+        expect(pg.get_by_test_id("d-span")).to_have_text(re.compile(r"^\d\d:40 – \d\d:10$"))
+        for url in (f"**/api/v1/statements/{st['id']}", f"**/api/v1/sessions/{sid}"):
+            pg.unroute(url)
+        api("POST", f"/statements/{st['id']}/cancel")
+        api("PATCH", f"/people/{pid}", {"statement_details": ""})
+
     @step(f"{kind}: sessions CSV download in the browser")
     def sessions_csv():
         go("sessions")
@@ -1576,7 +1631,7 @@ def run(pw, kind, tag, vp):
             assert sw <= vp["width"], f"{r or 'overview'}: scrollWidth {sw} > {vp['width']}"
         assert not errors, errors
 
-    for f in (setup, person, remote, unknown, block, price, statement, payment, sessions_csv):
+    for f in (setup, person, remote, unknown, block, price, statement, payment, overnight, sessions_csv):
         f()
     if args.smtp:
         email()

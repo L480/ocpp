@@ -127,7 +127,7 @@ async function personEdit(p, reload, extra) {
     h('label', { class: 'check' }, active, 'Active (cards of inactive people are rejected)'), ...x.nodes), 'Save', async () => {
     const lim = limit.value.trim() ? F.parseKWh(limit.value) : null;
     if (limit.value.trim() && lim == null) throw new Error('Enter the limit as a number, for example 150 or 150.5');
-    const orig = { name: p.name, note: p.note, active: p.active, monthly_limit_wh: p.monthly_limit_wh || null, email: p.email || '', monthly_email: !!p.monthly_email, record_only: !!p.record_only };
+    const orig = { name: p.name, note: p.note, active: p.active, monthly_limit_wh: p.monthly_limit_wh || null, email: p.email || '', monthly_email: !!p.monthly_email, record_only: !!p.record_only, statement_details: p.statement_details || '' };
     const body = F.formDiff(orig, { name: name.value, note: note.value, active: active.checked, monthly_limit_wh: lim, ...x.body() });
     if (!Object.keys(body).length) return;
     await patch('/people/' + p.id, body);
@@ -142,8 +142,10 @@ const emailExtra = {
     const email = h('input', { type: 'email', value: p.email || '', placeholder: 'name@example.org', maxlength: 200, 'data-testid': 'pe-email' });
     const monthly = h('input', { type: 'checkbox', checked: p.monthly_email, 'data-testid': 'pe-monthly' });
     const record = h('input', { type: 'checkbox', checked: p.record_only, 'data-testid': 'pe-record' });
+    const details = h('textarea', { class: 'plain', rows: 3, maxlength: 300, value: p.statement_details || '', 'data-testid': 'pe-details' });
     return { nodes: [field('Email', email, 'Used for statement emails.'), h('label', { class: 'check' }, monthly, 'Email the statement every month'),
-      h('div', {}, h('label', { class: 'check' }, record, 'Statements are for the record only'), h('p', { class: 'sub', text: 'No bank details, QR code or payment status in the email and PDF, for example as proof for an employer.' }))], body: () => ({ email: email.value.trim(), monthly_email: monthly.checked, record_only: record.checked }) };
+      h('div', {}, h('label', { class: 'check' }, record, 'Statements are for the record only'), h('p', { class: 'sub', text: 'No bank details, QR code or payment status in the email and PDF, for example as proof for an employer.' })),
+      field('Details on statements', details, 'For example an employee number or an address. Shown on new statements and in their PDFs.')], body: () => ({ email: email.value.trim(), monthly_email: monthly.checked, record_only: record.checked, statement_details: details.value.trim() }) };
   },
   chips: (p) => (p.monthly_email ? chip('monthly email', 'gray') : null),
 };

@@ -63,6 +63,8 @@ h2,h3{font-size:16px}
 .sub{color:var(--muted);font-size:.875rem}
 .mono{font-family:var(--mono);font-size:.85rem}
 .num{font-variant-numeric:tabular-nums;white-space:nowrap}
+.nowrap{white-space:nowrap}
+.lines{white-space:pre-line}
 .card,.stack,dialog[open].dlg{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--md);overflow-wrap:anywhere}
 .card .banner{margin:0}
 .card>.btn{justify-self:start}
@@ -92,6 +94,7 @@ input:is([type=date],[type=time],[type=datetime-local]){-webkit-appearance:none;
 input::-webkit-date-and-time-value{text-align:start}
 input[type=checkbox]{margin:0;flex:none;width:20px;height:20px}
 textarea{height:auto;font-family:var(--mono);font-size:.85rem;min-height:140px;resize:vertical}
+textarea.plain{font-family:inherit;font-size:1rem;min-height:0}
 .selects{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--sm)}
 .selects.one{grid-template-columns:minmax(0,1fr)}
 @media(width < 640px){.selects{grid-template-columns:minmax(0,1fr)}}
@@ -125,7 +128,7 @@ textarea{height:auto;font-family:var(--mono);font-size:.85rem;min-height:140px;r
   input.mono::placeholder{font-family:var(--font)}
   .scroll table{font-size:.82rem}
   .scroll :is(th,td){padding-inline:var(--xs)}
-  .scroll td.num:first-child{white-space:normal;min-width:6.5em}
+  .scroll td.num:first-child{white-space:normal}
 }
 @container (width < 320px){
   .form{--cols:1}

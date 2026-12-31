@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { createGuard } from '../web/guard.mjs';
-import { amount, applyToast, avgPrice, ct, currentRule, currentOptions, pausedBySchedule, phaseRows, scheduleText, daysText, nextStartText, startText, formDiff, sessionPatch, signedKwh, isLocalMidnight, chargerURL, statusText, powerSeconds, chargingSeconds, stopAfterOptions } from '../web/format.mjs';
+import { amount, applyToast, avgPrice, ct, currentRule, currentOptions, pausedBySchedule, phaseRows, scheduleText, daysText, nextStartText, startText, formDiff, sessionPatch, signedKwh, isLocalMidnight, chargerURL, statusText, powerSeconds, chargingSeconds, stopAfterOptions, timeNear } from '../web/format.mjs';
 
 test('a redraw of a page the user left is dropped', () => {
   const g = createGuard();
@@ -64,6 +64,15 @@ test('an untouched session form patches nothing', () => {
 test('only the edited session field is sent', () => {
   assert.deepEqual(sessionPatch(x, { ...form, m1: '5.500' }, 'Europe/Berlin'), { meter_stop_wh: 5500 });
   assert.deepEqual(sessionPatch(x, { ...form, note: 'n' }, 'Europe/Berlin'), { note: 'n' });
+});
+
+test('a time has its date only when it is on another day', () => {
+  const tz = 'Europe/Berlin';
+  assert.equal(timeNear('2026-11-03T18:40:00Z', '2026-11-03T16:40:00Z', tz), '19:40');
+  assert.equal(timeNear('2026-11-13T05:12:00Z', '2026-11-12T21:40:00Z', tz), '2026-11-13 06:12');
+  assert.equal(timeNear('2026-11-12T21:40:00Z', '2026-11-13T05:12:00Z', tz), '2026-11-12 22:40');
+  assert.equal(timeNear('2026-11-12T23:10:00Z', '2026-11-12T22:50:00Z', tz), '2026-11-13 00:10'); // one UTC day, two local days
+  assert.equal(timeNear('2026-11-13T00:10:00Z', '2026-11-12T23:10:00Z', tz), '01:10'); // two UTC days, one local day
 });
 
 test('late energy shows its sign', () => {

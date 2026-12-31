@@ -20,7 +20,7 @@ export async function render(root) {
 }
 
 // "14:15" while the rate ends today, else with the date
-const until = (iso) => (F.dateOnly(iso, app.tz) === F.dateOnly(new Date().toISOString(), app.tz) ? F.datetime(iso, app.tz).slice(11) : F.datetime(iso, app.tz));
+const until = (iso) => F.timeNear(iso, new Date().toISOString(), app.tz);
 
 // The dynamic price another system sends through the API; the card exists only while it is in use.
 function drawTariff(box) {

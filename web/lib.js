@@ -118,6 +118,8 @@ export function secretDialog(title, text, secret, id) {
 }
 
 export const dt = (iso) => F.datetime(iso, app.tz);
+// from – to, breaking only at the dash
+export const span = (from, to) => [h('span', { class: 'nowrap', text: from + ' –' }), ' ', h('span', { class: 'nowrap', text: to })];
 export const kwh = (wh) => F.kwh(wh) + ' kWh';
 export const money = (c) => (c < 0 ? '-' : '') + app.currency.money.replace('#', F.amount(Math.abs(c)));
 export const perKwh = (e4) => F.ct(e4) + ' ' + app.currency.unit;
