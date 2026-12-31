@@ -122,6 +122,32 @@ func TestCostsNextDayFallsBackToTheDayBefore(t *testing.T) {
 	}
 }
 
+// after the dynamic prices were removed, yesterday's rates do not price what is still to come
+func TestCostsRunningSessionWithoutRatesAheadUsesTheDefaultPrice(t *testing.T) {
+	e := newEnv(t)
+	e.card("T1", e.person("Cleo"))
+	e.price("default", 0, i64(5000), time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC))
+	e.now = tt0
+	e.put(rin(tt0.Add(-3*time.Hour), 25*time.Hour, 0.20))
+	o := e.start("T1", 0, tt0)
+	e.now = tt0.Add(20 * time.Minute)
+	e.must(e.AddMeterValuesQuick(o.ID, 3000, e.now))
+	e.now = tt0.Add(23 * time.Hour)
+	x, ok := e.RunningSession(ctx, "CP1", 1)
+	if !ok {
+		t.Fatal("not running")
+	}
+	r, err := e.RunningCosts(ctx, x, Rule{})
+	e.must(err)
+	// 3 kWh at 0.20 are charged, the 2 kWh to come cost 0.50 each
+	if r == nil || r.Approx {
+		t.Fatalf("%+v", r)
+	}
+	if a, _ := e.costItem(*r, 5000); a != 160 {
+		t.Fatalf("%+v", r)
+	}
+}
+
 func TestCostsStopWhereNoPriceIsKnown(t *testing.T) {
 	e := newEnv(t)
 	e.card("T1", e.person("Cleo"))

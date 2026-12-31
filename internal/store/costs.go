@@ -111,7 +111,7 @@ func (s *Store) costs(ctx context.Context, in costIn) (StopCosts, error) {
 		if r := rateAt(rates, t); r != nil {
 			return r.E4, true, true
 		}
-		for c := t - 86400; c >= now.Unix()-86400; c -= 86400 {
+		for c := t - 86400; ahead && c >= now.Unix()-86400; c -= 86400 { // rates that ended are no forecast
 			if r := rateAt(rates, c); r != nil {
 				return r.E4, true, true
 			}
