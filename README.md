@@ -130,7 +130,7 @@ A private link lets someone start and stop charging from their phone, set the cu
 
 ### Set the charging speed
 
-Pick the current when you start, or change it while the car is charging: on the overview, through a link or via the API. Each card can have its own default and a maximum that can't be exceeded. Your charger needs to support the OCPP *Smart Charging* profile.
+Pick the current when you start, or change it while the car is charging: on the overview, through a link or via the API. Each card can have its own default and a maximum that can't be exceeded. Your charger needs to support the OCPP *Smart Charging* profile. A charge can also stop by itself after a number of kWh.
 
 <br clear="both"><br>
 
