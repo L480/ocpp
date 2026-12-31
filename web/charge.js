@@ -41,7 +41,7 @@ function draw(lost) {
   const cannot = s.refused && `This card cannot charge: ${s.refused}.`;
   const out = s.status === 'Unavailable';
   const closed = !s.session && !s.busy && !cannot && !out && F.pausedBySchedule(cur);
-  fill(chargerPanel({ name: s.charger, online: s.online && !lost, session: s.session && { ...s.session, current: cur } }, c, {
+  fill(chargerPanel({ name: s.charger, online: s.online && !lost, session: s.session && { ...s.session, current: cur }, stop_after_costs: s.stop_after_costs }, c, {
     id: 'charge',
     owner: (x) => [x.amount_cents != null ? h('div', { class: 'cost' }, measured(money(x.amount_cents), 'cost')) : null, who, x === s.ended && cannot ? h('div', { text: cannot }) : null],
     title: s.busy ? 'In use' : waiting && 'Starting',
@@ -50,8 +50,8 @@ function draw(lost) {
     idle: s.busy ? 'Another card is charging.' : out && !s.session ? 'This charger is out of service.' : cannot || (waiting ? 'Waiting for the car.' : s.status === 'Available' ? 'Plug in the car, then start.' : who),
     waiting: waiting && (starting ? 'Starting' : 'Stopping'),
     pick: !s.session && !s.busy && !cannot && !waiting && !out
-      ? selects(cur && field('Maximum current', currentSelect({ highest: cur.highest, default: cur.default, chosen: picked }, (v) => { picked = v; }, 'pick-current')),
-        field('Stop after', stopAfterSelect(0, pickedStop, (v) => { pickedStop = v; }, 'pick-stop-after'))) : null,
+      ? selects(cur && field('Maximum current', currentSelect({ highest: cur.highest, default: cur.default, chosen: picked }, (v) => { picked = v; poll(); }, 'pick-current')),
+        field('Stop after', stopAfterSelect(0, pickedStop, (v) => { pickedStop = v; }, 'pick-stop-after', s.stop_after_costs))) : null,
     stopAfter: (v) => stopAfter(v),
     schedule: closed ? 'Scheduled from ' + F.scheduleText(cur.schedule) : null,
     startText: closed ? 'Start at ' + cur.schedule.from : null,
@@ -68,7 +68,7 @@ async function poll() {
   const t = ui.begin();
   let lost = false;
   try {
-    const r = await call('GET', 'status');
+    const r = await call('GET', 'status' + (picked != null && !state?.session ? '?max_current=' + picked : '')); // the price list follows the current that is picked
     if (!ui.ok(t)) return;
     if (r.ok) state = r.body; else lost = true;
   } catch (e) {

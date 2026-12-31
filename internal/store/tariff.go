@@ -31,13 +31,15 @@ const (
 	rateMax     = 1000.0
 )
 
+func scanRate(r scanner) (x Rate, err error) {
+	var a, b string
+	err = r.Scan(&a, &b, &x.E4)
+	x.Start, x.End = pt(a), pt(b)
+	return
+}
+
 func loadRates(ctx context.Context, q dbq, from, to time.Time) ([]Rate, error) {
-	return collect(func(r scanner) (x Rate, err error) {
-		var a, b string
-		err = r.Scan(&a, &b, &x.E4)
-		x.Start, x.End = pt(a), pt(b)
-		return
-	})(q.QueryContext(ctx, `SELECT start_at,end_at,price_e4 FROM tariff WHERE start_at<=? AND end_at>? ORDER BY start_at`, ts(to), ts(from)))
+	return collect(scanRate)(q.QueryContext(ctx, `SELECT start_at,end_at,price_e4 FROM tariff WHERE start_at<=? AND end_at>? ORDER BY start_at`, ts(to), ts(from)))
 }
 
 // rateAt finds the rate that applies at unix second t in a sorted list.
@@ -94,12 +96,7 @@ func (s *Store) Tariff(ctx context.Context, from, to *time.Time) (TariffState, e
 	if to != nil {
 		hi = *to
 	}
-	rows, err := collect(func(r scanner) (x Rate, err error) {
-		var a, b string
-		err = r.Scan(&a, &b, &x.E4)
-		x.Start, x.End = pt(a), pt(b)
-		return
-	})(s.r.QueryContext(ctx, `SELECT start_at,end_at,price_e4 FROM tariff WHERE end_at>? AND start_at<? ORDER BY start_at LIMIT 10000`, ts(lo), ts(hi)))
+	rows, err := collect(scanRate)(s.r.QueryContext(ctx, `SELECT start_at,end_at,price_e4 FROM tariff WHERE end_at>? AND start_at<? ORDER BY start_at LIMIT 10000`, ts(lo), ts(hi)))
 	if err != nil {
 		return st, err
 	}

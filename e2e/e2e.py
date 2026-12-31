@@ -2,7 +2,7 @@
 
 python3 e2e.py http://127.0.0.1:18080 --control http://127.0.0.1:18090 [--smtp http://127.0.0.1:2580] [--shots DIR]
 """
-import argparse, hashlib, hmac, json, sys, threading, time, urllib.error, urllib.request
+import argparse, hashlib, hmac, json, re, sys, threading, time, urllib.error, urllib.request
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from playwright.sync_api import sync_playwright, expect
 
@@ -174,6 +174,17 @@ def run(pw, kind, tag, vp):
         pg.wait_for_load_state("networkidle")
     shot = lambda n: args.shots and pg.screenshot(path=f"{args.shots}/{kind}-{n}.png", full_page=True)
     name, uid, uid2 = f"Eve {tag}", f"04E2E{tag}01", f"04E2E{tag}02"
+
+    def selects_layout(a, b):
+        """The two selects of a charge: equal columns, stacked on phone widths."""
+        if vp["width"] < 640:
+            assert abs(a["x"] - b["x"]) < 2 and abs(a["width"] - b["width"]) < 2 and b["y"] > a["y"] + a["height"] - 2, (a, b)
+        else:
+            assert abs(a["width"] - b["width"]) < 2 and abs(a["y"] - b["y"]) < 2, (a, b)
+
+    def priced(n):
+        """The text of an option with its price: 5 kWh (1.72 €)"""
+        return re.compile(rf"^{n} kWh \((≈ )?-?\d+\.\d\d €\)$")
 
     @step(f"{kind}: charger and default price set up")
     def setup():
@@ -1083,10 +1094,10 @@ def run(pw, kind, tag, vp):
         sel = pg.get_by_test_id("start-stop-after")
         expect(sel.locator("option")).to_have_count(21)
         expect(sel.locator("option").first).to_have_text("No limit")
-        expect(sel.locator("option").nth(1)).to_have_text("5 kWh")
-        expect(sel.locator("option").last).to_have_text("100 kWh")
-        a, b = pg.get_by_test_id("start-current").bounding_box(), sel.bounding_box()
-        assert abs(a["width"] - b["width"]) < 2 and abs(a["y"] - b["y"]) < 2, (a, b)  # two equal columns
+        expect(sel.locator("option").nth(1)).to_have_text(priced(5))  # the price of the whole charge, exact without a dynamic price
+        expect(sel.locator("option").last).to_have_text(priced(100))
+        expect(sel.locator("option").nth(1)).not_to_contain_text("≈")
+        selects_layout(pg.get_by_test_id("start-current").bounding_box(), sel.bounding_box())
         sel.select_option("20000")
         sw = pg.evaluate("document.documentElement.scrollWidth")
         assert sw <= vp["width"], f"start dialog: scrollWidth {sw} > {vp['width']}"
@@ -1095,8 +1106,8 @@ def run(pw, kind, tag, vp):
         until(lambda: wb("/state")["charging"], "start with stop after")
         until(lambda: (api("GET", "/charge-points")[0]["session"] or {}).get("stop_after_wh") == 20000, "stop after stored")
         expect(pg.get_by_test_id("stop-after")).to_have_value("20000", timeout=15000)
-        a, b = pg.get_by_test_id("current").bounding_box(), pg.get_by_test_id("stop-after").bounding_box()
-        assert abs(a["width"] - b["width"]) < 2 and abs(a["y"] - b["y"]) < 2, (a, b)
+        selects_layout(pg.get_by_test_id("current").bounding_box(), pg.get_by_test_id("stop-after").bounding_box())
+        expect(pg.get_by_test_id("stop-after").locator("option").nth(1)).to_contain_text(" kWh (", timeout=15000)  # the price list follows the running charge
         sw = pg.evaluate("document.documentElement.scrollWidth")
         assert sw <= vp["width"], f"overview: scrollWidth {sw} > {vp['width']}"
         shot("overview-stop-after")
@@ -1133,9 +1144,8 @@ def run(pw, kind, tag, vp):
             until(lambda: wb("/state")["plugged"], "plugged")
             o.goto(f"{BASE}/charge/#{link['token']}")
             sel = o.get_by_test_id("pick-stop-after")
-            expect(sel.locator("option").nth(1)).to_have_text("5 kWh")
-            a, b = o.get_by_test_id("pick-current").bounding_box(), sel.bounding_box()
-            assert abs(a["width"] - b["width"]) < 2 and abs(a["y"] - b["y"]) < 2, (a, b)
+            expect(sel.locator("option").nth(1)).to_have_text(priced(5))
+            selects_layout(o.get_by_test_id("pick-current").bounding_box(), sel.bounding_box())
             sel.select_option("20000")
             o.wait_for_timeout(6000)  # the choice survives the refresh of the page
             expect(sel).to_have_value("20000")
@@ -1324,6 +1334,79 @@ def run(pw, kind, tag, vp):
             assert "<LAN address of this host>" in txt, txt
             expect(pg.get_by_test_id("server-url-hint").first).to_be_visible()
 
+    @step(f"{kind}: a dynamic price is sent through the API, shown, priced into the stop after list and removed")
+    def dynamic_price():
+        import datetime
+        dname, duid = f"Dyn {tag}", f"04D1A{tag}"
+        pg.reload()  # an earlier step left a dialog open
+        pid = api("POST", "/people", {"name": dname})["id"]
+        api("POST", "/cards", {"uid": duid, "label": "Dyn fob", "person_id": pid})
+        time.sleep(2)  # local list sync
+        iso = lambda h: (datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(hours=h)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        # the fake charger's clock runs ahead of real time (up to 20 h), so the rates reach far into the future
+        first = iso(-2)
+        rates = {"rates": [{"start": first, "end": iso(30), "value": 0.10, "note": "ignored"}, {"start": iso(30), "end": iso(54), "value": 0.50}]}
+        r = api("PUT", "/tariff", rates)
+        assert r["ok"] and r["changed"] == 2, r
+        assert api("PUT", "/tariff", rates)["changed"] == 0
+        try:
+            go("settings/prices")
+            box = pg.get_by_test_id("tariff")
+            expect(box).to_be_visible()
+            expect(box.get_by_test_id("tariff-now")).to_have_text("10.00 ct/kWh")
+            expect(box.get_by_test_id("tariff-until")).to_contain_text("prices known until")
+            shot("prices-dynamic")
+            go("people")
+            expect(pg.get_by_test_id("price-line")).to_contain_text("Dynamic price 10.00 ct/kWh right now")
+            wb("/plug")
+            until(lambda: wb("/state")["plugged"], "plugged")
+            go("")
+            pg.get_by_test_id("start").click()
+            pg.get_by_test_id("start-card").select_option(label=f"{dname} · Dyn fob")
+            sel = pg.get_by_test_id("start-stop-after")
+            expect(sel.locator("option").nth(1)).to_have_text(re.compile(r"^5 kWh \(≈ 0\.\d\d €\)$"))
+            expect(sel.locator("option").first).to_have_text("No limit")
+            sel.select_option("5000")
+            pg.get_by_test_id("start-card").select_option(label=f"{name} · Blue fob")  # another card: the texts change, the choice stays
+            expect(sel).to_have_value("5000")
+            pg.get_by_test_id("start-card").select_option(label=f"{dname} · Dyn fob")
+            expect(sel.locator("option").nth(1)).to_contain_text("≈")
+            selects_layout(pg.get_by_test_id("start-current").bounding_box(), sel.bounding_box()) if pg.get_by_test_id("start-current").count() else None
+            shot("start-dialog-dynamic")
+            sel.select_option("")
+            pg.get_by_test_id("dlg-ok").click()
+            until(lambda: wb("/state")["charging"], "start with a dynamic price")
+            expect(pg.get_by_test_id("stop-after").locator("option").nth(1)).to_contain_text("≈", timeout=15000)
+            time.sleep(4)
+            pg.get_by_test_id("stop").click()
+            if pg.get_by_test_id("dlg-ok").count():
+                pg.get_by_test_id("dlg-ok").click()
+            until(lambda: not wb("/state")["charging"], "stopped")
+            wb("/unplug")
+            done = until(lambda: [x for x in sessions_of(duid)["items"] if x["state"] == "completed"], "completed session")[0]
+            assert done["price_source"] == "tariff" and done["price_e4"] == 1000 and done["energy_wh"] > 0, done
+            go(f"sessions/{done['id']}")
+            expect(pg.get_by_test_id("d-price").locator("xpath=..")).to_contain_text("dynamic price, average")
+            # remove it
+            go("settings/prices")
+            pg.get_by_test_id("tariff-remove").click()
+            expect(pg.get_by_test_id("dialog")).to_contain_text("The default price applies from now on. Prices up to now stay with their sessions.")
+            pg.get_by_test_id("dlg-ok").click()
+            expect(pg.get_by_test_id("tariff")).to_have_count(0)
+            assert not api("GET", "/tariff")["active"]
+            go("people")
+            expect(pg.get_by_test_id("price-line")).to_contain_text("Default price")
+            # sent again, then removed with an early start: nothing is left and the session is on the default price
+            api("PUT", "/tariff", rates)
+            assert api("GET", "/tariff")["active"]
+            api("DELETE", "/tariff?from=" + first)
+            t = api("GET", "/tariff?from=" + first)
+            assert not t["active"] and t["rates"] == [] and t["until"] is None, t
+            assert api("GET", f"/sessions/{done['id']}")["price_source"] == "default"
+        finally:
+            api("DELETE", "/tariff?from=" + first)
+            wb("/unplug")
+
     @step(f"{kind}: five navigation links")
     def navigation():
         go("settings/notifications")
@@ -1367,6 +1450,7 @@ def run(pw, kind, tag, vp):
     server_url()
     navigation()
     pages()
+    dynamic_price()
     shot("overview")
     ctx.close()
 

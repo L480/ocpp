@@ -7,13 +7,31 @@ export const currentPrice = (entries) => {
 
 export async function render(root) {
   const box = h('div', { class: 'pair', 'data-testid': 'prices-default' });
-  await drawDefault(box);
+  const dyn = h('div', {});
+  await Promise.all([drawDefault(box), drawTariff(dyn)]);
   await redraw(root, 'page', true, async () => null, () => [
-    tabs('Settings', 'prices'), box,
+    tabs('Settings', 'prices'), dyn, box,
     h('p', { class: 'sub' }, 'People and cards can have a custom price. Choose Price in their menu under ', h('a', { href: '#/people', text: 'People & cards' }), '.'),
     h('div', { class: 'card', 'data-testid': 'currency' }, h('h2', { text: 'Currency' }),
       h('div', { class: 'row between' }, h('span', {}, `${app.currency.name} (${app.currency.code})`, h('div', { class: 'sub', text: `Amounts are shown as ${money(633)}, prices in ${app.currency.unit}.` })),
         h('button', { class: 'btn', 'data-testid': 'currency-change', text: 'Change', onclick: () => currencyDialog(() => render(root)) })))]);
+}
+
+// "14:15" while the rate ends today, else with the date
+const until = (iso) => (F.dateOnly(iso, app.tz) === F.dateOnly(new Date().toISOString(), app.tz) ? F.datetime(iso, app.tz).slice(11) : F.datetime(iso, app.tz));
+
+// The dynamic price another system sends through the API; the card exists only while it is in use.
+function drawTariff(box) {
+  const draw = () => redraw(box, 'prices-tariff', true, () => get('/tariff'), (t) => !t.active ? null : h('div', { class: 'card', 'data-testid': 'tariff' },
+    h('h2', { text: 'Dynamic price' }),
+    h('p', { class: 'sub', text: 'Sent by another system through the API. Replaces the default price; custom prices of people and cards still apply.' }),
+    t.current ? h('div', { class: 'row' }, measured(perKwh(t.current.price_e4), 'tariff-now'),
+      h('span', { class: 'sub', 'data-testid': 'tariff-until' }, `until ${until(t.current.end)}` + (t.until ? ` · prices known until ${F.datetime(t.until, app.tz)}` : '')))
+      : h('p', { 'data-testid': 'tariff-none', text: 'No price for right now. The default price applies.' }),
+    h('div', { class: 'row end' }, h('button', { class: 'btn danger', 'data-testid': 'tariff-remove', text: 'Remove', onclick: async () => {
+      if (await confirmBox('Remove the dynamic price?', 'The default price applies from now on. Prices up to now stay with their sessions.', 'Remove', true, async () => { await del('/tariff'); toast('Removed'); })) draw();
+    } }))));
+  return draw();
 }
 
 async function currencyDialog(reload) {

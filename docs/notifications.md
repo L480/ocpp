@@ -41,6 +41,8 @@ An event that is reported after the fact (a charger replaying its queue) has `la
 }
 ```
 
+`price_ct_kwh` is the average price with a [dynamic price](api.md#dynamic-prices).
+
 Some events add a `detail` object (for example `minutes`, `error_code`, `kwh`, `total`).
 
 ## Email channels

@@ -170,7 +170,7 @@ export function sessionPatch(x, f, tz) {
   return b;
 }
 
-export const priceSource = { card: 'card price', person: 'person price', default: 'default price', statement: 'frozen on the statement' };
+export const priceSource = { card: 'card price', person: 'person price', default: 'default price', tariff: 'dynamic price, average', statement: 'frozen on the statement' };
 
 // The address to type into the charger: the browser's own host only if it is a private, non-loopback IP address;
 // behind a name or a proxy the server cannot know which address the charger reaches it on.
@@ -202,13 +202,18 @@ export function currentOptions({ highest, default: dflt, chosen = null }) {
 }
 
 // The options of the "stop after" select: no limit, then 5 to 100 kWh in steps of 5, only above what is charged already.
-// A value that was set through the API stays selectable. Values are Wh.
-export function stopAfterOptions({ charged = 0, chosen = null }) {
+// A value that was set through the API stays selectable. Values are Wh. costs is the server's {approx, items: [{energy_wh,
+// amount_cents}]}: what the whole charge costs if it stops there, shown behind the amount; money formats cents.
+export function stopAfterOptions({ charged = 0, chosen = null, costs = null, money = amount }) {
   const list = [];
   for (let k = 5; k <= 100; k += 5) if (k * 1000 > charged) list.push(k * 1000);
   if (chosen != null && !list.includes(chosen)) list.push(chosen);
   list.sort((a, b) => a - b);
-  const text = (wh) => (wh % 1000 === 0 ? wh / 1000 : kwh(wh)) + ' kWh';
+  const price = (wh) => {
+    const c = costs?.items?.find((i) => i.energy_wh === wh);
+    return c ? ` (${costs.approx ? '≈ ' : ''}${money(c.amount_cents)})` : '';
+  };
+  const text = (wh) => (wh % 1000 === 0 ? wh / 1000 : kwh(wh)) + ' kWh' + price(wh);
   return { options: [{ value: '', text: 'No limit' }, ...list.map((wh) => ({ value: String(wh), text: text(wh) }))], selected: chosen == null ? '' : String(chosen) };
 }
 

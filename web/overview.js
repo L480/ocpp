@@ -1,7 +1,7 @@
 import { icon } from './icons.js';
 import { app, pagehead, tile, monthName, redraw, h, get, post, act, toast, dialog, field, chip, empty, kwh, money, F } from './lib.js';
 import { personColor, monthsChart } from './chart.js';
-import { chargerPanel, connector, currentSelect, stopAfterSelect, selects } from './panel.js';
+import { chargerPanel, connector, currentSelect, stopAfterSelect, setStopAfterCosts, selects } from './panel.js';
 
 function chargerCard(cp, reload) {
   return chargerPanel({ ...cp, name: cp.name || cp.id, seen: cp.last_seen_at }, connector(cp), {
@@ -26,20 +26,33 @@ async function startDialog(cp, reload) {
   const now = h('input', { type: 'checkbox', 'data-testid': 'start-now' });
   const nowRow = h('label', { class: 'check' }, now);
   const card = () => cards.find((k) => k.id === Number(sel.value));
+  // the prices behind the amounts follow the card, the current and "Charge now"; an answer to an older choice is dropped
+  let asked = 0, stopSel = null;
+  const prices = async () => {
+    const n = ++asked, q = new URLSearchParams({ card_id: sel.value });
+    if (smart && picked != null) q.set('max_current', picked);
+    if (smart && card().schedule && now.checked) q.set('ignore_schedule', 'true');
+    let costs = null;
+    try { costs = await get(`/charge-points/${cp.id}/costs?${q}`); } catch { /* the options simply have no price */ }
+    if (n === asked && stopSel.isConnected) setStopAfterCosts(stopSel, costs);
+  };
   const draw = () => {
     const k = card(), r = F.currentRule(k.max_current, k.default_current, cp.max_current);
     picked = null;
     pick.textContent = '';
-    pick.append(field('Maximum current', currentSelect({ ...r, chosen: null }, (v) => { picked = v; }, 'start-current')));
+    pick.append(field('Maximum current', currentSelect({ ...r, chosen: null }, (v) => { picked = v; prices(); }, 'start-current')));
     now.checked = false;
     nowRow.textContent = '';
     nowRow.append(now, `Charge now, ignore the schedule (${F.scheduleText(k.schedule || { from: '', to: '' })})`);
     nowRow.hidden = !k.schedule || k.schedule.enforced;
   };
-  sel.addEventListener('change', draw);
   const smart = cp.smart_charging;
+  sel.addEventListener('change', () => { if (smart) draw(); prices(); });
+  now.addEventListener('change', prices);
   if (smart) draw();
   const stop = field('Stop after', stopAfterSelect(0, null, (v) => { stopAt = v; }, 'start-stop-after'));
+  stopSel = stop.querySelector('select');
+  prices();
   const body = h('div', { class: 'stack' }, field('Card', sel), selects(smart ? pick : null, stop), smart ? nowRow : null);
   const ok = await dialog('Start charging', body, 'Start', async () => {
     const b = { connector: 1, card_id: Number(sel.value) };
@@ -57,6 +70,7 @@ const warnings = (w) => {
   const add = (text, href, label, bad) => out.push(h('div', { class: 'notice' + (bad ? ' bad' : ''), 'data-testid': 'warning' }, icon('warn', 32), h('span', { text }), h('a', { class: 'btn small ghost', href, text: label })));
   if (w.email_unresolved) add(`${w.email_unresolved} email${w.email_unresolved > 1 ? 's need' : ' needs'} attention.`, '#/billing/email', 'Open emails', true);
   if (w.default_price_missing) add('No default price set: sessions cannot be billed.', '#/settings/prices', 'Set price');
+  if (w.tariff_missing) add('No dynamic price for right now, the default price applies.', '#/settings/prices', 'Show prices');
   if (w.needs_review) add(`${w.needs_review} unbilled session${w.needs_review > 1 ? 's need' : ' needs'} review (missing or unusual data).`, '#/sessions?review=1', 'Review');
   if (w.gaps) add(`${F.kwh(w.gap_wh)} kWh were used without a recorded session.`, '#/sessions?billed=0', 'Show sessions');
   if (w.unassigned) add(`${w.unassigned} unbilled session${w.unassigned > 1 ? 's' : ''} without a person.`, '#/sessions?person=none', 'Assign');
