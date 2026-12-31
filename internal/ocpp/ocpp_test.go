@@ -697,3 +697,49 @@ func TestLenientTypes(t *testing.T) {
 }
 
 func b64(s string) string { return base64.StdEncoding.EncodeToString([]byte(s)) }
+
+// switching the local list on fills it at once, not with the next card change
+func TestApplyRecommendedSyncsTheListItSwitchedOn(t *testing.T) {
+	h := newHarness(t)
+	p, _ := h.st.CreatePerson(bg, store.PersonIn{Name: "Anna"})
+	_, _ = h.st.CreateCard(bg, "A1", "", "rfid", p, nil, time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC))
+	c := h.connect("/WB1")
+	h.waitOnline("WB1", true)
+	var mu sync.Mutex
+	on, version := "FALSE", 0
+	sent := make(chan struct{}, 4)
+	c.onCall = func(action string, payload json.RawMessage) (any, string) {
+		mu.Lock()
+		defer mu.Unlock()
+		switch action {
+		case "GetConfiguration":
+			return map[string]any{"configurationKey": []any{
+				map[string]any{"key": "SupportedFeatureProfiles", "readonly": true, "value": "Core,LocalAuthListManagement"},
+				map[string]any{"key": "LocalAuthListEnabled", "value": on}}}, ""
+		case "ChangeConfiguration":
+			var m map[string]string
+			_ = json.Unmarshal(payload, &m)
+			if m["key"] == "LocalAuthListEnabled" {
+				on = "TRUE"
+			}
+			return map[string]any{"status": "Accepted"}, ""
+		case "GetLocalListVersion":
+			return map[string]any{"listVersion": version}, ""
+		case "SendLocalList":
+			var m map[string]any
+			_ = json.Unmarshal(payload, &m)
+			version = int(m["listVersion"].(float64))
+			sent <- struct{}{}
+			return map[string]any{"status": "Accepted"}, ""
+		}
+		return nil, "NotImplemented"
+	}
+	if _, err := h.srv.ApplyRecommended(bg, "WB1"); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-sent:
+	case <-time.After(3 * time.Second):
+		t.Fatal("the list was not sent")
+	}
+}
