@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { createGuard } from '../web/guard.mjs';
-import { amount, avgPrice, ct, currentRule, currentOptions, pausedBySchedule, phaseRows, scheduleText, daysText, nextStartText, startText, formDiff, sessionPatch, signedKwh, isLocalMidnight, chargerURL, statusText, powerSeconds, chargingSeconds, stopAfterOptions } from '../web/format.mjs';
+import { amount, applyToast, avgPrice, ct, currentRule, currentOptions, pausedBySchedule, phaseRows, scheduleText, daysText, nextStartText, startText, formDiff, sessionPatch, signedKwh, isLocalMidnight, chargerURL, statusText, powerSeconds, chargingSeconds, stopAfterOptions } from '../web/format.mjs';
 
 test('a redraw of a page the user left is dropped', () => {
   const g = createGuard();
@@ -335,4 +335,14 @@ test('the average price only divides by energy that has a price', () => {
   assert.equal(avgPrice(300, 10000), '30.00');
   assert.equal(avgPrice(300, 0), null);
   assert.equal(avgPrice(0, 5000), '0.00');
+});
+
+test('apply recommended names the settings the charger refused', () => {
+  const r = (key, status) => ({ key, status });
+  assert.deepEqual(applyToast([r('A', 'Accepted')]), { text: 'Settings applied', kind: 'ok' });
+  assert.deepEqual(applyToast([r('A', 'Accepted'), r('MeterValueSampleInterval', 'Rejected'), r('B', 'NotSupported')]),
+    { text: 'The charger refused: MeterValueSampleInterval, B', kind: 'err' });
+  assert.equal(applyToast([r('A', 'RebootRequired')]).text, 'Settings applied. Restart the charger to finish.');
+  assert.equal(applyToast([r('A', 'RebootRequired'), r('B', 'Rejected')]).text, 'The charger refused: B. Restart the charger to finish.');
+  assert.equal(applyToast(undefined).kind, 'ok');
 });

@@ -14,6 +14,12 @@ export const kwh3 = (wh) => dec(wh, 3);
 export const amount = (cents) => dec(cents, 2);
 // average price per kWh in the currency's small unit; none without priced energy
 export const avgPrice = (cents, pricedWh) => (pricedWh > 0 ? (cents * 1000 / pricedWh).toFixed(2) : null);
+// toast for the answers of "apply recommended"; RebootRequired is accepted, but takes effect after a restart
+export function applyToast(results = []) {
+  const refused = results.filter((r) => r.status !== 'Accepted' && r.status !== 'RebootRequired').map((r) => r.key);
+  const restart = results.some((r) => r.status === 'RebootRequired') ? '. Restart the charger to finish.' : '';
+  return refused.length ? { text: 'The charger refused: ' + refused.join(', ') + restart, kind: 'err' } : { text: 'Settings applied' + restart, kind: 'ok' };
+}
 export const ct = (e4) => dec(e4, 2);
 export const duration = (sec) => `${Math.floor(sec / 3600)}:${String(Math.floor((sec % 3600) / 60)).padStart(2, '0')}`;
 
