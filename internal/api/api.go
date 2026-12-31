@@ -24,6 +24,9 @@ type Wallbox interface {
 	RemoteStart(ctx context.Context, cp string, connector int, uid string, ch store.CurrentChange) error
 	SetCurrent(ctx context.Context, cp string, sessionID int64, ch store.CurrentChange) (store.Current, error)
 	CurrentState(cp string, sessionID int64) string
+	CurrentReported(cp string, sessionID int64) *int64
+	DefaultState(cp string, cfg []store.ConfigKey, max *int64) string
+	CheckLimit(ctx context.Context, cp string, connector int) (*int64, error)
 	SmartCharging(cp string, cfg []store.ConfigKey) bool
 	RemoteStop(ctx context.Context, cp string, sessionID int64) error
 	Unlock(ctx context.Context, cp string, connector int) error
@@ -40,6 +43,7 @@ type Wallbox interface {
 	StartByLink(ctx context.Context, cp string, card store.Card, ch store.CurrentChange) (string, error)
 	ChangeByLink(ctx context.Context, cp string, card store.Card, ch store.CurrentChange) (string, error)
 	StopByLink(ctx context.Context, cp string, card store.Card) (string, error)
+	StopAfterByLink(ctx context.Context, cp string, card store.Card, ch store.CurrentChange) (string, error)
 }
 
 type Server struct {
@@ -114,7 +118,7 @@ func (s *Server) Handler() http.Handler {
 	h("GET", "/charge-points/{id}/config", s.config)
 	h("PUT", "/charge-points/{id}/config", s.putConfig)
 	h("GET", "/charge-points/{id}/log", s.cpLog)
-	for _, c := range []string{"start", "stop", "unlock", "reset", "availability", "clear-cache", "sync-list", "trigger", "apply-recommended", "current"} {
+	for _, c := range []string{"start", "stop", "unlock", "reset", "availability", "clear-cache", "sync-list", "trigger", "apply-recommended", "current", "stop-after", "check-limit"} {
 		h("POST", "/charge-points/{id}/"+c, s.command(c))
 	}
 	h("GET", "/unknown-charge-points", s.unknownCPs)

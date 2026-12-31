@@ -19,8 +19,8 @@ var linkFiles = []string{"charge.js", "panel.js", "lib.js", "icons.js", "format.
 	"fonts/fira-sans-400.woff2", "fonts/fira-sans-500.woff2", "fonts/fira-sans-600.woff2", "fonts/fira-code.woff2"}
 
 // linkHandler serves the page behind a charging link and its calls, nothing else: a proxy opens /charge/ to the internet.
-// The only input besides the token is a small strict body that can choose a current up to the card's maximum or switch the
-// schedule off, never pause; the token stays in the fragment of the address, so no log or referrer sees it.
+// The only input besides the token is a small strict body that can choose a current up to the card's maximum, switch the
+// schedule off or set an energy to stop after, never pause; the token stays in the fragment of the address, so no log or referrer sees it.
 func (s *Server) linkHandler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /charge/status", s.withLink(s.linkStatus))
@@ -31,7 +31,13 @@ func (s *Server) linkHandler() http.Handler {
 		}
 		return s.WB.StopByLink(ctx, cp, c)
 	})))
-	mux.HandleFunc("POST /charge/current", s.withLink(s.linkCommand("current", true, s.WB.ChangeByLink)))
+	mux.HandleFunc("POST /charge/current", s.withLink(s.linkCommand("current", true, func(ctx context.Context, cp string, c store.Card, ch store.CurrentChange) (string, error) {
+		if ch.StopAfter.Set {
+			return "", store.Bad("A current change takes no stop_after_wh")
+		}
+		return s.WB.ChangeByLink(ctx, cp, c, ch)
+	})))
+	mux.HandleFunc("POST /charge/stop-after", s.withLink(s.linkCommand("stop-after", true, s.WB.StopAfterByLink)))
 	if s.Static != nil {
 		file := func(path, name string) {
 			mux.HandleFunc("GET /charge/"+path, func(w http.ResponseWriter, r *http.Request) {
@@ -89,7 +95,8 @@ type linkSession struct {
 	EnergyWh    int64  `json:"energy_wh"`
 	PowerW      *int64 `json:"power_w"`
 	DurationS   int64  `json:"duration_s"`
-	AmountCents *int64 `json:"amount_cents"` // null without a price
+	AmountCents *int64 `json:"amount_cents"`            // null without a price
+	StopAfterWh *int64 `json:"stop_after_wh,omitempty"` // only while a stop-after is set
 }
 
 type linkView struct {
@@ -142,7 +149,7 @@ func (s *Server) linkStatus(w http.ResponseWriter, r *http.Request, c store.Card
 	}
 	smart := s.WB.SmartCharging(cp.ID, cp.Config)
 	if running {
-		v.Session = &linkSession{x.EnergyWh, x.PowerW, x.DurationS, x.AmountCents}
+		v.Session = &linkSession{x.EnergyWh, x.PowerW, x.DurationS, x.AmountCents, x.StopAfterWh}
 		if smart {
 			s.stamp(&x)
 			v.Current = x.Current
@@ -163,7 +170,7 @@ func (s *Server) linkStatus(w http.ResponseWriter, r *http.Request, c store.Card
 			return
 		}
 		if err == nil && strings.EqualFold(l.UID, c.UID) && l.PersonID != nil && *l.PersonID == c.PersonID && stillPlugged(v.Status, v.Since, l.StoppedAt) {
-			v.Ended = &linkSession{l.EnergyWh, nil, l.DurationS, l.AmountCents}
+			v.Ended = &linkSession{EnergyWh: l.EnergyWh, DurationS: l.DurationS, AmountCents: l.AmountCents}
 		}
 		a, err := s.St.CheckCard(ctx, c.UID)
 		if err != nil {
@@ -184,6 +191,7 @@ var linkCodes = map[string]int{
 type linkBody struct {
 	MaxCurrent     store.Opt[int64] `json:"max_current"`
 	IgnoreSchedule *bool            `json:"ignore_schedule"`
+	StopAfterWh    store.Opt[int64] `json:"stop_after_wh"`
 }
 
 var errInvalid = errors.New("invalid")
@@ -206,7 +214,7 @@ func readLinkBody(w http.ResponseWriter, r *http.Request) (store.CurrentChange, 
 	if b.MaxCurrent.Set && b.MaxCurrent.V != nil && *b.MaxCurrent.V == 0 || b.IgnoreSchedule != nil && !*b.IgnoreSchedule {
 		return store.CurrentChange{}, errInvalid
 	}
-	return store.CurrentChange{Chosen: b.MaxCurrent, IgnoreSchedule: b.IgnoreSchedule}, nil
+	return store.CurrentChange{Chosen: b.MaxCurrent, IgnoreSchedule: b.IgnoreSchedule, StopAfter: b.StopAfterWh}, nil
 }
 
 func (s *Server) linkCommand(action string, needsBody bool, send func(context.Context, string, store.Card, store.CurrentChange) (string, error)) linkFunc {

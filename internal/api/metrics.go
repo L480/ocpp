@@ -115,7 +115,7 @@ func (s *Server) buildMetrics(r *http.Request) (string, error) {
 						applied = 1
 					}
 					e.add("plugkeeper_session_current_limit_amperes", "What the car may draw now, 0 = paused; absent without a limit.", "gauge", kv, *x.Current.Limit)
-					e.add("plugkeeper_session_current_limit_applied", "1 when the charger has accepted the limit.", "gauge", kv, applied)
+					e.add("plugkeeper_session_current_limit_applied", "1 when the charger has accepted the limit and reports no higher one.", "gauge", kv, applied)
 				}
 				for _, p := range x.Phases {
 					pk := append(append([]string{}, kv...), "phase", p.Phase)
