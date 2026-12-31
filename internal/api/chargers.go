@@ -39,7 +39,7 @@ func (s *Server) cpView(ctx context.Context, c store.ChargePoint) cpView {
 	if v.Session != nil {
 		s.stamp(v.Session)
 		if j, err := s.St.CurrentJob(ctx, v.Session.ID); err == nil {
-			v.StopAfterCosts, _ = s.St.RunningCosts(ctx, *v.Session, j.Rule)
+			v.StopAfterCosts, _ = s.St.RunningCosts(ctx, *v.Session, reaches(j.Rule, v.SmartCharging))
 		}
 	}
 	return v
@@ -320,5 +320,13 @@ func (s *Server) costs(r *http.Request) (any, error) {
 	if rule, err = rule.Apply(ch); err != nil {
 		return nil, err
 	}
-	return s.St.StartCosts(ctx, card, rule)
+	return s.St.StartCosts(ctx, card, reaches(rule, s.WB.SmartCharging(cp.ID, cp.Config)))
+}
+
+// reaches is what of a rule a forecast may count on: without Smart Charging neither a limit nor a schedule gets to the charger.
+func reaches(rule store.Rule, smart bool) store.Rule {
+	if !smart {
+		return store.Rule{}
+	}
+	return rule
 }

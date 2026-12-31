@@ -197,6 +197,36 @@ func TestCostsEndpoint(t *testing.T) {
 	}
 }
 
+// the schedule moves the charge into the expensive night, but only on a charger that can follow it
+func TestCostsWithoutSmartChargingIgnoreTheSchedule(t *testing.T) {
+	e := newCurEnv(t)
+	if code, b := e.code("PATCH", "/api/v1/cards/"+itoa(e.card.ID), map[string]any{"schedule": map[string]any{"from": "22:00", "to": "06:00"}}); code != 200 {
+		t.Fatal(code, b)
+	}
+	e.do("PUT", "/api/v1/tariff", `{"rates":[{"start":"2026-06-01T10:00:00Z","end":"2026-06-01T20:00:00Z","value":0.10},{"start":"2026-06-01T20:00:00Z","end":"2026-06-02T10:00:00Z","value":0.50}]}`)
+	first := func(smart bool, want int64) {
+		t.Helper()
+		e.wb.noSmart = !smart
+		var c costsBody
+		var cp struct {
+			Costs *costsBody `json:"stop_after_costs"`
+		}
+		e.get("/api/v1/charge-points/WB1/costs?card_id="+itoa(e.card.ID), &c)
+		e.get("/api/v1/charge-points/WB1", &cp)
+		if cp.Costs != nil {
+			c = *cp.Costs
+		}
+		if len(c.Items) == 0 || c.Items[0].AmountCents != want {
+			t.Fatalf("smart %v: %+v", smart, c)
+		}
+	}
+	first(true, 250)
+	first(false, 50)
+	e.run()
+	first(true, 250)
+	first(false, 50)
+}
+
 func TestStopAfterCostsOnChargers(t *testing.T) {
 	e := newCurEnv(t)
 	e.st.AddPrice(bg, "default", 0, i64(2500), time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC), "")

@@ -158,7 +158,7 @@ func (s *Server) linkStatus(w http.ResponseWriter, r *http.Request, c store.Card
 			v.Current = x.Current
 		}
 		if j, err := s.St.CurrentJob(ctx, x.ID); err == nil {
-			v.StopAfterCosts, _ = s.St.RunningCosts(ctx, x, applyPicked(j.Rule, pickedA))
+			v.StopAfterCosts, _ = s.St.RunningCosts(ctx, x, applyPicked(reaches(j.Rule, smart), pickedA))
 		}
 	} else {
 		if smart {
@@ -171,7 +171,7 @@ func (s *Server) linkStatus(w http.ResponseWriter, r *http.Request, c store.Card
 			v.Current = &cur
 		}
 		if rule, err := s.St.RuleFor(ctx, cp.ID, c.UID); err == nil {
-			if sc, err := s.St.StartCosts(ctx, c, applyPicked(rule, pickedA)); err == nil && len(sc.Items) > 0 {
+			if sc, err := s.St.StartCosts(ctx, c, applyPicked(reaches(rule, smart), pickedA)); err == nil && len(sc.Items) > 0 {
 				v.StopAfterCosts = &sc
 			}
 		}
