@@ -240,11 +240,15 @@ The statement arrives as an HTML table, which you can customize with a Jinja2 te
 
 | | Plugkeeper | [evcc](https://github.com/evcc-io/evcc) | [OCPP for Home Assistant](https://github.com/lbbrhzn/ocpp) | [SteVe](https://github.com/steve-community/steve) |
 |---|---|---|---|---|
-| **Best for** | **Sharing a wallbox** | **Solar power and dynamic prices** | **Home Assistant users** | **Managing many chargers** |
+| **Best for** | **Sharing a wallbox and its costs** | **Solar power and dynamic prices** | **Home Assistant users** | **Managing many chargers** |
+| Only approved cards can charge | ✅ | – | ✅ | ✅ |
+| Monthly kWh limit per person | ✅ | – | – | – |
+| Price per person or card | ✅ | – | – | – |
+| Statement per person by email and as a PDF | ✅ | – | – | – |
+| Charging links for guests, no login needed | ✅ | – | – | – |
 | Cost of each session | ✅ | ✅ | – | – |
-| Limits and statements per person | ✅ | – | – | – |
-| Charging with surplus solar power | – | ✅ | With your own automations | – |
-| Charging when power is cheap | On a schedule | Automatically | With your own automations | With charging profiles |
+| Charging with surplus solar power | [Through the API](#change-the-current-while-charging) | ✅ | With your own automations | Through the API |
+| Charging when power is cheap | ✅ On a schedule or [through the API](#change-the-current-while-charging) | ✅ | With your own automations | With charging profiles |
 | Chargers | OCPP 1.6 | Many brands, with or without OCPP | OCPP 1.6 and 2.0.1 | OCPP 1.2 to 1.6 |
 | Runs as | One small container | One app or container | Home Assistant integration | Java app with MySQL or MariaDB |
 
