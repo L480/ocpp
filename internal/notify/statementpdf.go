@@ -10,10 +10,10 @@ import (
 )
 
 // PayBlock is what the transfer of an open statement needs, or nil: only an open statement in euros with an amount the
-// transfer can carry, and saved payment details, get a code.
+// transfer can carry, and saved payment details, get a code, and none that is for the record only.
 func (s *Service) PayBlock(ctx context.Context, st store.Statement) *pdf.Pay {
 	pay := s.St.Payment(ctx)
-	if !pay.Set() || st.Status != "open" || s.St.Currency(ctx).Code != "EUR" || st.TotalCents < 1 || st.TotalCents > payment.MaxCents {
+	if !pay.Set() || st.RecordOnly || st.Status != "open" || s.St.Currency(ctx).Code != "EUR" || st.TotalCents < 1 || st.TotalCents > payment.MaxCents {
 		return nil
 	}
 	ref := "Statement " + st.Number

@@ -51,7 +51,7 @@ A session without a price has `amount_cents: null`. A fixed price is the one val
 
 | | |
 |---|---|
-| `GET /people`, `POST /people` | `{name, note, email, monthly_email, monthly_limit_wh}` |
+| `GET /people`, `POST /people` | `{name, note, email, monthly_email, monthly_limit_wh, record_only}`; with `record_only`, statements have no bank details, QR code or payment status, for example as proof for an employer |
 | `PATCH /people/{id}` | Same fields plus `active`, `archived`. Archiving answers 409 while the person has unbilled or running sessions |
 | `DELETE /people/{id}` | Only for a person without any session or statement (`deletable` in `GET /people`), otherwise 409. Their cards, prices and the start hooks and charging links that use the cards go too |
 | `GET /cards`, `POST /cards` | `{uid, label, person_id, valid_until, assign_earlier}`; `valid_until` as a date (`2026-01-31`) is valid through that whole local day, stored as the next local midnight; `assign_earlier` also gives the person the earlier unassigned sessions of this card |
@@ -116,7 +116,7 @@ Tibber's `total` covers energy and taxes. If it doesn't include your grid fees, 
 | `POST /statements/{id}/paid`, `/unpaid`, `/cancel` | Cancelling frees the sessions again |
 | `POST /statements/{id}/email` | Queue the statement email to the person |
 | `GET /statements/{id}/pdf` | The statement as a PDF (A4, `application/pdf`, shown inline). It includes a QR code for the bank transfer if `payment-qr` has one |
-| `GET /statements/{id}/payment-qr` | That QR code as SVG. 404 if the statement is paid or cancelled, has no amount due or isn't in euros, or if no bank details are saved |
+| `GET /statements/{id}/payment-qr` | That QR code as SVG. 404 if the statement is paid or cancelled, has no amount due or isn't in euros, if the person has `record_only` set, or if no bank details are saved |
 | `GET/PUT /payment` | Bank details `{name, iban, bic}`: the account holder (1 to 70 characters), the IBAN (spaces and lower case are fine, the check digits are verified) and an optional BIC. Sending all three empty removes them |
 
 `POST /statements` takes `{person_id, end_date, hash}`; with the hash of the preview it answers 409 only if the lines are not the ones of that preview. Sessions that need a review or have no price are left out and reported.

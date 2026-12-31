@@ -21,6 +21,7 @@ type Person struct {
 	MonthlyLimitWh *int64     `json:"monthly_limit_wh"`
 	Email          string     `json:"email"`
 	MonthlyEmail   bool       `json:"monthly_email"`
+	RecordOnly     bool       `json:"record_only"` // statements are proof, for an employer for example, and ask for no payment
 	ArchivedAt     *time.Time `json:"archived_at"`
 	CreatedAt      time.Time  `json:"created_at"`
 	PriceE4        *int64     `json:"price_e4"`
@@ -87,7 +88,7 @@ func (s *Store) ListPeople(ctx context.Context, archived bool) ([]Person, error)
 	if err != nil {
 		return nil, err
 	}
-	q := `SELECT id,name,note,active,monthly_limit_wh,email,monthly_email,archived_at,created_at,NOT ` + personUsed + ` FROM people`
+	q := `SELECT id,name,note,active,monthly_limit_wh,email,monthly_email,record_only,archived_at,created_at,NOT ` + personUsed + ` FROM people`
 	if !archived {
 		q += ` WHERE archived_at IS NULL`
 	}
@@ -95,7 +96,7 @@ func (s *Store) ListPeople(ctx context.Context, archived bool) ([]Person, error)
 		var lim sql.NullInt64
 		var arch sql.NullString
 		var cr string
-		err = r.Scan(&p.ID, &p.Name, &p.Note, &p.Active, &lim, &p.Email, &p.MonthlyEmail, &arch, &cr, &p.Deletable)
+		err = r.Scan(&p.ID, &p.Name, &p.Note, &p.Active, &lim, &p.Email, &p.MonthlyEmail, &p.RecordOnly, &arch, &cr, &p.Deletable)
 		p.MonthlyLimitWh, p.ArchivedAt, p.CreatedAt = nullInt(lim), ptp(arch), pt(cr)
 		_, p.PriceE4 = pb.lookup("person", p.ID, s.Now())
 		return
@@ -116,6 +117,7 @@ type PersonIn struct {
 	MonthlyLimitWh *int64 `json:"monthly_limit_wh"`
 	Email          string `json:"email"`
 	MonthlyEmail   bool   `json:"monthly_email"`
+	RecordOnly     bool   `json:"record_only"`
 }
 
 func cleanEmail(e string) (string, error) {
@@ -141,9 +143,9 @@ func (s *Store) CreatePerson(ctx context.Context, in PersonIn) (int64, error) {
 	var id int64
 	err = s.tx(ctx, func(tx *sql.Tx) error {
 		// the id of a deleted person is never given out again: the change log, events and emails still name it
-		r, err := tx.ExecContext(ctx, `INSERT INTO people(id,name,note,monthly_limit_wh,email,monthly_email,created_at) VALUES(
-			1+MAX((SELECT COALESCE(MAX(id),0) FROM people),(SELECT COALESCE(MAX(CAST(entity_id AS INTEGER)),0) FROM changes WHERE entity='person')),?,?,?,?,?,?)`,
-			in.Name, in.Note, in.MonthlyLimitWh, in.Email, in.MonthlyEmail, ts(s.Now()))
+		r, err := tx.ExecContext(ctx, `INSERT INTO people(id,name,note,monthly_limit_wh,email,monthly_email,record_only,created_at) VALUES(
+			1+MAX((SELECT COALESCE(MAX(id),0) FROM people),(SELECT COALESCE(MAX(CAST(entity_id AS INTEGER)),0) FROM changes WHERE entity='person')),?,?,?,?,?,?,?)`,
+			in.Name, in.Note, in.MonthlyLimitWh, in.Email, in.MonthlyEmail, in.RecordOnly, ts(s.Now()))
 		if err != nil {
 			return err
 		}
@@ -163,6 +165,7 @@ type PersonPatch struct {
 	MonthlyLimitWh Opt[int64] `json:"monthly_limit_wh"`
 	Email          *string    `json:"email"`
 	MonthlyEmail   *bool      `json:"monthly_email"`
+	RecordOnly     *bool      `json:"record_only"`
 	Archived       *bool      `json:"archived"`
 }
 
@@ -201,6 +204,9 @@ func (s *Store) UpdatePerson(ctx context.Context, id int64, p PersonPatch) error
 		}
 		if p.MonthlyEmail != nil {
 			set("monthly_email", *p.MonthlyEmail)
+		}
+		if p.RecordOnly != nil {
+			set("record_only", *p.RecordOnly)
 		}
 		if r.err != nil {
 			return r.err

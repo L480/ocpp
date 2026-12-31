@@ -344,3 +344,87 @@ func TestPaymentQRInScheduledAndTestEmailsAndThePreview(t *testing.T) {
 		t.Fatalf("no code in the preview: %s", p.Text)
 	}
 }
+
+func TestStatementsForTheRecordAskForNoPayment(t *testing.T) {
+	e := newEnv(t)
+	st, anna := e.openStatement()
+	if _, err := e.st.SetPayment(bg, store.Payment{Name: "Anna Beispiel", IBAN: "DE89370400440532013000"}); err != nil {
+		t.Fatal(err)
+	}
+	on := true
+	if err := e.svc.SaveEmailSettings(bg, EmailPatch{AttachPDF: &on, PaymentQR: &on}); err != nil {
+		t.Fatal(err)
+	}
+	send := func() store.Delivery {
+		t.Helper()
+		d, err := e.svc.EmailStatement(bg, st.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return d
+	}
+	if d := send(); !strings.Contains(d.Body, "DE89 3704") || !strings.Contains(d.Body, "The amount due is") {
+		t.Fatal("no bank details without the setting")
+	}
+	bill, _ := e.st.GetStatement(bg, st.ID)
+	withPay, err := e.svc.StatementPDF(bg, bill)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := e.st.UpdatePerson(bg, anna, store.PersonPatch{RecordOnly: &on}); err != nil {
+		t.Fatal(err)
+	}
+	record, _ := e.st.GetStatement(bg, st.ID)
+	if !record.RecordOnly || e.svc.PayBlock(bg, record) != nil {
+		t.Fatalf("%+v", record)
+	}
+	b, err := e.svc.StatementPDF(bg, record)
+	if err != nil || len(b) >= len(withPay) {
+		t.Fatalf("%v, %d and %d bytes", err, len(b), len(withPay))
+	}
+	if d := send(); strings.Contains(d.Body, "DE89 3704") || strings.Contains(d.Body, "amount due") || !strings.Contains(d.Body, "The total is") {
+		t.Fatal(d.Body)
+	}
+	// the PDF looks the same whether it is paid or not
+	if err := e.st.SetPaid(bg, st.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	paid, _ := e.st.GetStatement(bg, st.ID)
+	if p, err := e.svc.StatementPDF(bg, paid); err != nil || !bytes.Equal(p, b) {
+		t.Fatalf("%v, the payment status is in the PDF", err)
+	}
+	if d := send(); strings.Contains(d.Body, "already paid") {
+		t.Fatal(d.Body)
+	}
+}
+
+func TestScheduledRunKnowsTheRecordSetting(t *testing.T) {
+	e := newEnv(t)
+	e.price()
+	on := true
+	if _, err := e.st.SetPayment(bg, store.Payment{Name: "Anna Beispiel", IBAN: "DE89370400440532013000"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.svc.SaveEmailSettings(bg, EmailPatch{PaymentQR: &on}); err != nil {
+		t.Fatal(err)
+	}
+	anna, ben := e.person("Anna", "anna@example.org", true), e.person("Ben", "ben@example.org", true)
+	if err := e.st.UpdatePerson(bg, anna, store.PersonPatch{RecordOnly: &on}); err != nil {
+		t.Fatal(err)
+	}
+	e.charge(anna, local(2026, 11, 5, 18, 0), 10000)
+	e.charge(ben, local(2026, 11, 6, 18, 0), 10000)
+	if err := e.svc.runMonth(bg, local(2026, 12, 1, 8, 0), e.svc.emailSettings(bg)); err != nil {
+		t.Fatal(err)
+	}
+	l, err := e.st.ListDeliveries(bg, store.DeliveryFilter{})
+	if err != nil || len(l) != 2 {
+		t.Fatalf("%v %d", err, len(l))
+	}
+	for _, d := range l {
+		full, _ := e.st.GetDelivery(bg, d.ID)
+		if has := strings.Contains(full.Body, "DE89 3704"); has != (*full.PersonID == ben) {
+			t.Errorf("%s: bank details %v", full.Recipient, has)
+		}
+	}
+}

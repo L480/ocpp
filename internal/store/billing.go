@@ -40,6 +40,7 @@ type Statement struct {
 	TotalWh     int64           `json:"total_wh"`
 	TotalCents  int64           `json:"total_cents"`
 	Count       int             `json:"count"`
+	RecordOnly  bool            `json:"record_only"` // the person's setting as it is now
 	Items       []StatementItem `json:"items,omitempty"`
 	Skipped     int             `json:"-"` // sessions left out at creation (review or no price)
 }
@@ -220,8 +221,12 @@ func (s *Store) CreateStatementWith(ctx context.Context, person int64, end, hash
 			return err
 		}
 		if after != nil {
+			var rec bool
+			if err := tx.QueryRowContext(ctx, `SELECT `+recordOnly+` FROM statements WHERE id=?`, id).Scan(&rec); err != nil {
+				return err
+			}
 			return after(tx, Statement{ID: id, Number: x.number, PersonID: person, PersonName: p.PersonName, PeriodEnd: end, CreatedAt: x.now, Status: "open",
-				TotalWh: p.TotalWh, TotalCents: p.TotalCents, Count: len(p.Items), Items: p.Items, Skipped: p.ExcludedReview + p.ExcludedNoPrice})
+				TotalWh: p.TotalWh, TotalCents: p.TotalCents, Count: len(p.Items), RecordOnly: rec, Items: p.Items, Skipped: p.ExcludedReview + p.ExcludedNoPrice})
 		}
 		return nil
 	})
@@ -231,13 +236,14 @@ func (s *Store) CreateStatementWith(ctx context.Context, person int64, end, hash
 	return s.GetStatement(ctx, id)
 }
 
-const stmtCols = `id,number,person_id,person_name,period_end,created_at,paid_at,cancelled_at,total_wh,total_cents,item_count`
+const recordOnly = `COALESCE((SELECT record_only FROM people WHERE people.id=statements.person_id),0)`
+const stmtCols = `id,number,person_id,person_name,period_end,created_at,paid_at,cancelled_at,total_wh,total_cents,item_count,` + recordOnly
 
 func scanStatement(r interface{ Scan(...any) error }) (Statement, error) {
 	var x Statement
 	var cr string
 	var paid, canc sql.NullString
-	err := r.Scan(&x.ID, &x.Number, &x.PersonID, &x.PersonName, &x.PeriodEnd, &cr, &paid, &canc, &x.TotalWh, &x.TotalCents, &x.Count)
+	err := r.Scan(&x.ID, &x.Number, &x.PersonID, &x.PersonName, &x.PeriodEnd, &cr, &paid, &canc, &x.TotalWh, &x.TotalCents, &x.Count, &x.RecordOnly)
 	x.CreatedAt, x.PaidAt, x.CancelledAt = pt(cr), ptp(paid), ptp(canc)
 	switch {
 	case x.CancelledAt != nil:
