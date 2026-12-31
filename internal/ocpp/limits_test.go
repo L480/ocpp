@@ -381,6 +381,21 @@ func TestNotImplementedCompositeIsNotAskedAgain(t *testing.T) {
 	}
 }
 
+// Every question a charger leaves open takes a whole timeout, and a change of the current has to wait for it.
+func TestUnreadableCompositeIsNotAskedAgain(t *testing.T) {
+	r, asked := compositeRig(t, map[string]any{"status": "Accepted", "chargingSchedule": "none"})
+	r.patchCard(store.CardPatch{MaxCurrent: amp(10)})
+	id := r.startTx()
+	r.waitSets(1)
+	for i := 0; i < 4; i++ {
+		r.advance(6 * time.Second)
+		r.sweep()
+	}
+	if st := r.srv.CurrentState("WB1", id); st != "applied" || asked() != 1 {
+		t.Fatalf("%s, asked %d times", st, asked())
+	}
+}
+
 func TestCheckLimit(t *testing.T) {
 	r, _ := compositeRig(t, schedule("A", 16), schedule("W", 3000), map[string]any{"status": "Rejected"})
 	if v, err := r.srv.CheckLimit(bg, "WB1", 1); err != nil || v == nil || *v != 16 {

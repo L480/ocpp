@@ -55,7 +55,7 @@ func (r compositeResp) limitNow(now time.Time) *float64 {
 	return &vals[pick]
 }
 
-// composite asks which limit applies on a connector now. An unknown answer is nil; a charger that does not know the command is not asked again.
+// composite asks which limit applies on a connector now. An unknown answer is nil; a charger that does not know the command or does not answer it is not asked again until it reconnects.
 func (c *conn) composite(ctx context.Context, connector int) (*float64, error) {
 	if c.cs.noComposite.Load() {
 		return nil, nil
@@ -69,7 +69,10 @@ func (c *conn) composite(ctx context.Context, connector int) (*float64, error) {
 		return nil, nil
 	case errors.As(err, &ce):
 		return nil, nil
-	case err != nil:
+	case err == ErrOffline || ctx.Err() != nil:
+		return nil, err
+	case err != nil: // silent or unreadable: asking again would hold up every change of the current
+		c.cs.noComposite.Store(true)
 		return nil, err
 	case eq(string(r.Status), "NotSupported"):
 		c.cs.noComposite.Store(true)

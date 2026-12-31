@@ -96,7 +96,7 @@ func (s *Server) ChangeAvailability(ctx context.Context, cp string, connector in
 	if err != nil || connector != 0 {
 		return st, err
 	}
-	return st, s.St.SetOutOfService(ctx, cp, t == "Inoperative")
+	return st, s.St.SetOutOfService(context.WithoutCancel(ctx), cp, t == "Inoperative") // the charger has done it, whoever still listens
 }
 
 func (s *Server) ClearCache(ctx context.Context, cp string) error {

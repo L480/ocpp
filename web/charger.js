@@ -147,7 +147,7 @@ function section(cp, reload) {
           run('Clear cache', 'clear-cache', {}, 'Cache cleared'), run('Unlock connector', 'unlock', { connector: 1 }, 'Unlocked'),
           cp.smart_charging ? h('button', { class: 'btn small', 'data-testid': 'cmd-check-limit', text: 'Check current limit', onclick: async () => {
             const r = await act(() => post(`/charge-points/${cp.id}/check-limit`, { connector: 1 }));
-            if (r) toast(r.limit == null ? 'The charger reports no limit' : `The charger reports a limit of ${r.limit} A`);
+            if (r) toast(r.limit == null ? 'The charger did not report a limit' : `The charger reports a limit of ${r.limit} A`);
           } }) : null),
       ] : connection(cp)),
     hooksCard(cp));
