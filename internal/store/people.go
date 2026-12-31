@@ -46,6 +46,11 @@ type Card struct {
 	Schedule       *Schedule `json:"schedule"`
 }
 
+// Runs tells whether the session is this card's own: a digital card can be handed to another person while a charge with it runs.
+func (c Card) Runs(x Session) bool {
+	return strings.EqualFold(x.UID, c.UID) && (x.PersonID == nil || *x.PersonID == c.PersonID)
+}
+
 var dateRe = regexp.MustCompile(`^\d{4}-\d\d-\d\d$`)
 
 // ParseWhen accepts a local date (start or last second of that day) or an RFC3339 time.

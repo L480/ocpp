@@ -139,7 +139,7 @@ func (s *Server) linkStatus(w http.ResponseWriter, r *http.Request, c store.Card
 		}
 	}
 	x, running := s.St.RunningSession(ctx, cp.ID, 1)
-	if running && !strings.EqualFold(x.UID, c.UID) {
+	if running && !c.Runs(x) {
 		v.Busy = true
 		writeJSON(w, http.StatusOK, v)
 		return
