@@ -6,7 +6,7 @@ import (
 )
 
 // schemaVersion lives in PRAGMA user_version. There are no migrations: a database of another version is refused.
-const schemaVersion = 5
+const schemaVersion = 6
 
 func createSchema(db *sql.DB) error {
 	var v int
@@ -64,6 +64,11 @@ CREATE TABLE prices(
   label TEXT NOT NULL DEFAULT '',
   created_at TEXT NOT NULL);
 CREATE INDEX prices_ref ON prices(scope,ref_id,valid_from);
+-- prices of a dynamic tariff, sent by another system; spans never overlap
+CREATE TABLE tariff(
+  start_at TEXT PRIMARY KEY,
+  end_at TEXT NOT NULL,
+  price_e4 INTEGER NOT NULL) WITHOUT ROWID;
 CREATE TABLE charge_points(
   id TEXT PRIMARY KEY,
   name TEXT NOT NULL,
@@ -149,7 +154,11 @@ CREATE TABLE sessions(
   ev_end TEXT,
   ev_energy INTEGER,
   ev_review TEXT NOT NULL DEFAULT '',
-  ev_late TEXT NOT NULL DEFAULT '');
+  ev_late TEXT NOT NULL DEFAULT '',
+  -- cache of a dynamic price: energy that flowed during known rates, its cost (Wh × price_e4), the rate at the start
+  tariff_wh INTEGER NOT NULL DEFAULT 0,
+  tariff_cost INTEGER NOT NULL DEFAULT 0,
+  tariff_start_e4 INTEGER);
 CREATE UNIQUE INDEX sessions_start_uq ON sessions(start_key) WHERE start_key<>'';
 CREATE UNIQUE INDEX sessions_orphan_uq ON sessions(orphan_key) WHERE orphan_key<>'';
 CREATE INDEX sessions_conn ON sessions(cp_id,connector_id,start_at);

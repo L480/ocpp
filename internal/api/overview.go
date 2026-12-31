@@ -158,6 +158,10 @@ func (s *Server) overview(r *http.Request) (any, error) {
 		return nil, err
 	}
 	dp, _ := prices.For(nil, nil, now)
+	rate, err := s.St.RateAt(ctx, now)
+	if err != nil {
+		return nil, err
+	}
 	return map[string]any{
 		"charge_points": live,
 		"month":         map[string]any{"key": cur, "people": monthList},
@@ -165,7 +169,7 @@ func (s *Server) overview(r *http.Request) (any, error) {
 		"months":        map[string]any{"keys": months, "people": seriesList},
 		"warnings": map[string]any{
 			"needs_review": review, "gaps": gaps, "gap_wh": gapWh, "unassigned": unassigned,
-			"unknown_charge_points": len(unknown), "rejected_cards": len(rej), "default_price_missing": dp == nil, "email_unresolved": s.emailUnresolved(ctx),
+			"unknown_charge_points": len(unknown), "rejected_cards": len(rej), "default_price_missing": dp == nil && rate == nil, "tariff_missing": rate == nil && s.St.TariffActive(ctx), "email_unresolved": s.emailUnresolved(ctx),
 		},
 	}, nil
 }

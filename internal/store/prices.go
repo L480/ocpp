@@ -19,7 +19,59 @@ type Price struct {
 }
 
 // Amount is wh × price_e4 / 100000 in cents, rounded half up.
-func Amount(wh, e4 int64) int64 { return (wh*e4 + 50000) / 100000 }
+func Amount(wh, e4 int64) int64 { return cents(wh * e4) }
+
+// cents turns a sum of Wh × price_e4 into cents, rounded half up, also when it is negative.
+func cents(total int64) int64 { return floorDiv(total+50000, 100000) }
+
+func floorDiv(a, b int64) int64 {
+	q := a / b
+	if a%b != 0 && (a < 0) != (b < 0) {
+		q--
+	}
+	return q
+}
+
+// tariffCache is what the rates make of a session (the cache columns tariff_wh, tariff_cost, tariff_start_e4).
+type tariffCache struct {
+	wh, cost int64
+	start    *int64
+}
+
+type priced struct {
+	e4, cents *int64
+	source    string
+	total     int64 // Wh × price_e4, unrounded; only meaningful with a price
+}
+
+// price is what a session costs: the card's or person's price for all of it; otherwise energy that flowed while a rate was
+// known costs that rate and the rest the default price valid at the start. Without a price at all, or without a default
+// price for the part outside the rates, there is no price.
+func (pb *PriceBook) price(card, person *int64, start time.Time, energy int64, t tariffCache) priced {
+	p, src := pb.For(card, person, start)
+	if src == "card" || src == "person" || energy == 0 && t.start == nil || energy > 0 && t.wh == 0 {
+		if p == nil {
+			return priced{}
+		}
+		total := energy * *p
+		c := cents(total)
+		return priced{p, &c, src, total}
+	}
+	if energy == 0 {
+		z := int64(0)
+		return priced{t.start, &z, "tariff", 0}
+	}
+	rest := max(0, energy-t.wh)
+	total := t.cost
+	if rest > 0 {
+		if p == nil {
+			return priced{}
+		}
+		total += rest * *p
+	}
+	c, avg := cents(total), floorDiv(2*total+energy, 2*energy)
+	return priced{&avg, &c, "tariff", total}
+}
 
 type pkey struct {
 	scope string
@@ -234,7 +286,7 @@ type PricePreview struct {
 	BilledUnchange int   `json:"billed_unchanged"`
 }
 
-// PreviewPrice reports which unbilled sessions a new entry would re-price (sessions are priced by their start time).
+// PreviewPrice reports which unbilled sessions a new entry would re-price.
 func (s *Store) PreviewPrice(ctx context.Context, scope string, ref int64, e4 *int64, from time.Time) (PricePreview, error) {
 	var out PricePreview
 	ref, err := s.checkPrice(ctx, s.r, scope, ref, e4)
@@ -255,16 +307,16 @@ func (s *Store) PreviewPrice(ctx context.Context, scope string, ref int64, e4 *i
 		if x.Ignored {
 			continue
 		}
-		np, _ := nb.For(x.CardID, x.PersonID, x.StartedAt)
-		if sameE4(x.PriceE4, np) {
+		np := nb.price(x.CardID, x.PersonID, x.StartedAt, x.EnergyWh, x.tar)
+		if sameE4(x.PriceE4, np.e4) && sameE4(x.AmountCents, np.cents) {
 			continue
 		}
 		out.Changed++
 		if x.AmountCents != nil {
 			out.OldCents += *x.AmountCents
 		}
-		if np != nil {
-			out.NewCents += Amount(x.EnergyWh, *np)
+		if np.cents != nil {
+			out.NewCents += *np.cents
 		}
 	}
 	billed, err := s.All(ctx, SessionFilter{From: &from, Billed: &yes})

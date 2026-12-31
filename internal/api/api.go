@@ -105,6 +105,9 @@ func (s *Server) Handler() http.Handler {
 	h("POST", "/prices", s.createPrice)
 	h("PATCH", "/prices/{id}", s.patchPrice)
 	h("DELETE", "/prices/{id}", s.deletePrice)
+	h("GET", "/tariff", s.tariff)
+	h("PUT", "/tariff", s.putTariff)
+	h("DELETE", "/tariff", s.deleteTariff)
 	h("GET", "/statements", s.statements)
 	h("POST", "/statements", s.createStatement)
 	h("POST", "/statements/preview", s.previewStatement)
@@ -120,6 +123,7 @@ func (s *Server) Handler() http.Handler {
 	h("GET", "/charge-points/{id}/config", s.config)
 	h("PUT", "/charge-points/{id}/config", s.putConfig)
 	h("GET", "/charge-points/{id}/log", s.cpLog)
+	h("GET", "/charge-points/{id}/costs", s.costs)
 	for _, c := range []string{"start", "stop", "unlock", "reset", "availability", "clear-cache", "sync-list", "trigger", "apply-recommended", "current", "stop-after", "check-limit"} {
 		h("POST", "/charge-points/{id}/"+c, s.command(c))
 	}

@@ -49,6 +49,10 @@ type Session struct {
 	Phases  []Phase  `json:"phases,omitempty"`
 	// the energy after which the backend stops the session; filled with them, not a fact either
 	StopAfterWh *int64 `json:"stop_after_wh,omitempty"`
+
+	tar       tariffCache // not shown: what the price was computed from
+	costTotal int64       // Wh × price_e4 of costWh, unrounded; valid while AmountCents is set
+	costWh    int64
 }
 
 type SessionFilter struct {
@@ -83,7 +87,7 @@ const sessionSQL = `SELECT s.id,s.cp_id,COALESCE(cp.name,s.cp_id),s.connector_id
  CASE WHEN s.orphan_key<>'' OR s.ignored=1 THEN NULL ELSE (SELECT COALESCE(q.meter_stop_wh,q.last_meter_wh)+COALESCE((SELECT SUM(MAX(0,i.meter_stop_wh-i.meter_start_wh)) FROM sessions i
   WHERE i.cp_id=s.cp_id AND i.connector_id IN (0,s.connector_id) AND i.ignored=1 AND i.meter_start_wh IS NOT NULL AND i.meter_stop_wh IS NOT NULL AND (i.started_at,i.id)>(q.started_at,q.id) AND (i.started_at,i.id)<(s.started_at,s.id)),0)
   FROM sessions q WHERE q.cp_id=s.cp_id AND q.connector_id IN (0,s.connector_id) AND q.ignored=0 AND (q.orphan_key='' OR q.meter_start_wh IS NOT NULL AND q.meter_stop_wh IS NOT NULL)
-  AND (q.started_at,q.id)<(s.started_at,s.id) ORDER BY q.started_at DESC,q.id DESC LIMIT 1) END,s.energy_wh,s.raw_wh,si.raw_wh,s.ignored
+  AND (q.started_at,q.id)<(s.started_at,s.id) ORDER BY q.started_at DESC,q.id DESC LIMIT 1) END,s.energy_wh,s.raw_wh,si.raw_wh,s.ignored,s.tariff_wh,s.tariff_cost,s.tariff_start_e4
 FROM sessions s JOIN charge_points cp ON cp.id=s.cp_id
 LEFT JOIN people p ON p.id=s.person_id LEFT JOIN cards c ON c.uid=s.uid LEFT JOIN card_owners o ON o.id=s.owner_id
 LEFT JOIN statements st ON st.id=s.statement_id
@@ -98,13 +102,13 @@ func reviewList(r string) []string {
 
 func scanSession(r interface{ Scan(...any) error }, pb *PriceBook, now time.Time) (Session, error) {
 	var x Session
-	var pid, cid, mstart, mstop, last, pw, stmt, e4, amt, prev, item sql.NullInt64
+	var pid, cid, mstart, mstop, last, pw, stmt, e4, amt, prev, item, tstart sql.NullInt64
 	var started string
 	var stopped, lastAt sql.NullString
 	var review string
 	err := r.Scan(&x.ID, &x.CP, &x.CPName, &x.Connector, &x.UID, &pid, &x.PersonName, &cid, &x.CardLabel,
 		&started, &stopped, &mstart, &mstop, &last, &lastAt, &pw, &x.State, &x.StopReason, &x.StopUID, &review, &x.Note,
-		&stmt, &x.StatementNumber, &e4, &amt, &prev, &x.EnergyWh, &x.RawWh, &item, &x.Ignored)
+		&stmt, &x.StatementNumber, &e4, &amt, &prev, &x.EnergyWh, &x.RawWh, &item, &x.Ignored, &x.tar.wh, &x.tar.cost, &tstart)
 	if err != nil {
 		return x, err
 	}
@@ -112,6 +116,7 @@ func scanSession(r interface{ Scan(...any) error }, pb *PriceBook, now time.Time
 	x.StartedAt, x.StoppedAt, x.LastMeterAt = pt(started), ptp(stopped), ptp(lastAt)
 	x.ReviewReasons, x.NeedsReview = reviewList(review), review != ""
 	x.Billed = stmt.Valid
+	x.tar.start = nullInt(tstart)
 	if item.Valid && item.Int64 != x.RawWh { // compared before corrections, so a correction cannot hide a later real stop
 		w := x.RawWh - item.Int64
 		x.LateEnergyWh = &w
@@ -135,9 +140,8 @@ func scanSession(r interface{ Scan(...any) error }, pb *PriceBook, now time.Time
 			x.PriceE4, x.PriceSource = &e4.Int64, "statement"
 			x.AmountCents = &amt.Int64
 		}
-	} else if p, src := pb.For(x.CardID, x.PersonID, x.StartedAt); p != nil {
-		a := Amount(x.EnergyWh, *p)
-		x.PriceE4, x.PriceSource, x.AmountCents = p, src, &a
+	} else if p := pb.price(x.CardID, x.PersonID, x.StartedAt, x.EnergyWh, x.tar); p.e4 != nil {
+		x.PriceE4, x.PriceSource, x.AmountCents, x.costTotal, x.costWh = p.e4, p.source, p.cents, p.total, x.EnergyWh
 	}
 	return x, nil
 }

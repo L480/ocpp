@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"net/http"
+	"strconv"
 	"strings"
 
 	"github.com/L480/plugkeeper/internal/ocpp"
@@ -17,6 +18,8 @@ type cpView struct {
 	SmartCharging bool `json:"smart_charging"`
 	// what the charger has of max_current: "" without one, pending, applied, rejected or not_supported
 	MaxCurrentState string `json:"max_current_state"`
+	// what the whole running session costs if it stops at each amount of the stop-after list
+	StopAfterCosts *store.StopCosts `json:"stop_after_costs,omitempty"`
 }
 
 func (s *Server) cpView(ctx context.Context, c store.ChargePoint) cpView {
@@ -35,6 +38,9 @@ func (s *Server) cpView(ctx context.Context, c store.ChargePoint) cpView {
 	}
 	if v.Session != nil {
 		s.stamp(v.Session)
+		if j, err := s.St.CurrentJob(ctx, v.Session.ID); err == nil {
+			v.StopAfterCosts, _ = s.St.RunningCosts(ctx, *v.Session, j.Rule)
+		}
 	}
 	return v
 }
@@ -276,4 +282,43 @@ func errText(err error) string {
 		return ""
 	}
 	return err.Error()
+}
+
+// costs is the price of each "stop after" amount for a start now with a card; the choices are checked like those of a start.
+func (s *Server) costs(r *http.Request) (any, error) {
+	ctx, q := r.Context(), r.URL.Query()
+	cp, err := s.St.GetCP(ctx, r.PathValue("id"))
+	if err != nil {
+		return nil, err
+	}
+	id, err := strconv.ParseInt(q.Get("card_id"), 10, 64)
+	if err != nil || id <= 0 {
+		return nil, store.Bad("card_id is required")
+	}
+	card, err := s.St.GetCard(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	var ch store.CurrentChange
+	if v := q.Get("max_current"); v != "" {
+		n, err := strconv.ParseInt(v, 10, 64)
+		if err != nil {
+			return nil, store.Bad("Invalid max_current")
+		}
+		if !s.WB.SmartCharging(cp.ID, cp.Config) {
+			return nil, store.Conflict("The charger does not support a current limit")
+		}
+		ch.Chosen = store.Opt[int64]{Set: true, V: &n}
+	}
+	if ch.IgnoreSchedule, err = qBool(q.Get("ignore_schedule")); err != nil {
+		return nil, err
+	}
+	rule, err := s.St.RuleFor(ctx, cp.ID, card.UID)
+	if err != nil {
+		return nil, err
+	}
+	if rule, err = rule.Apply(ch); err != nil {
+		return nil, err
+	}
+	return s.St.StartCosts(ctx, card, rule)
 }
