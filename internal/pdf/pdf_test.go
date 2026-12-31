@@ -126,8 +126,11 @@ func TestStates(t *testing.T) {
 	paid := render(t, in)
 	in.Statement.Status, in.Statement.PaidAt, in.Statement.CancelledAt = "cancelled", nil, &now
 	cancelled := render(t, in)
-	if bytes.Equal(open, paid) || bytes.Equal(paid, cancelled) || bytes.Equal(open, cancelled) {
-		t.Fatal("the states look alike")
+	if !bytes.Equal(open, paid) {
+		t.Fatal("the payment status is in the PDF")
+	}
+	if bytes.Equal(open, cancelled) {
+		t.Fatal("a cancelled statement looks like an open one")
 	}
 	compress = false
 	defer func() { compress = true }()

@@ -62,7 +62,7 @@ func (s *Service) StatementPDF(ctx context.Context, st store.Statement) ([]byte,
 // PDFName is the file name of a statement's PDF.
 func PDFName(st store.Statement) string { return "statement-" + st.Number + ".pdf" }
 
-// pdfOf makes the PDF of what a delivery is about, as it is now: a paid statement is sent as paid. The test email has the sample.
+// pdfOf makes the PDF of what a delivery is about, as it is now: once a statement is paid, it has no payment details. The test email has the sample.
 func (s *Service) pdfOf(ctx context.Context, d store.Delivery) ([]byte, string, error) {
 	if d.StatementID == nil {
 		st, _ := email.SampleStatement(s.St.Loc)

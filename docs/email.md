@@ -56,7 +56,7 @@ Check the delivery log under *Billing → Sent emails*, then *Retry* or *Dismiss
 ## PDF
 
 *Attach the statement as a PDF* in the schedule card adds the statement as a PDF to every statement email, scheduled or manual, and the test email gets a sample.
-The PDF is generated when the email is sent, so retries show the current payment status. If that fails, the delivery log shows the reason and the email is not sent.
+The PDF is generated when the email is sent, so a retry leaves out the payment details if the statement has been paid in the meantime. The PDF never says whether a statement is open or paid, but a cancelled one is marked as cancelled. If the PDF can't be created, the delivery log shows the reason and the email is not sent.
 The log shows *with PDF*. The same PDF is under *Download PDF* on a statement.
 
 ## Payment QR code
@@ -71,7 +71,7 @@ To place it elsewhere in your own email text, use `payment`:
 {% if payment %}{{ payment.holder }}, {{ payment.iban }}, {{ payment.reference }} <img src="{{ payment.qr }}" width="200" height="200">{% endif %}
 ```
 
-For someone who doesn't pay you, for example because the statement is proof for their employer, turn on *Statements are for the record only* (*People & cards → Edit* in the **⋯ menu** of the person). Their statements then have no bank details or QR code, and the PDF doesn't show the payment status. In your own email text, check `statement.record_only`.
+For someone who doesn't pay you, for example because the statement is proof for their employer, turn on *Statements are for the record only* (*People & cards → Edit* in the **⋯ menu** of the person). Their statements then have no bank details or QR code, and the default email text doesn't mention whether they are paid. In your own email text, check `statement.record_only`.
 
 The preview and the test email use fictional sessions but your real bank details, so you can check the code with your banking app.
 
