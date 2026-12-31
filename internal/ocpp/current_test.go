@@ -186,6 +186,18 @@ func (r *curRig) waitSets(n int) {
 	r.t.Fatalf("%d profiles after 5 s, want %d", r.nSets(), n)
 }
 
+// until waits for something that happens after the charger's answer; a slow disk can take a while to store it
+func (r *curRig) until(what string, ok func() bool) {
+	r.t.Helper()
+	for i := 0; i < 250; i++ {
+		if ok() {
+			return
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	r.t.Fatal(what)
+}
+
 // settle waits until what a sweep triggered is over
 func (r *curRig) sweep() {
 	r.srv.conn("WB1").reconcile(true)
@@ -335,10 +347,7 @@ func TestLimitRemovedClearsTheProfile(t *testing.T) {
 	if r.nClears() != 2 {
 		t.Fatalf("%d clears", r.nClears())
 	}
-	time.Sleep(50 * time.Millisecond)
-	if j, _ := r.st.CurrentJob(bg, id); j.Sent {
-		t.Fatal("Unknown must clear the mark")
-	}
+	r.until("Unknown must clear the mark", func() bool { j, _ := r.st.CurrentJob(bg, id); return !j.Sent })
 }
 
 func TestSeveralPeriodsRefusedThenOne(t *testing.T) {
@@ -353,10 +362,7 @@ func TestSeveralPeriodsRefusedThenOne(t *testing.T) {
 	if first != 5 || second != 1 {
 		t.Fatal(first, second)
 	}
-	time.Sleep(50 * time.Millisecond)
-	if st := r.srv.CurrentState("WB1", id); st != "applied" {
-		t.Fatal(st)
-	}
+	r.until("not applied", func() bool { return r.srv.CurrentState("WB1", id) == "applied" })
 	r.sweep()
 	if r.nSets() != 2 {
 		t.Fatalf("%d", r.nSets())

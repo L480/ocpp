@@ -65,10 +65,7 @@ func TestDefaultProfileSentOnConnectAndChange(t *testing.T) {
 	if c, _ := r.st.GetCP(bg, "WB1"); !c.DefaultSent {
 		t.Fatal("not marked as sent")
 	}
-	time.Sleep(50 * time.Millisecond)
-	if s := r.defState(); s != "applied" {
-		t.Fatal(s)
-	}
+	r.until("the maximum is not applied", func() bool { return r.defState() == "applied" })
 	r.sweep()
 	r.sweep()
 	if r.defaults() != 1 {
