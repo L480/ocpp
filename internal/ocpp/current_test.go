@@ -59,6 +59,7 @@ func newCurRig(t *testing.T) *curRig {
 	cards, _ := r.st.ListCards(bg, false)
 	r.card = cards[0].ID
 	r.dial()
+	r.waitProfiles(r.profs) // before that, a profile has 3 periods at most
 	return r
 }
 
