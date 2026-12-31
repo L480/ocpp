@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { createGuard } from '../web/guard.mjs';
-import { amount, ct, currentRule, currentOptions, pausedBySchedule, phaseRows, scheduleText, daysText, nextStartText, startText, formDiff, sessionPatch, signedKwh, isLocalMidnight, chargerURL, statusText, powerSeconds, chargingSeconds, stopAfterOptions } from '../web/format.mjs';
+import { amount, avgPrice, ct, currentRule, currentOptions, pausedBySchedule, phaseRows, scheduleText, daysText, nextStartText, startText, formDiff, sessionPatch, signedKwh, isLocalMidnight, chargerURL, statusText, powerSeconds, chargingSeconds, stopAfterOptions } from '../web/format.mjs';
 
 test('a redraw of a page the user left is dropped', () => {
   const g = createGuard();
@@ -329,4 +329,10 @@ test('the next start shows the weekday only when it is more than a day away', ()
   assert.equal(startText({ schedule, changes_at: '2026-11-25T21:00:00Z' }, now, 'Europe/Berlin'), 'Start at 22:00');
   assert.equal(startText({ schedule, changes_at: '2026-11-30T09:00:00Z' }, now, 'Europe/Berlin'), 'Start Mon 10:00');
   assert.equal(startText({ schedule }, now, 'Europe/Berlin'), 'Start at 22:00');
+});
+
+test('the average price only divides by energy that has a price', () => {
+  assert.equal(avgPrice(300, 10000), '30.00');
+  assert.equal(avgPrice(300, 0), null);
+  assert.equal(avgPrice(0, 5000), '0.00');
 });

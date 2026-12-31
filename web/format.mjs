@@ -12,6 +12,8 @@ const dec = (v, scale) => {
 export const kwh = (wh) => dec(Math.floor((wh + 5) / 10), 2);
 export const kwh3 = (wh) => dec(wh, 3);
 export const amount = (cents) => dec(cents, 2);
+// average price per kWh in the currency's small unit; none without priced energy
+export const avgPrice = (cents, pricedWh) => (pricedWh > 0 ? (cents * 1000 / pricedWh).toFixed(2) : null);
 export const ct = (e4) => dec(e4, 2);
 export const duration = (sec) => `${Math.floor(sec / 3600)}:${String(Math.floor((sec % 3600) / 60)).padStart(2, '0')}`;
 
