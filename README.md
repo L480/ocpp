@@ -235,6 +235,13 @@ The statement arrives as an HTML table, which you can customize with a Jinja2 te
 - The UI and API have **no login**, and `docker-compose.yml` exposes them to your entire network. To make them reachable from outside, put them behind your own access layer (SSO proxy, VPN) and publish the port as `127.0.0.1:8080:8080`, because Docker bypasses host firewalls like ufw. Anyone who can reach them can also send email through your SMTP account.
 - The charger port uses unencrypted `ws://`. Keep it on your LAN and never forward it to the internet. See [SECURITY.md](SECURITY.md) for the threat model.
 
+## Plugkeeper or something else?
+
+- **Plugkeeper**: several people share a wallbox and you want to know who charged, how much and what it cost. Pick it for cards, limits per person and statements.
+- **[evcc](https://github.com/evcc-io/evcc)**: you want to charge with your own solar power or in the cheapest hours. It works with solar systems, home batteries and the charge level of many cars. You can run both, as long as evcc reaches the charger some other way than OCPP, such as Modbus: a charger usually talks to only one OCPP backend.
+- **[OCPP for Home Assistant](https://github.com/lbbrhzn/ocpp)**: you want your charger in Home Assistant, for dashboards and automations.
+- **[SteVe](https://github.com/steve-community/steve)**: you manage many chargers, also with older OCPP versions. It needs Java and a MySQL or MariaDB database.
+
 ## License
 
 [MIT](LICENSE). To contribute, see [CONTRIBUTING.md](CONTRIBUTING.md).

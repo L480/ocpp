@@ -161,12 +161,11 @@ func TestDefaultProfileRefusedAndNotSupported(t *testing.T) {
 	r.with(func() { r.set = "Accepted" })
 	r.redial() // a new connection tries the refused value again
 	r.waitSets(5)
-	if r.defState() != "applied" {
-		t.Fatal(r.defState())
-	}
+	r.until("the maximum is not applied", func() bool { return r.defState() == "applied" })
 	r.with(func() { r.set = "CALLERROR" })
 	r.redial()
 	r.waitSets(6)
+	r.until("the maximum is not refused", func() bool { return r.defState() == "not_supported" })
 	r.sweep()
 	if r.nSets() != 6 || r.defState() != "not_supported" {
 		t.Fatalf("%d %s", r.nSets(), r.defState())
