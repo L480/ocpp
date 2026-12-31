@@ -178,8 +178,6 @@ Once a month, everyone gets their statement by email, on the day you choose and 
 - **Vendor neutral**: plain OCPP 1.6 ([docs/ocpp.md](docs/ocpp.md)). Switching from another backend? See [docs/migration.md](docs/migration.md).
 - **Lightweight**: a 20 MB image that uses less than 10 MB of RAM when idle, with a UI for desktop and phone in light and dark mode.
 
-<sub>All screenshots show fictional demo data.</sub>
-
 ## API
 
 Everything the UI can do is also available to other systems, such as your home automation. Four examples:

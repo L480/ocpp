@@ -1244,6 +1244,7 @@ def run(pw, kind, tag, vp):
             # while a car charges the charger goes out of service when it is done
             wb("/tap?uid=" + uid)
             until(lambda: wb("/state")["charging"], "charging")
+            until(lambda: api("GET", "/charge-points")[0]["session"], "the session is recorded")
             service("Take out of service", "running", "Out of service after this session")
             assert api("GET", "/charge-points")[0]["out_of_service"] and not wb("/state")["unavailable"]
             go("")
