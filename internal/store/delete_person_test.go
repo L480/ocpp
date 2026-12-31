@@ -103,3 +103,19 @@ func TestDeletePersonInChannelFilter(t *testing.T) {
 	}
 	mustErr(t, e.DeletePerson(ctx, bob), 409, "Both")
 }
+
+// the price of a card goes with the card, so it must not be deleted while another person has unbilled sessions with it
+func TestDeletePersonKeepsPricesOfOthersSessions(t *testing.T) {
+	e := newEnv(t)
+	e.price("default", 0, i64(3000), e.now.AddDate(-1, 0, 0))
+	anna := e.person("Anna")
+	card := e.card("04A1B2C3", anna)
+	e.price("card", card, i64(1000), e.now.AddDate(-1, 0, 0))
+	e.charge("04A1B2C3", 0, 1000, e.now)
+	e.now = e.now.Add(48 * time.Hour)
+	ben := e.person("Ben")
+	e.must(e.UpdateCard(ctx, card, CardPatch{PersonID: &ben}))
+	mustErr(t, e.DeletePerson(ctx, ben), 409, "archive Ben instead")
+	e.must(e.UpdateCard(ctx, card, CardPatch{Archived: ptr(true)}))
+	mustErr(t, e.DeletePerson(ctx, ben), 409, "archive Ben instead")
+}
