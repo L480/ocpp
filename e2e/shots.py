@@ -193,7 +193,7 @@ with sync_playwright() as pw:
     night_token = api("POST", f"/cards/{night['id']}/link", {})["token"]
     call("GET", args.control + "/plug")
     time.sleep(2)
-    shoot("schedule", "charge/#" + night_token, (TILE[0], 420), handler=closed)
+    shoot("schedule", "charge/#" + night_token, (TILE[0], 450), handler=closed)
     call("GET", args.control + "/unplug")
     shoot("sessions", "#/sessions", TILE, tile=True)
     ben = next(s for s in api("GET", "/statements") if s["person_name"] == "Ben" and s["status"] == "open")

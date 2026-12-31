@@ -1290,6 +1290,8 @@ def run(pw, kind, tag, vp):
             shot("footer-update")
         finally:
             pg.unroute("**/api/v1/meta", meta)
+            pg.reload()
+            pg.wait_for_load_state("networkidle")
         dig = api("POST", "/cards/digital", {"person_id": [p for p in api("GET", "/people") if p["name"] == name][0]["id"], "label": f"Foot {tag}"})
         tok = api("POST", f"/cards/{dig['id']}/link", {"charge_point": "WB1"})["token"]
         o = pw.new_context(viewport=vp, locale="en-GB", timezone_id="Europe/Berlin").new_page()
@@ -1326,7 +1328,7 @@ def run(pw, kind, tag, vp):
     def navigation():
         go("settings/notifications")
         expect(pg.get_by_test_id("tab-notifications")).to_have_attribute("aria-current", "page")
-        nav = pg.locator("nav[aria-label=Main]:visible a")
+        nav = pg.locator("nav[aria-label=Main]:visible a:not(.update):not([data-testid=repo-link])")
         expect(nav).to_have_text(["Overview", "Sessions", "Billing", "People & cards" if kind == "desktop" else "People", "Settings"])
 
     @step(f"{kind}: every page renders without console errors or sideways scroll")
