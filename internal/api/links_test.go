@@ -284,7 +284,7 @@ func TestLinkStatusTellsLittle(t *testing.T) {
 	if err := e.st.SetConfig(bg, "SECRET-CP-ID", []store.ConfigKey{{Key: "ConnectionTimeOut", Value: "90"}}); err != nil {
 		t.Fatal(err)
 	}
-	check(`"charger":"Garage"`, `"person":"Anna"`, `"card":"Remote"`, `"online":true`, `"session":null`, `"busy":false`, `"refused":""`, `"wait_s":90`)
+	check(`"charger":"Garage"`, `"person":"Anna"`, `"card":"Remote"`, `"online":true`, `"session":null`, `"busy":false`, `"refused":""`, `"wait_s":90`, `"tz":"`+e.st.Loc.String()+`"`)
 	if _, err := e.st.SetCurrency(bg, "XXX"); err == nil {
 		t.Error("unknown currency accepted")
 	}

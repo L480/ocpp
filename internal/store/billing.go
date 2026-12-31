@@ -24,6 +24,7 @@ type StatementItem struct {
 	CPName       string     `json:"charge_point_name"`
 	LateWh       *int64     `json:"late_energy_wh,omitempty"` // arrived after billing (before corrections), applied if the statement is cancelled
 	RawWh        int64      `json:"-"`
+	CPID         string     `json:"-"` // of the session; the name is the one at billing time
 }
 
 type Statement struct {
@@ -81,7 +82,7 @@ func (s *Store) candidates(ctx context.Context, q dbq, person int64, end string)
 		case !x.Billable():
 			p.ExcludedNoPrice++
 		default:
-			p.Items = append(p.Items, StatementItem{x.ID, x.StartedAt, x.StoppedAt, x.MeterStartWh, x.MeterStopWh, x.EnergyWh, *x.PriceE4, *x.AmountCents, x.CardLabel, x.CPName, x.LateEnergyWh, x.RawWh})
+			p.Items = append(p.Items, StatementItem{x.ID, x.StartedAt, x.StoppedAt, x.MeterStartWh, x.MeterStopWh, x.EnergyWh, *x.PriceE4, *x.AmountCents, x.CardLabel, x.CPName, x.LateEnergyWh, x.RawWh, x.CP})
 		}
 	}
 	return p, nil
@@ -262,12 +263,12 @@ func (s *Store) GetStatement(ctx context.Context, id int64) (Statement, error) {
 	if err != nil {
 		return x, notFound(err)
 	}
-	rows, err := s.r.QueryContext(ctx, `SELECT si.session_id,si.started_at,si.stopped_at,si.meter_start_wh,si.meter_stop_wh,si.energy_wh,si.price_e4,si.amount_cents,si.card_label,si.cp_name,(SELECT s.raw_wh-si.raw_wh FROM sessions s WHERE s.id=si.session_id AND s.statement_id=si.statement_id AND s.raw_wh<>si.raw_wh) FROM statement_items si WHERE si.statement_id=? ORDER BY si.started_at,si.session_id`, id)
+	rows, err := s.r.QueryContext(ctx, `SELECT si.session_id,si.started_at,si.stopped_at,si.meter_start_wh,si.meter_stop_wh,si.energy_wh,si.price_e4,si.amount_cents,si.card_label,si.cp_name,(SELECT s.raw_wh-si.raw_wh FROM sessions s WHERE s.id=si.session_id AND s.statement_id=si.statement_id AND s.raw_wh<>si.raw_wh),COALESCE((SELECT s.cp_id FROM sessions s WHERE s.id=si.session_id),'') FROM statement_items si WHERE si.statement_id=? ORDER BY si.started_at,si.session_id`, id)
 	x.Items, err = collect(func(r scanner) (it StatementItem, err error) {
 		var st string
 		var sp sql.NullString
 		var a, b, lw sql.NullInt64
-		err = r.Scan(&it.SessionID, &st, &sp, &a, &b, &it.EnergyWh, &it.PriceE4, &it.AmountCents, &it.CardLabel, &it.CPName, &lw)
+		err = r.Scan(&it.SessionID, &st, &sp, &a, &b, &it.EnergyWh, &it.PriceE4, &it.AmountCents, &it.CardLabel, &it.CPName, &lw, &it.CPID)
 		it.StartedAt, it.StoppedAt, it.MeterStartWh, it.MeterStopWh, it.LateWh = pt(st), ptp(sp), nullInt(a), nullInt(b), nullInt(lw)
 		return
 	})(rows, err)

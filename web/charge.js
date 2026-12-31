@@ -34,6 +34,7 @@ function draw(lost) {
   const s = state;
   if (!s) { if (lost) fill(h('div', { class: 'card' }, empty('No connection. Trying again.'))); return; }
   app.currency = s.currency;
+  app.tz = s.tz;
   const c = { status: s.status, since: s.since };
   const starting = waiting?.what === 'start';
   const who = [s.person, s.card].filter(Boolean).join(' · ');

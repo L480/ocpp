@@ -311,9 +311,9 @@ func (s *Store) announceReminders(ctx context.Context, tx *sql.Tx) error {
 		(SELECT count(*) FROM connectors k WHERE k.cp_id=c.cp_id AND k.connector_id>0),
 		s.id,s.energy_wh,s.state,s.stopped_at
 		FROM connectors c JOIN charge_points cp ON cp.id=c.cp_id
-		JOIN sessions s ON s.id=(SELECT id FROM sessions WHERE cp_id=c.cp_id AND connector_id=c.connector_id AND ignored=0 AND orphan_key=''
+		JOIN sessions s ON s.id=(SELECT id FROM sessions WHERE cp_id=c.cp_id AND connector_id=c.connector_id AND orphan_key=''
 			ORDER BY started_at DESC,id DESC LIMIT 1)
-		WHERE c.connector_id>0 AND c.status IN ('SuspendedEV','Finishing','Available') AND c.since IS NOT NULL AND s.energy_wh>=?`, minEventWh))
+		WHERE c.connector_id>0 AND c.status IN ('SuspendedEV','Finishing','Available') AND c.since IS NOT NULL AND s.ignored=0 AND s.energy_wh>=?`, minEventWh))
 	if err != nil {
 		return err
 	}

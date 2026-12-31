@@ -21,7 +21,7 @@ func TestIBAN(t *testing.T) {
 	for name, bad := range map[string]string{
 		"check digits": "DE89370400440532013001", "short": "DE8937040044053201300", "long": "DE893704004405320130000", "country": "XX89370400440532013000",
 		"empty": "", "letters": "DE89 3704 0044 0532 0130 0A", "swapped": "DE98370400440532013000", "gb length": "GB82WEST1234569876543", "symbol": "DE89-3704-0044-0532-0130-00",
-		"french letter": "FR1420041010050500013m02606é",
+		"letter O for a zero, check digits pass": "SE45 5000 0O00 0583 9825 7466", "french letter": "FR1420041010050500013m02606é",
 	} {
 		if _, err := NormalizeIBAN(bad); err == nil {
 			t.Errorf("%s accepted: %q", name, bad)

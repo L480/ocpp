@@ -1118,6 +1118,7 @@ def run(pw, kind, tag, vp):
             until(lambda: wb("/state")["plugged"], "plugged")
             o.goto(f"{BASE}/charge/#{link['token']}")
             expect(o.get_by_test_id("schedule")).to_have_text(f"Scheduled from {berlin(1)} to {berlin(2)}")
+            expect(o.get_by_test_id("start")).to_have_text(f"Start at {berlin(1)}")  # the server's time zone, not UTC
             expect(o.get_by_test_id("pick-current").locator("option").first).to_have_text("Default (16 A)")
             o.get_by_test_id("pick-current").select_option("12")
             o.wait_for_timeout(6000)  # the choice survives the refresh of the page

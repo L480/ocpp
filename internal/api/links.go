@@ -109,6 +109,7 @@ type linkView struct {
 	Since    *time.Time     `json:"since"`
 	Refused  string         `json:"refused"` // why the card cannot start now
 	Currency store.Currency `json:"currency"`
+	TZ       string         `json:"tz"`     // the zone of the schedule
 	WaitS    int            `json:"wait_s"` // how long the charger waits for a car after a start
 	Session  *linkSession   `json:"session"`
 	Ended    *linkSession   `json:"ended"` // the charge of this card that is over while its car is still on the cable
@@ -131,7 +132,7 @@ func (s *Server) linkStatus(w http.ResponseWriter, r *http.Request, c store.Card
 		s.linkError(w, r, err)
 		return
 	}
-	v := linkView{Charger: cp.Name, Card: c.Label, Online: s.WB.Online(cp.ID), Currency: s.St.Currency(ctx), WaitS: 60}
+	v := linkView{Charger: cp.Name, Card: c.Label, Online: s.WB.Online(cp.ID), Currency: s.St.Currency(ctx), TZ: s.St.Loc.String(), WaitS: 60}
 	for _, k := range cp.Config {
 		if n, err := strconv.Atoi(k.Value); err == nil && k.Key == "ConnectionTimeOut" {
 			v.WaitS = min(max(n, 10), 300)

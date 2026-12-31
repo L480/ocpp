@@ -201,6 +201,29 @@ func TestCarDoneFinishingAfterTheSessionEnded(t *testing.T) {
 	}
 }
 
+// The status is about the latest session: an ignored one must not pass it on to the person before.
+func TestRemindersNeverGoToThePreviousPerson(t *testing.T) {
+	e := newEnv(t)
+	o := e.runningCar(2000)
+	e.stop(o, 3000, e.now.Add(2*time.Minute))
+	e.card("CD34", e.person("Ben"))
+	e.later(5 * time.Minute)
+	b := e.start("CD34", 3000, e.now)
+	e.must(e.AddMeterValuesQuick(b.ID, 6000, e.now.Add(time.Minute)))
+	e.stop(b.ID, 6000, e.now.Add(2*time.Minute))
+	e.must(e.ignore(b.ID))
+	e.later(3 * time.Minute)
+	e.conn(1, "Finishing")
+	e.later(11 * time.Minute)
+	e.sweep()
+	e.conn(1, "Available")
+	e.later(2 * time.Minute)
+	e.sweep()
+	if d, f := e.events("car.done"), e.events("charge_point.free"); d != 0 || f != 0 {
+		t.Fatalf("%d car.done, %d charge_point.free", d, f)
+	}
+}
+
 func TestCarDoneNeedsFinishingOrSuspended(t *testing.T) {
 	e := newEnv(t)
 	o := e.runningCar(1000)

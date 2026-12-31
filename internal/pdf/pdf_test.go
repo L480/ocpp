@@ -110,6 +110,14 @@ func TestSeveralChargersAndNoMeter(t *testing.T) {
 	render(t, in)
 }
 
+func TestPrice(t *testing.T) {
+	for e4, want := range map[int64]string{3436: "34.36", 0: "0.00", 5: "0.05", -525: "-5.25", -5: "-0.05"} {
+		if got := price(e4); got != want {
+			t.Errorf("%d: %s, want %s", e4, got, want)
+		}
+	}
+}
+
 func TestStates(t *testing.T) {
 	in := input(t)
 	now := in.Statement.CreatedAt.Add(48 * time.Hour)

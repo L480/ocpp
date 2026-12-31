@@ -24,21 +24,33 @@ func (s *Service) PayBlock(ctx context.Context, st store.Statement) *pdf.Pay {
 	return &pdf.Pay{Holder: pay.Name, IBAN: payment.FormatIBAN(pay.IBAN), Reference: ref, Amount: store.Currencies[0].Format(st.TotalCents), Matrix: m}
 }
 
-// StatementPDF renders a statement as it is now.
-func (s *Service) StatementPDF(ctx context.Context, st store.Statement) ([]byte, error) {
+// chargersOf lists the chargers of a statement's sessions, each with the name the statement has for it, even if it was renamed since.
+func (s *Service) chargersOf(ctx context.Context, st store.Statement) ([]pdf.Charger, error) {
 	cps, err := s.St.ListCPs(ctx)
 	if err != nil {
 		return nil, err
 	}
-	used := map[string]bool{}
-	for _, it := range st.Items {
-		used[it.CPName] = true
-	}
-	var chargers []pdf.Charger
+	byID := map[string]store.ChargePoint{}
 	for _, c := range cps {
-		if used[c.Name] {
-			chargers = append(chargers, pdf.Charger{Name: c.Name, Vendor: c.Vendor, Model: c.Model, Serial: c.Serial})
+		byID[c.ID] = c
+	}
+	seen := map[[2]string]bool{}
+	var chargers []pdf.Charger
+	for _, it := range st.Items {
+		k := [2]string{it.CPID, it.CPName}
+		if c, ok := byID[it.CPID]; ok && !seen[k] {
+			seen[k] = true
+			chargers = append(chargers, pdf.Charger{Name: it.CPName, Vendor: c.Vendor, Model: c.Model, Serial: c.Serial})
 		}
+	}
+	return chargers, nil
+}
+
+// StatementPDF renders a statement as it is now.
+func (s *Service) StatementPDF(ctx context.Context, st store.Statement) ([]byte, error) {
+	chargers, err := s.chargersOf(ctx, st)
+	if err != nil {
+		return nil, err
 	}
 	b, err := pdf.Render(pdf.Input{Statement: st, Currency: s.St.Currency(ctx), Loc: s.St.Loc, Chargers: chargers, Pay: s.PayBlock(ctx, st)})
 	if err != nil {

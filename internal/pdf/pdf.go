@@ -105,6 +105,16 @@ func cmap(font []byte) map[rune]bool {
 func kwh(wh int64) string {
 	return fmt.Sprintf("%d.%02d", floorDiv(wh+5, 10)/100, floorDiv(wh+5, 10)%100)
 }
+
+// price in cents per kWh; a dynamic one can be negative.
+func price(e4 int64) string {
+	sign := ""
+	if e4 < 0 {
+		sign, e4 = "-", -e4
+	}
+	return fmt.Sprintf("%s%d.%02d", sign, e4/100, e4%100)
+}
+
 func kwh3(wh int64) string { return fmt.Sprintf("%d.%03d", wh/1000, wh%1000) }
 func floorDiv(a, b int64) int64 {
 	q := a / b
@@ -263,7 +273,7 @@ func Render(in Input) ([]byte, error) {
 		if several {
 			cells = append(cells, it.CPName)
 		}
-		cells = append(cells, meter(it.MeterStartWh), meter(it.MeterStopWh), kwh(it.EnergyWh)+" kWh", fmt.Sprintf("%d.%02d %s", it.PriceE4/100, it.PriceE4%100, in.Currency.Unit), in.Currency.Format(it.AmountCents))
+		cells = append(cells, meter(it.MeterStartWh), meter(it.MeterStopWh), kwh(it.EnergyWh)+" kWh", price(it.PriceE4)+" "+in.Currency.Unit, in.Currency.Format(it.AmountCents))
 		if i%2 == 1 {
 			p.SetFillColor(247, 250, 251)
 		} else {

@@ -22,6 +22,12 @@ var ibanLen = map[string]int{
 	"TL": 23, "TN": 24, "TR": 26, "UA": 29, "VA": 22, "VG": 24, "XK": 20,
 }
 
+// ibanDigits lists countries whose IBAN has only digits after the country code: there a letter is a typo, even if the check digits pass.
+var ibanDigits = map[string]bool{
+	"AT": true, "BE": true, "CZ": true, "DE": true, "DK": true, "EE": true, "ES": true, "FI": true, "HR": true, "HU": true, "IS": true,
+	"LT": true, "NO": true, "PL": true, "PT": true, "SE": true, "SI": true, "SK": true,
+}
+
 // ErrIBAN is the message for every IBAN that does not pass.
 var ErrIBAN = errors.New("This is not a valid IBAN")
 
@@ -39,7 +45,7 @@ func NormalizeIBAN(s string) (string, error) {
 		switch {
 		case c >= '0' && c <= '9':
 			rem = (rem*10 + int(c-'0')) % 97
-		case c >= 'A' && c <= 'Z':
+		case c >= 'A' && c <= 'Z' && (i >= len(s)-4 || !ibanDigits[s[:2]]):
 			rem = (rem*100 + int(c-'A') + 10) % 97
 		default:
 			return "", ErrIBAN

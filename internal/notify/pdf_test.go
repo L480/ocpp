@@ -221,3 +221,30 @@ func TestPayBlockOnlyForAnOpenStatementInEuros(t *testing.T) {
 		t.Fatal("a code in francs")
 	}
 }
+
+func TestPDFNamesTheChargerThatMeasured(t *testing.T) {
+	e := newEnv(t)
+	if err := e.st.Boot(bg, "WB1", store.BootInfo{Vendor: "Vestel", Model: "EVC04", Serial: "OLD1"}); err != nil {
+		t.Fatal(err)
+	}
+	st, _ := e.openStatement()
+	was := st.Items[0].CPName
+	renamed := "Old " + was
+	if err := e.st.UpdateCP(bg, "WB1", store.CPPatch{Name: &renamed}); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.st.CreateCP(bg, "WB9", was); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.st.Boot(bg, "WB9", store.BootInfo{Vendor: "Vestel", Model: "EVC10", Serial: "NEW9"}); err != nil {
+		t.Fatal(err)
+	}
+	st, err := e.st.GetStatement(bg, st.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	l, err := e.svc.chargersOf(bg, st)
+	if err != nil || len(l) != 1 || l[0].Name != was || l[0].Serial != "OLD1" {
+		t.Fatalf("%+v %v", l, err)
+	}
+}
