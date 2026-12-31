@@ -981,6 +981,12 @@ def run(pw, kind, tag, vp):
             o.goto(url)
             expect(o.get_by_test_id("start")).to_be_visible()
             expect(o.get_by_test_id("charge")).to_contain_text("Ready to charge")
+            # the price is there before the start, the rest of the choices only on request
+            expect(o.get_by_test_id("price")).to_have_text(re.compile(r"^\d+\.\d\d ct/kWh( right now)?$"))
+            expect(o.get_by_test_id("advanced")).to_contain_text("Advanced settings")
+            expect(o.get_by_test_id("pick-current")).to_be_hidden()
+            expect(o.get_by_test_id("pick-stop-after")).to_be_hidden()
+            expect(o.get_by_test_id("advanced-chosen")).to_have_text("")
             oshot("idle")
             wb("/plug")
             expect(o.get_by_test_id("charge")).to_contain_text("Car plugged in")
@@ -999,6 +1005,8 @@ def run(pw, kind, tag, vp):
             assert x["person_name"] == name, x
             time.sleep(7)  # past the provisional power-loss stop
             expect(o.get_by_test_id("cost")).to_have_text(re.compile(r"^\d+\.\d\d €$"))
+            expect(o.get_by_test_id("price")).to_have_count(0)
+            expect(o.get_by_test_id("stop-after")).to_be_hidden()
             expect(o.get_by_test_id("charge")).to_contain_text(f"{name} · Phone {tag}")
             oshot("charging")
             sw = o.evaluate("document.documentElement.scrollWidth")
@@ -1212,9 +1220,11 @@ def run(pw, kind, tag, vp):
             expect(o.get_by_test_id("schedule")).to_have_text(f"Scheduled from {berlin(1)} to {berlin(2)}")
             expect(o.get_by_test_id("start")).to_have_text(f"Start at {berlin(1)}")  # the server's time zone, not UTC
             expect(o.get_by_test_id("pick-current").locator("option").first).to_have_text("Default (16 A)")
+            o.get_by_test_id("advanced").locator("summary").click()
             o.get_by_test_id("pick-current").select_option("12")
             o.wait_for_timeout(6000)  # the choice survives the refresh of the page
             expect(o.get_by_test_id("pick-current")).to_have_value("12")
+            expect(o.get_by_test_id("pick-current")).to_be_visible()  # and so does the open section
             oshot("schedule")
             sw = o.evaluate("document.documentElement.scrollWidth")
             assert sw <= vp["width"], f"link page: scrollWidth {sw} > {vp['width']}"
@@ -1223,6 +1233,9 @@ def run(pw, kind, tag, vp):
             until(lambda: wb("/state")["limit_a"] == 12, "link start with 12 A")
             expect(o.get_by_test_id("live-kwh")).to_be_visible(timeout=15000)
             expect(o.get_by_test_id("current")).to_have_value("12")
+            expect(o.get_by_test_id("current")).to_be_hidden()
+            expect(o.get_by_test_id("advanced-chosen")).to_have_text("12 A")
+            o.get_by_test_id("advanced").locator("summary").click()
             expect(o.get_by_test_id("current").locator("option[value='0']")).to_have_count(0)  # a link cannot pause
             time.sleep(3.5)  # the link allows one command per 3 s
             o.get_by_test_id("current").select_option("9")
@@ -1304,6 +1317,7 @@ def run(pw, kind, tag, vp):
             wb("/plug")
             until(lambda: wb("/state")["plugged"], "plugged")
             o.goto(f"{BASE}/charge/#{link['token']}")
+            o.get_by_test_id("advanced").locator("summary").click()
             sel = o.get_by_test_id("pick-stop-after")
             expect(sel.locator("option").nth(1)).to_have_text(priced(5))
             selects_layout(o.get_by_test_id("pick-current").bounding_box(), sel.bounding_box())
@@ -1321,6 +1335,11 @@ def run(pw, kind, tag, vp):
             LAST_HOOK_START[0] = time.time()
             until(lambda: wb("/state")["charging"], "link start with stop after")
             expect(o.get_by_test_id("stop-after")).to_have_value("20000", timeout=15000)
+            expect(o.get_by_test_id("advanced-chosen")).to_have_text("stops after 20 kWh")
+            expect(o.get_by_test_id("advanced-chosen")).to_be_visible()
+            oshot("stop-after-closed")
+            o.get_by_test_id("advanced").locator("summary").click()
+            expect(o.get_by_test_id("advanced-chosen")).to_be_hidden()
             time.sleep(3.5)
             o.get_by_test_id("stop-after").select_option("10000")
             until(lambda: (api("GET", "/charge-points")[0]["session"] or {}).get("stop_after_wh") == 10000, "link changed stop after")

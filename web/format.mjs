@@ -218,6 +218,7 @@ export function currentOptions({ highest, default: dflt, chosen = null }) {
 // The options of the "stop after" select: no limit, then 5 to 100 kWh in steps of 5, only above what is charged already.
 // A value that was set through the API stays selectable. Values are Wh. costs is the server's {approx, items: [{energy_wh,
 // amount_cents}]}: what the whole charge costs if it stops there, shown behind the amount; money formats cents.
+export const wholeKwh = (wh) => (wh % 1000 === 0 ? wh / 1000 : kwh(wh)) + ' kWh';
 export function stopAfterOptions({ charged = 0, chosen = null, costs = null, money = amount }) {
   const list = [];
   for (let k = 5; k <= 100; k += 5) if (k * 1000 > charged) list.push(k * 1000);
@@ -227,7 +228,7 @@ export function stopAfterOptions({ charged = 0, chosen = null, costs = null, mon
     const c = costs?.items?.find((i) => i.energy_wh === wh);
     return c ? ` (${costs.approx ? '≈ ' : ''}${money(c.amount_cents)})` : '';
   };
-  const text = (wh) => (wh % 1000 === 0 ? wh / 1000 : kwh(wh)) + ' kWh' + price(wh);
+  const text = (wh) => wholeKwh(wh) + price(wh);
   return { options: [{ value: '', text: 'No limit' }, ...list.map((wh) => ({ value: String(wh), text: text(wh) }))], selected: chosen == null ? '' : String(chosen) };
 }
 

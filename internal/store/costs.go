@@ -49,6 +49,24 @@ func (s *Store) StartCosts(ctx context.Context, card Card, rule Rule) (StopCosts
 	return s.costs(ctx, costIn{card: &card.ID, person: &card.PersonID, start: s.Now(), rule: rule, uid: card.UID})
 }
 
+// PriceNow is what a kWh costs right now with the card, nil without a price. dynamic: it is the current rate, which can change.
+func (s *Store) PriceNow(ctx context.Context, card Card) (e4 *int64, dynamic bool, err error) {
+	pb, err := s.PriceBook(ctx)
+	if err != nil {
+		return nil, false, err
+	}
+	now := s.Now()
+	p, src := pb.For(&card.ID, &card.PersonID, now)
+	if src == "card" || src == "person" {
+		return p, false, nil
+	}
+	r, err := s.RateAt(ctx, now)
+	if err != nil || r == nil {
+		return p, false, err
+	}
+	return &r.E4, true, nil
+}
+
 type costIn struct {
 	card, person *int64
 	start        time.Time
