@@ -183,7 +183,6 @@ with sync_playwright() as pw:
     api("POST", "/charge-points/WB1/start", {"connector": 1, "card_id": card["id"], "max_current": 16})
     until(session)
     time.sleep(8)
-    api("POST", "/charge-points/WB1/stop-after", {"stop_after_wh": 20000})
     shoot("link", "charge/#" + token, (390, 640), phone=True)
     call("GET", args.control + "/unplug")
     until(lambda: not session())
