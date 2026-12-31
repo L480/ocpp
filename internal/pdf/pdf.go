@@ -190,7 +190,11 @@ func Render(in Input) ([]byte, error) {
 	case st.PaidAt != nil:
 		status = "Paid on " + day(*st.PaidAt)
 	}
-	for _, kv := range [][2]string{{"Person", st.PersonName}, {"Period", period}, {"Created on", day(st.CreatedAt)}, {"Status", status}} {
+	facts := [][2]string{{"Person", st.PersonName}, {"Period", period}, {"Created on", day(st.CreatedAt)}}
+	if !st.RecordOnly || cancelled { // open or paid is between the two, not for whoever gets the record
+		facts = append(facts, [2]string{"Status", status})
+	}
+	for _, kv := range facts {
 		p.SetFont("Fira", "", 10)
 		muted()
 		p.CellFormat(28, 5.5, kv[0], "", 0, "L", false, 0, "")

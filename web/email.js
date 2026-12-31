@@ -10,6 +10,7 @@ export const VARS_STATEMENT = [
   ['statement.number, statement.total, statement.energy_kwh', 'Number, total in cents, energy'],
   ['statement.session_count, statement.period_start, statement.period_end', 'Number of sessions, start and end of the period'],
   ['statement.period, statement.paid, statement.created_at', 'Months of the sessions, e.g. "January – February 2026"; true once it is paid; creation time'],
+  ['statement.record_only', 'True if the statements of this person are for the record only'],
   ['month, month_iso', 'Month of the period end, e.g. "November 2026" and "2026-11"'],
   ['sessions', 'List: date, start, end, duration, energy_kwh, price_ct, amount (cents), card, charge_point'],
   ['skipped_sessions', 'Sessions not included yet (review or no price)'],

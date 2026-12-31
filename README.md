@@ -151,11 +151,11 @@ Give a card a schedule, for example 22:00 to 06:00, every day or on selected day
 
 <br clear="both"><br>
 
-<picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/statement-dark.png"><img align="right" width="54%" src="docs/assets/statement-light.png" alt="A cost statement with five sessions, the price per kWh and the total"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/statement-dark.png"><img align="right" width="54%" src="docs/assets/statement-light.png" alt="A statement with its sessions, the price per kWh, the total and a button to download it as a PDF"></picture>
 
 ### Create a statement in two clicks
 
-One statement per person lists every session at the price that applied that day. Mark it as paid once you have received the money.
+One statement per person lists every session at the price that applied that day. Download it as a PDF, for example as proof for an employer, or mark it as paid once you have received the money.
 
 <br clear="both"><br>
 
@@ -176,7 +176,7 @@ Once a month, everyone gets their statement by email, on the day you choose and 
 - **Charging links**: they use a separate path, the only one that has to be reachable without your login ([docs/api.md](docs/api.md#charging-links)).
 - **Start hooks**: let another system start charging with a single HTTP call. Each token works for one card on one connector only ([docs/api.md](docs/api.md#start-hooks)).
 - **Notifications**: by email or signed webhook ([docs/notifications.md](docs/notifications.md)). Reminders tell you when a car has finished charging but is still plugged in, and when the charger is available again.
-- **Statements as PDFs**: download them or attach them to the monthly email. A QR code pre-fills the bank transfer details (euros only), in the PDF and, if you like, in the email itself.
+- **Statements as PDFs**: download them or attach them to the monthly email. A QR code pre-fills the bank transfer details (euros only), in the PDF and, if you like, in the email itself. You can leave out the payment details for each person.
 - **Prometheus metrics**: including power, current and voltage of the running session ([docs/metrics.md](docs/metrics.md)).
 - **Vendor neutral**: plain OCPP 1.6 ([docs/ocpp.md](docs/ocpp.md)). Switching from another backend? See [docs/migration.md](docs/migration.md).
 - **Lightweight**: a 20 MB image that uses less than 10 MB of RAM when idle, with a UI for desktop and phone in light and dark mode.

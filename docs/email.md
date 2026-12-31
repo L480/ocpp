@@ -39,7 +39,7 @@ Errors are shown with their line number, and a template that does not render can
 {% if skipped_sessions %}{{ skipped_sessions }} sessions are not included yet{% endif %}
 ```
 
-Variables: `person.name`, `person.email`, `statement.{number,total,energy_kwh,session_count,period,period_start,period_end,created_at,paid}`,
+Variables: `person.name`, `person.email`, `statement.{number,total,energy_kwh,session_count,period,period_start,period_end,created_at,paid,record_only}`,
 `month`, `month_iso`, `skipped_sessions`, `payment` ([only with a QR code](#payment-qr-code)), `currency.{code,unit}` (`EUR`, `ct/kWh`), and `sessions` with `date`, `start`, `end`, `duration`, `energy_kwh`, `price_ct` (the average with a [dynamic price](api.md#dynamic-prices)), `amount`, `card`, `charge_point`.
 `statement.period` names the months the sessions are in (`February 2026`, `January – February 2026`); `month` is only the month of the period end.
 The default text says a paid statement is paid and shows no amount due. If payment changes between rendering and queueing an email or saving a retry, the worker renders it again before sending. An email that is still waiting (queued, failed or unknown) is rendered again when it is sent or retried after the statement was marked paid or unpaid; one that is being sent right now may go out as it is. Sessions left out are described as earlier sessions up to the cut-off date.
@@ -70,6 +70,8 @@ To place it elsewhere in your own email text, use `payment`:
 ```
 {% if payment %}{{ payment.holder }}, {{ payment.iban }}, {{ payment.reference }} <img src="{{ payment.qr }}" width="200" height="200">{% endif %}
 ```
+
+For someone who doesn't pay you, for example because the statement is proof for their employer, turn on *Statements are for the record only* (*People & cards → Edit* in the **⋯ menu** of the person). Their statements then have no bank details or QR code, and the PDF doesn't show the payment status. In your own email text, check `statement.record_only`.
 
 The preview and the test email use fictional sessions but your real bank details, so you can check the code with your banking app.
 
