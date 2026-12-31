@@ -128,10 +128,10 @@ def save(png, name, line):
     out.save(f"{args.out}/{name}.png", optimize=True, transparency=bytes(c[3] for c in top))
 
 
-def shoot(name, path, size, tile=False, handler=live, before=None):
+def shoot(name, path, size, tile=False, handler=live, before=None, phone=False):
     for scheme in ("light", "dark"):
         ctx = b.new_context(viewport={"width": size[0], "height": size[1]}, color_scheme=scheme, locale="en-GB",
-                            timezone_id="Europe/Berlin", device_scale_factor=2)
+                            timezone_id="Europe/Berlin", device_scale_factor=2, is_mobile=phone, has_touch=phone)
         pg = ctx.new_page()
         for url in ("**/api/v1/overview", "**/charge/status"):
             pg.route(url, handler)
@@ -142,7 +142,11 @@ def shoot(name, path, size, tile=False, handler=live, before=None):
         if tile:  # only the content, without the bars at the top and bottom
             pg.evaluate("for (const id of ['topbar', 'tabbar']) document.getElementById(id).style.display = 'none'")
         pg.wait_for_timeout(1500)
-        save(pg.screenshot(), f"{name}-{scheme}", LINE[scheme])
+        clip = None
+        if phone:  # down to the bottom of the panel, no empty space below it
+            box = pg.get_by_test_id("charge").bounding_box()
+            clip = {"x": 0, "y": 0, "width": size[0], "height": min(size[1], box["y"] + box["height"] + 16)}
+        save(pg.screenshot(clip=clip), f"{name}-{scheme}", LINE[scheme])
         ctx.close()
 
 
@@ -179,7 +183,8 @@ with sync_playwright() as pw:
     api("POST", "/charge-points/WB1/start", {"connector": 1, "card_id": card["id"], "max_current": 16})
     until(session)
     time.sleep(8)
-    shoot("link", "charge/#" + token, (TILE[0], 400))
+    api("POST", "/charge-points/WB1/stop-after", {"stop_after_wh": 20000})
+    shoot("link", "charge/#" + token, (390, 640), phone=True)
     call("GET", args.control + "/unplug")
     until(lambda: not session())
     # waiting for the schedule: no session, the car is plugged in
@@ -209,6 +214,16 @@ with sync_playwright() as pw:
     time.sleep(2)
     shoot("current", "#/", TILE, tile=True, before=start_dialog)
     call("GET", args.control + "/unplug")
+
+    # a running charge that stops after 20 kWh
+    call("GET", args.control + "/plug")
+    time.sleep(1)
+    api("POST", "/charge-points/WB1/start", {"connector": 1, "card_id": fob["id"], "max_current": 16, "ignore_schedule": True, "stop_after_wh": 20000})
+    until(session)
+    time.sleep(3)
+    shoot("stop-after", "#/", TILE, tile=True)
+    call("GET", args.control + "/unplug")
+    until(lambda: not session())
 
     # the email as it arrives; it looks the same in light and dark
     raw = next(m["raw"] for m in call("GET", args.smtp + "/messages") if "[Test]" not in m["subject"])
