@@ -20,13 +20,17 @@ A channel has a name, a type (email or webhook), the events it wants and a filte
 | `session.needs_review` | A session needs a review (estimated end, odd readings, energy after billing …), once per distinct state and transaction. A meter gap (`energy.unattributed`) or a missing price raises no such event; they show as warnings only |
 | `card.rejected` | A card was refused. At most one per card and reason in 10 minutes. `card` is the UID here |
 | `limit.reached` | A monthly limit was reached |
+| `car.done` | A car has finished charging but is still plugged in: its connector has reported `SuspendedEV` for 10 minutes without a requested pause (0 A or outside the schedule), or `Finishing` for 10 minutes after the session ended. Needs a charger that reports one of these two statuses |
 | `charge_point.offline` | No connection for the configured minutes (default 15, counted from process start, so restarts stay silent) |
 | `charge_point.online` | Back again, only after an `offline` event was sent |
 | `charge_point.error`, `charge_point.error_cleared` | The error code changed |
+| `charge_point.free` | A connector has been available for a minute after its last charge ended, so the charger is free for the next car. This event isn't tied to a person, so person filters don't apply. With several connectors the event names the connector. Not sent while the charger is out of service |
 | `charge_point.unknown` | An unknown charge point id tried to connect (once per id) |
 | `energy.unattributed` | The meter ran without a session: announced once per session whenever the gap appears (a start, a late lower stop of the previous session, a replay), not for an operator's own edit |
 | `statement.created` | A statement was created |
 | `delivery.failed` | A delivery failed for good. Never sent through the failing channel itself, and never for tests |
+
+The backend checks for `car.done` and `charge_point.free` every 15 seconds and sends each event once per session. Neither is sent for an ignored session or one under 100 Wh, for a charger that is not connected, or when the moment passed more than 2 hours ago (for example because the backend was down).
 
 An event that is reported after the fact (a charger replaying its queue) has `late: true`; `occurred_at` is when it happened, `recorded_at` when we learned of it.
 
@@ -113,4 +117,4 @@ curl -X POST -H 'Authorization: Bearer <token>' https://plugkeeper.example.org/h
 Events and deliveries older than `LOG_DAYS` (default 90) are deleted.
 Switching a channel off, like deleting it, dismisses what is queued for it; nothing leaves through a disabled channel, except an explicit channel test.
 
-A channel's person filter applies to events about a session or statement (`session.*`, `statement.created`) and to `limit.reached`; charger, card and email events (`card.rejected`, `charge_point.*`, `energy.unattributed`, `delivery.failed`) are delivered whatever the filter says.
+A channel's person filter applies to events about a session or statement (`session.*`, `statement.created`) and to `limit.reached` and `car.done`; charger, card and email events (`card.rejected`, `charge_point.*`, `energy.unattributed`, `delivery.failed`) are delivered whatever the filter says.

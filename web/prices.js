@@ -8,10 +8,12 @@ export const currentPrice = (entries) => {
 export async function render(root) {
   const box = h('div', { class: 'pair', 'data-testid': 'prices-default' });
   const dyn = h('div', {});
-  await Promise.all([drawDefault(box), drawTariff(dyn)]);
+  const pay = h('div', {});
+  await Promise.all([drawDefault(box), drawTariff(dyn), drawPayment(pay)]);
   await redraw(root, 'page', true, async () => null, () => [
     tabs('Settings', 'prices'), dyn, box,
     h('p', { class: 'sub' }, 'People and cards can have a custom price. Choose Price in their menu under ', h('a', { href: '#/people', text: 'People & cards' }), '.'),
+    pay,
     h('div', { class: 'card', 'data-testid': 'currency' }, h('h2', { text: 'Currency' }),
       h('div', { class: 'row between' }, h('span', {}, `${app.currency.name} (${app.currency.code})`, h('div', { class: 'sub', text: `Amounts are shown as ${money(633)}, prices in ${app.currency.unit}.` })),
         h('button', { class: 'btn', 'data-testid': 'currency-change', text: 'Change', onclick: () => currencyDialog(() => render(root)) })))]);
@@ -32,6 +34,34 @@ function drawTariff(box) {
       if (await confirmBox('Remove the dynamic price?', 'From now on, the default price applies. Energy charged until now keeps its dynamic price.', 'Remove', true, async () => { await del('/tariff'); toast('Removed'); })) draw();
     } }))));
   return draw();
+}
+
+// Where statements are paid to; with it, open statements in euros get a QR code that fills in the bank transfer.
+function drawPayment(box) {
+  const draw = () => redraw(box, 'prices-payment', true, () => get('/payment'), (p) => h('div', { class: 'card', 'data-testid': 'payment' },
+    h('h2', { text: 'Payment' }),
+    p.iban ? h('dl', { class: 'bank', 'data-testid': 'payment-facts' }, [['Account holder', p.name], ['IBAN', groups(p.iban)], p.bic ? ['BIC', p.bic] : null].filter(Boolean).map(([k, v]) => h('div', {}, h('dt', { text: k }), h('dd', { class: k === 'IBAN' ? 'mono' : '', text: v }))))
+      : h('p', { class: 'sub', text: 'Add your bank details to show a payment QR code on open statements and their PDFs.' }),
+    app.currency.code !== 'EUR' ? h('p', { class: 'sub', 'data-testid': 'payment-euro', text: 'The QR code only works with euros.' }) : null,
+    h('div', { class: 'row end' },
+      p.iban ? h('button', { class: 'btn danger', 'data-testid': 'payment-remove', text: 'Remove', onclick: async () => {
+        if (await confirmBox('Remove the bank details?', 'Statements won’t show a QR code until you add your bank details again.', 'Remove', true, async () => { await put('/payment', { name: '', iban: '', bic: '' }); toast('Removed'); })) draw();
+      } }) : null,
+      h('button', { class: 'btn', 'data-testid': 'payment-edit', text: p.iban ? 'Change' : 'Add bank details', onclick: () => paymentDialog(p, draw) }))));
+  return draw();
+}
+
+const groups = (iban) => iban.replace(/(.{4})(?=.)/g, '$1 ');
+
+async function paymentDialog(p, reload) {
+  const name = h('input', { value: p.name || '', maxlength: 70, autocomplete: 'off', 'data-testid': 'pay-name' });
+  const iban = h('input', { value: groups(p.iban || ''), autocomplete: 'off', spellcheck: 'false', class: 'mono', 'data-testid': 'pay-iban' });
+  const bic = h('input', { value: p.bic || '', maxlength: 11, autocomplete: 'off', spellcheck: 'false', placeholder: 'optional', 'data-testid': 'pay-bic' });
+  const ok = await dialog('Bank details', h('div', { class: 'stack' }, field('Account holder', name), field('IBAN', iban), field('BIC', bic, 'Only needed for banks that ask for it.')), 'Save', async () => {
+    await put('/payment', { name: name.value, iban: iban.value, bic: bic.value });
+    toast('Saved');
+  });
+  if (ok) reload();
 }
 
 async function currencyDialog(reload) {

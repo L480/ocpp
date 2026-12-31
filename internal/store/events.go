@@ -7,14 +7,15 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 )
 
 // EventTypes lists every event in a stable order.
 var EventTypes = []string{
-	"session.started", "session.completed", "session.corrected", "session.needs_review", "card.rejected", "limit.reached",
-	"charge_point.offline", "charge_point.online", "charge_point.error", "charge_point.error_cleared", "charge_point.unknown",
+	"session.started", "session.completed", "session.corrected", "session.needs_review", "card.rejected", "limit.reached", "car.done",
+	"charge_point.offline", "charge_point.online", "charge_point.error", "charge_point.error_cleared", "charge_point.free", "charge_point.unknown",
 	"energy.unattributed", "statement.created", "delivery.failed",
 }
 
@@ -85,6 +86,16 @@ func (e *Event) summarize(cpName string, cur Currency) string {
 			return who + " reached the monthly limit on " + cp + "."
 		}
 		return who + " reached the monthly limit on " + cp + "; charging is being stopped."
+	case "car.done":
+		if e.Person == "" {
+			return "A car has finished charging on " + cp + " but is still plugged in."
+		}
+		return who + "'s car has finished charging on " + cp + " but is still plugged in."
+	case "charge_point.free":
+		if e.Connector != nil {
+			return cp + " connector " + strconv.Itoa(*e.Connector) + " is available again."
+		}
+		return cp + " is available again."
 	case "charge_point.offline":
 		return cp + " has been offline for " + d("minutes") + " minutes."
 	case "charge_point.online":
@@ -262,4 +273,101 @@ func (s *Store) EmitInFailedTx(ctx context.Context) error {
 		_ = emit(ctx, tx, s.Now(), Event{Type: "charge_point.online", ChargePoint: "WB1"}, "", 0)
 		return fmt.Errorf("simulated failure after the event")
 	})
+}
+
+// doneAfter is how long a car must wait on a stopped connector before it counts as done, freeAfter how long a connector
+// must be Available before it counts as free; an event for something older than eventWindow is not sent (the backend was down).
+const (
+	doneAfter   = 10 * time.Minute
+	freeAfter   = time.Minute
+	eventWindow = 2 * time.Hour
+	minEventWh  = 100
+)
+
+// announceReminders raises car.done and charge_point.free, once per session, for chargers that are connected now.
+func (s *Store) announceReminders(ctx context.Context, tx *sql.Tx) error {
+	now := s.Now()
+	connected := func(cp string) bool { return s.Connected == nil || s.Connected(cp) }
+	type row struct {
+		id, wh     int64
+		cp, status string
+		connector  int
+		since, at  time.Time
+		end        *time.Time
+		active     bool
+		outOfSvc   bool
+		connectors int
+	}
+	list, err := collect(func(r scanner) (x row, err error) {
+		var since, at, end sql.NullString
+		var state string
+		err = r.Scan(&x.cp, &x.connector, &x.status, &since, &at, &x.outOfSvc, &x.connectors, &x.id, &x.wh, &state, &end)
+		x.since, x.at, x.end, x.active = pt(since.String), pt(since.String), ptp(end), state == "active"
+		if at.Valid {
+			x.at = pt(at.String)
+		}
+		return
+	})(tx.QueryContext(ctx, `SELECT c.cp_id,c.connector_id,c.status,c.since,c.ts,cp.out_of_service,
+		(SELECT count(*) FROM connectors k WHERE k.cp_id=c.cp_id AND k.connector_id>0),
+		s.id,s.energy_wh,s.state,s.stopped_at
+		FROM connectors c JOIN charge_points cp ON cp.id=c.cp_id
+		JOIN sessions s ON s.id=(SELECT id FROM sessions WHERE cp_id=c.cp_id AND connector_id=c.connector_id AND orphan_key=''
+			ORDER BY started_at DESC,id DESC LIMIT 1)
+		WHERE c.connector_id>0 AND c.status IN ('SuspendedEV','Finishing','Available') AND c.since IS NOT NULL AND s.ignored=0 AND s.energy_wh>=?`, minEventWh))
+	if err != nil {
+		return err
+	}
+	// a status from before the session ended says nothing; without a plausible charger clock the order is unknown
+	stale := func(at time.Time, end *time.Time) bool { return !end.After(now) && at.Before(end.Add(-time.Minute)) }
+	for _, x := range list {
+		if !connected(x.cp) {
+			continue
+		}
+		c := x.connector
+		switch {
+		case x.status == "SuspendedEV" && x.active, x.status == "Finishing" && !x.active && x.end != nil:
+			// the waiting is counted on this machine's clock, the order of status and end on the charger's
+			at := x.since.Add(doneAfter)
+			if at.After(now) || !at.After(now.Add(-eventWindow)) || !x.active && stale(x.at, x.end) {
+				continue
+			}
+			if x.active {
+				job, err := s.currentJob(ctx, tx, x.id)
+				if err != nil {
+					return err
+				}
+				if job.Rule.pausedAt(now, s.Loc) || job.Rule.pausedAt(now.Add(-doneAfter), s.Loc) {
+					continue
+				}
+			}
+			if first, err := announceOnce(ctx, tx, fmt.Sprintf("cardone:%d", x.id), now); err != nil || !first {
+				if err != nil {
+					return err
+				}
+				continue
+			}
+			if err := s.sessionEvent(ctx, tx, "car.done", x.id, at, ""); err != nil {
+				return err
+			}
+		case x.status == "Available" && !x.active && x.end != nil && !x.outOfSvc && !stale(x.at, x.end):
+			at := x.since.Add(freeAfter)
+			if at.After(now) || !at.After(now.Add(-eventWindow)) {
+				continue
+			}
+			if first, err := announceOnce(ctx, tx, fmt.Sprintf("free:%d", x.id), now); err != nil || !first {
+				if err != nil {
+					return err
+				}
+				continue
+			}
+			e := Event{Type: "charge_point.free", OccurredAt: at, ChargePoint: x.cp}
+			if x.connectors > 1 {
+				e.Connector = &c
+			}
+			if err := emit(ctx, tx, now, e, "", 0); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }

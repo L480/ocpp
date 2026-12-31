@@ -56,16 +56,27 @@ async function currentDialog(c, reload) {
   const from = h('input', { type: 'time', value: c.schedule?.from || '', 'data-testid': 'cc-from', 'aria-label': 'From' });
   const to = h('input', { type: 'time', value: c.schedule?.to || '', 'data-testid': 'cc-to', 'aria-label': 'To' });
   const enforced = h('input', { type: 'checkbox', checked: c.schedule?.enforced, 'data-testid': 'cc-enforced' });
+  const on = new Set(c.schedule?.days?.length ? c.schedule.days : F.DAYS);
+  const days = h('div', { class: 'days', role: 'group', 'aria-label': 'Days', 'data-testid': 'cc-days' }, F.DAYS.map((d) => {
+    const b = h('button', { type: 'button', 'data-testid': 'cc-day-' + d, text: d[0].toUpperCase() + d.slice(1), 'aria-pressed': String(on.has(d)),
+      onclick: () => { if (on.has(d)) on.delete(d); else on.add(d); b.setAttribute('aria-pressed', String(on.has(d))); } });
+    return b;
+  }));
+  const usable = () => { for (const b of days.children) b.disabled = !from.value; };
+  from.addEventListener('input', usable);
+  usable();
   const num = (sel) => (sel.value === '' ? null : Number(sel.value));
   const ok = await dialog('Current and schedule', h('div', { class: 'stack' },
     field('Default current', dflt, 'Used when no other current is chosen.'),
     field('Maximum current', max, 'The card can never draw more, not even through its charging link.'),
     h('div', { class: 'form' }, field('Schedule from', from), field('Until', to)),
     h('p', { class: 'sub', text: 'Outside this time the car waits. Leave both empty to charge at any time.' }),
+    h('div', { class: 'field' }, h('span', { text: 'Days' }), days, h('small', { class: 'sub', text: 'For overnight charging, select the day charging starts.' })),
     h('label', { class: 'check' }, enforced, 'Always follow the schedule, without “Charge now”')), 'Save', async () => {
     if (!!from.value !== !!to.value) throw new Error('Set both times or leave both empty');
-    const schedule = from.value ? { from: from.value, to: to.value, enforced: enforced.checked } : null;
-    const was = { default_current: c.default_current, max_current: c.max_current, schedule: c.schedule ? { from: c.schedule.from, to: c.schedule.to, enforced: c.schedule.enforced } : null };
+    if (from.value && !on.size) throw new Error('Choose at least one day');
+    const schedule = from.value ? { from: from.value, to: to.value, enforced: enforced.checked, ...(on.size < 7 ? { days: F.DAYS.filter((d) => on.has(d)) } : {}) } : null;
+    const was = { default_current: c.default_current, max_current: c.max_current, schedule: c.schedule ? { from: c.schedule.from, to: c.schedule.to, enforced: c.schedule.enforced, ...(c.schedule.days?.length ? { days: c.schedule.days } : {}) } : null };
     const diff = F.formDiff(was, { default_current: num(dflt), max_current: num(max), schedule });
     if (!Object.keys(diff).length) return;
     await patch('/cards/' + c.id, diff);

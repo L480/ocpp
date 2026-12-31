@@ -3,9 +3,11 @@ module github.com/L480/plugkeeper
 go 1.27
 
 require (
+	codeberg.org/go-pdf/fpdf v0.12.0
 	github.com/coder/websocket v1.8.17
 	github.com/mitsuhiko/minijinja/minijinja-go/v2 v2.24.0
 	modernc.org/sqlite v1.64.0
+	rsc.io/qr v0.2.0
 )
 
 require (

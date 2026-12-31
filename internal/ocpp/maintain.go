@@ -16,6 +16,7 @@ func (s *Server) Maintain(ctx context.Context, logDays int) {
 		}
 	}
 	prune()
+	s.St.Connected = s.Online
 	sweep := time.NewTicker(15 * time.Second)
 	day := time.NewTicker(24 * time.Hour)
 	defer sweep.Stop()

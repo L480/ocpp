@@ -301,17 +301,17 @@ func (s *Store) DeletePerson(ctx context.Context, id int64) error {
 	})
 }
 
-const cardCols = `c.id,c.uid,c.label,c.kind,c.person_id,p.name,c.status,c.valid_until,c.archived_at,c.created_at,l.cp_id,l.created_at,l.last_used_at,c.max_a,c.default_a,c.schedule_from,c.schedule_to,c.schedule_enforced`
+const cardCols = `c.id,c.uid,c.label,c.kind,c.person_id,p.name,c.status,c.valid_until,c.archived_at,c.created_at,l.cp_id,l.created_at,l.last_used_at,c.max_a,c.default_a,c.schedule_from,c.schedule_to,c.schedule_days,c.schedule_enforced`
 const cardFrom = ` FROM cards c JOIN people p ON p.id=c.person_id LEFT JOIN card_links l ON l.card_id=c.id`
 
 func scanCard(r interface{ Scan(...any) error }) (Card, error) {
 	var c Card
-	var vu, arch, lcp, lcr, lu, hf, ht sql.NullString
+	var vu, arch, lcp, lcr, lu, hf, ht, hd sql.NullString
 	var mx, df sql.NullInt64
 	var cr string
 	var enforced bool
-	err := r.Scan(&c.ID, &c.UID, &c.Label, &c.Kind, &c.PersonID, &c.PersonName, &c.Status, &vu, &arch, &cr, &lcp, &lcr, &lu, &mx, &df, &hf, &ht, &enforced)
-	c.MaxCurrent, c.DefaultCurrent, c.Schedule = nullInt(mx), nullInt(df), scheduleOf(hf, ht, enforced)
+	err := r.Scan(&c.ID, &c.UID, &c.Label, &c.Kind, &c.PersonID, &c.PersonName, &c.Status, &vu, &arch, &cr, &lcp, &lcr, &lu, &mx, &df, &hf, &ht, &hd, &enforced)
+	c.MaxCurrent, c.DefaultCurrent, c.Schedule = nullInt(mx), nullInt(df), scheduleOf(hf, ht, hd, enforced)
 	if lcp.Valid {
 		c.Link = &CardLink{CP: lcp.String, CreatedAt: pt(lcr.String), LastUsedAt: ptp(lu)}
 	}
@@ -550,12 +550,17 @@ func (s *Store) UpdateCard(ctx context.Context, id int64, p CardPatch) error {
 				set("default_a", p.DefaultCurrent.arg())
 			}
 			if p.Schedule.Set {
-				var f, t any
+				var f, t, d any
 				if p.Schedule.V != nil {
+					p.Schedule.V.normalize()
 					f, t = p.Schedule.V.From, p.Schedule.V.To
+					if len(p.Schedule.V.Days) > 0 {
+						d = daysText(p.Schedule.V.Days)
+					}
 				}
 				set("schedule_from", f)
 				set("schedule_to", t)
+				set("schedule_days", d)
 				set("schedule_enforced", p.Schedule.V != nil && p.Schedule.V.Enforced)
 			}
 		}

@@ -37,3 +37,10 @@ func TestRetryAfterWithinAndBeyondTheLifetime(t *testing.T) {
 		}
 	}
 }
+
+// the reminder about a car belongs to its person, the one about a free charger to nobody
+func TestPersonFilterAndReminders(t *testing.T) {
+	if !aboutPerson("car.done") || aboutPerson("charge_point.free") {
+		t.Fatal("car.done is about a person, charge_point.free is not")
+	}
+}

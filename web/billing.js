@@ -62,6 +62,7 @@ export async function detail(root, id) {
       back('Billing'),
       pagehead(['Statement ', h('span', { class: 'mono', text: s.number })],
       h('div', { class: 'row end' },
+        h('a', { class: 'btn', 'data-testid': 'st-pdf', text: 'Download PDF', href: `/api/v1/statements/${id}/pdf`, download: `statement-${s.number}.pdf` }),
         h('button', { class: 'btn', 'data-testid': 'st-csv', text: 'Download CSV', onclick: () => download(fileName('statement', s.number), statementCSV(s, app.tz, app.currency)) }),
         s.status !== 'cancelled' ? h('button', { class: 'btn', 'data-testid': 'st-email', text: 'Send by email', onclick: async () => {
           await confirmBox('Send by email?', `Statement ${s.number} will be sent to the saved email address of ${s.person_name}.`, 'Send', false, async () => {
@@ -73,6 +74,11 @@ export async function detail(root, id) {
         s.status === 'paid' ? h('button', { class: 'btn', 'data-testid': 'st-unpaid', text: 'Mark as unpaid', onclick: act_('unpaid', 'Marked as unpaid') }) : null),
       statusChip(s.status), h('div', { class: 'sub' }, h('b', { text: s.person_name }), ` · Sessions up to ${s.period_end} · created ${dt(s.created_at)}`)),
       h('div', { class: 'totals' }, tile('Amount', money(s.total_cents), null, 'st-total'), tile('Energy', kwh(s.total_wh)), tile('Sessions', s.count)),
+      s.payment ? h('div', { class: 'card pay', 'data-testid': 'st-pay' }, h('h2', { text: 'Pay by bank transfer' }),
+        h('div', { class: 'pay-body' },
+          h('img', { class: 'qr', 'data-testid': 'st-qr', src: `/api/v1/statements/${id}/payment-qr`, alt: 'QR code for the bank transfer', width: 176, height: 176 }),
+          h('dl', { class: 'bank' }, [['Account holder', s.payment.holder], ['IBAN', s.payment.iban], ['Reference', s.payment.reference], ['Amount', s.payment.amount]].map(([k, v]) => h('div', {}, h('dt', { text: k }), h('dd', { class: k === 'IBAN' ? 'mono' : '', text: v })))),
+        ), h('p', { class: 'sub', text: 'Scan the code with your banking app to pre-fill the transfer details.' })) : null,
       h('div', { class: 'card' },
         linesTable(s.items, { wh: s.total_wh, cents: s.total_cents }),
         s.status !== 'cancelled' ? h('div', { class: 'row separate' }, h('button', { class: 'btn small danger', 'data-testid': 'st-cancel', text: 'Cancel statement', onclick: async () => {

@@ -1,6 +1,7 @@
 package store
 
 import (
+	"reflect"
 	"testing"
 	"time"
 )
@@ -213,7 +214,7 @@ func TestEnforcedScheduleCannotBeSkipped(t *testing.T) {
 	id := e.card("04A1B2C3", e.person("Anna"))
 	s := &Schedule{From: "22:00", To: "06:00", Enforced: true}
 	e.must(e.UpdateCard(ctx, id, CardPatch{Schedule: Opt[Schedule]{Set: true, V: s}}))
-	if c, _ := e.GetCard(ctx, id); c.Schedule == nil || *c.Schedule != *s {
+	if c, _ := e.GetCard(ctx, id); c.Schedule == nil || !reflect.DeepEqual(c.Schedule, s) {
 		t.Fatalf("%+v", c.Schedule)
 	}
 	e.must(e.UpdateCard(ctx, id, CardPatch{Schedule: Opt[Schedule]{Set: true}}))

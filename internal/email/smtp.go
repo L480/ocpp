@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"crypto/tls"
 	"crypto/x509"
+	"encoding/base64"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -15,6 +16,7 @@ import (
 	"net/mail"
 	"net/smtp"
 	"net/textproto"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -118,6 +120,15 @@ type Message struct {
 	HTML    string
 	Text    string
 	ID      string // Message-ID without the domain; the same for every attempt of one delivery
+
+	Attachments []Attachment
+}
+
+// Attachment is a file sent with the message.
+type Attachment struct {
+	Name, Type string
+	Data       []byte
+	cid        string // of an image inside the text
 }
 
 func rid() string {
@@ -137,38 +148,110 @@ func (c Config) Build(m Message, now time.Time) ([]byte, error) {
 	if i := strings.LastIndex(c.From.Address, "@"); i >= 0 {
 		domain = c.From.Address[i+1:]
 	}
+	id := m.ID
+	if id == "" {
+		id = rid()
+	}
+	id += "@" + domain
+	html, images := inlineImages(m.HTML, id)
 	var body strings.Builder
 	mp := multipart.NewWriter(&body)
-	for _, p := range []struct{ ct, s string }{{"text/plain", m.Text}, {"text/html", m.HTML}} {
-		h := textproto.MIMEHeader{}
-		h.Set("Content-Type", p.ct+"; charset=utf-8")
-		h.Set("Content-Transfer-Encoding", "quoted-printable")
-		w, err := mp.CreatePart(h)
-		if err != nil {
-			return nil, err
+	writeText(mp, "text/plain", m.Text)
+	if len(images) == 0 {
+		writeText(mp, "text/html", html)
+	} else { // the text and its images belong together, so that no program lists them as attachments
+		var rel strings.Builder
+		rp := multipart.NewWriter(&rel)
+		writeText(rp, "text/html", html)
+		for _, f := range images {
+			writeFile(rp, f)
 		}
-		q := quotedprintable.NewWriter(w)
-		_, _ = q.Write([]byte(p.s))
-		_ = q.Close()
+		_ = rp.Close()
+		writePart(mp, `multipart/related; type="text/html"; boundary="`+rp.Boundary()+`"`, rel.String())
 	}
 	_ = mp.Close()
+	ctype, content := `multipart/alternative; boundary="`+mp.Boundary()+`"`, body.String()
+	if len(m.Attachments) > 0 {
+		var all strings.Builder
+		ap := multipart.NewWriter(&all)
+		writePart(ap, ctype, content)
+		for _, f := range m.Attachments {
+			writeFile(ap, f)
+		}
+		_ = ap.Close()
+		ctype, content = `multipart/mixed; boundary="`+ap.Boundary()+`"`, all.String()
+	}
 	var out strings.Builder
 	w := func(k, v string) { out.WriteString(k + ": " + v + "\r\n") }
 	w("From", c.From.String())
 	w("To", (&mail.Address{Address: to.Address}).String())
 	w("Subject", mime.QEncoding.Encode("utf-8", subj))
 	w("Date", now.Format(time.RFC1123Z))
-	id := m.ID
-	if id == "" {
-		id = rid()
-	}
-	w("Message-ID", "<"+id+"@"+domain+">")
+	w("Message-ID", "<"+id+">")
 	w("MIME-Version", "1.0")
 	w("Auto-Submitted", "auto-generated")
-	w("Content-Type", `multipart/alternative; boundary="`+mp.Boundary()+`"`)
+	w("Content-Type", ctype)
 	out.WriteString("\r\n")
-	out.WriteString(strings.ReplaceAll(strings.ReplaceAll(body.String(), "\r\n", "\n"), "\n", "\r\n"))
+	out.WriteString(strings.ReplaceAll(strings.ReplaceAll(content, "\r\n", "\n"), "\n", "\r\n"))
 	return []byte(out.String()), nil
+}
+
+var reDataImage = regexp.MustCompile(`"data:(image/(png|jpeg|gif));base64,([A-Za-z0-9+/]+=*)"`)
+
+// inlineImages takes the images out of the HTML and refers to them by Content-ID: many email programs show no data: images.
+func inlineImages(html, id string) (string, []Attachment) {
+	var l []Attachment
+	html = reDataImage.ReplaceAllStringFunc(html, func(s string) string {
+		p := reDataImage.FindStringSubmatch(s)
+		b, err := base64.StdEncoding.DecodeString(p[3])
+		if err != nil {
+			return s
+		}
+		n := strconv.Itoa(len(l) + 1)
+		f := Attachment{Name: "image" + n + "." + p[2], Type: p[1], Data: b, cid: "image" + n + "." + id}
+		l = append(l, f)
+		return `"cid:` + f.cid + `"`
+	})
+	return html, l
+}
+
+// The writers below fill a strings.Builder, which never fails.
+
+func writeText(mp *multipart.Writer, ctype, s string) {
+	h := textproto.MIMEHeader{}
+	h.Set("Content-Type", ctype+"; charset=utf-8")
+	h.Set("Content-Transfer-Encoding", "quoted-printable")
+	w, _ := mp.CreatePart(h)
+	q := quotedprintable.NewWriter(w)
+	_, _ = q.Write([]byte(s))
+	_ = q.Close()
+}
+
+func writePart(mp *multipart.Writer, ctype, s string) {
+	h := textproto.MIMEHeader{}
+	h.Set("Content-Type", ctype)
+	w, _ := mp.CreatePart(h)
+	_, _ = w.Write([]byte(s))
+}
+
+// writeFile writes an attachment or an inline image as base64 in lines of 76 characters.
+func writeFile(mp *multipart.Writer, f Attachment) {
+	name := mime.QEncoding.Encode("utf-8", strings.NewReplacer(`"`, "", "\\", "", "\r", "", "\n", "").Replace(f.Name))
+	h := textproto.MIMEHeader{}
+	h.Set("Content-Type", f.Type+`; name="`+name+`"`)
+	h.Set("Content-Disposition", `attachment; filename="`+name+`"`)
+	if f.cid != "" {
+		h.Set("Content-Disposition", `inline; filename="`+name+`"`)
+		h.Set("Content-ID", "<"+f.cid+">")
+	}
+	h.Set("Content-Transfer-Encoding", "base64")
+	w, _ := mp.CreatePart(h)
+	enc := base64.StdEncoding.EncodeToString(f.Data)
+	for len(enc) > 76 {
+		_, _ = w.Write([]byte(enc[:76] + "\r\n"))
+		enc = enc[76:]
+	}
+	_, _ = w.Write([]byte(enc + "\r\n"))
 }
 
 func (c Config) dial(ctx context.Context) (*smtp.Client, net.Conn, error) {

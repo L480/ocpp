@@ -13,6 +13,7 @@ export const VARS_STATEMENT = [
   ['month, month_iso', 'Month of the period end, e.g. "November 2026" and "2026-11"'],
   ['sessions', 'List: date, start, end, duration, energy_kwh, price_ct, amount (cents), card, charge_point'],
   ['skipped_sessions', 'Sessions not included yet (review or no price)'],
+  ['payment', 'Bank transfer (none without a payment QR code): holder, iban, reference and qr, the address of the image'],
   ['currency.code, currency.unit', 'e.g. EUR and ct/kWh, as chosen under Settings → Prices'],
   ['Filters', '{{ x|money }} cents → 6.33 €, {{ x|kwh }} → 18.42 kWh, {{ x|date }}, {{ x|datetime }}, |tojson'],
 ];
@@ -58,16 +59,19 @@ export async function render(root) {
   // each card redraws on its own: an action never throws away what is typed in another one
   const schedule = h('div', { class: 'card' });
   const text = h('div', { class: 'card' });
+  let refresh = () => {}; // the preview shows what the switches do
   const drawSchedule = () => redraw(schedule, 'schedule', true, () => get('/email/settings'), (set) => {
     const sc = set.schedule;
     const on = h('input', { type: 'checkbox', checked: sc.enabled, 'data-testid': 'sch-on' });
     const day = h('select', { 'data-testid': 'sch-day' }, Array.from({ length: 28 }, (_, i) => h('option', { value: i + 1, text: String(i + 1), selected: sc.day === i + 1 })));
     const time = h('input', { type: 'time', value: sc.time, 'data-testid': 'sch-time' });
     const bcc = h('input', { value: (set.bcc || []).join(', '), placeholder: 'optional, comma separated', 'data-testid': 'bcc', inputmode: 'email' });
+    const attach = h('input', { type: 'checkbox', checked: set.attach_pdf, 'data-testid': 'sch-pdf' });
+    const code = h('input', { type: 'checkbox', checked: set.payment_qr, 'data-testid': 'sch-qr' });
     const dry = h('div', { 'data-testid': 'dry' });
     const smtp = set.smtp;
     const saveSettings = async () => {
-      if (await act(() => put('/email/settings', { bcc: bcc.value.split(',').map((x) => x.trim()).filter(Boolean), schedule: { enabled: on.checked, day: Number(day.value), time: time.value } }), 'Saved')) drawSchedule();
+      if (await act(() => put('/email/settings', { bcc: bcc.value.split(',').map((x) => x.trim()).filter(Boolean), schedule: { enabled: on.checked, day: Number(day.value), time: time.value }, attach_pdf: attach.checked, payment_qr: code.checked }), 'Saved')) { drawSchedule(); refresh(); }
     };
     const dryRun = async () => {
       const r = await act(() => get('/email/dry-run'));
@@ -79,12 +83,16 @@ export async function render(root) {
       !smtp.configured ? h('div', { class: 'banner bad', 'data-testid': 'smtp-missing' }, h('span', { text: 'Email is not configured. Set ' + smtp.missing.join(', ') + ' in the container environment.' })) : null,
       h('p', { class: 'sub', text: smtp.configured ? `Sending from ${smtp.from} via ${smtp.host}:${smtp.port} (${smtp.security}).` : 'People with “Monthly email” turned on get their statement automatically.' }),
       h('label', { class: 'check' }, on, 'Send statements automatically'),
+      h('label', { class: 'check' }, attach, 'Attach the statement as a PDF'),
+      h('label', { class: 'check' }, code, 'Show a payment QR code in the email'),
+      h('p', { class: 'sub', text: 'The QR code needs your bank details under Settings → Prices and only appears on open statements in euros.' }),
       h('div', { class: 'form' }, field('Day of month', day, 'Bills everything up to the end of the previous month.'), field('Time (' + app.tz + ')', time), field('BCC', bcc, 'Up to 10 addresses that receive a copy of every statement email.')),
       set.next_run ? h('p', { 'data-testid': 'next-run' }, 'Next run: ', h('b', { text: dt(set.next_run) })) : h('p', { class: 'sub', text: 'Automatic sending is off.' }),
       h('div', { class: 'row end' }, h('button', { class: 'btn', text: 'Dry run', 'data-testid': 'dry-run', onclick: dryRun }), h('button', { class: 'btn primary', text: 'Save', 'data-testid': 'sch-save', onclick: saveSettings })), dry];
   });
   const drawText = () => redraw(text, 'text', true, () => Promise.all([get('/email/template'), get('/email/settings')]), ([tpl, set]) => {
     const editor = templateEditor({ scope: 'statement', subject: tpl.subject, body: tpl.body, defaults: { subject: tpl.default_subject, body: tpl.default_body }, vars: VARS_STATEMENT });
+    refresh = editor.preview;
     const to = h('input', { type: 'email', placeholder: 'you@example.org', 'data-testid': 'test-to', 'data-keep': 'test-to' });
     return [h('h2', { text: 'Email text' }), h('p', { class: 'sub', text: 'The email contains the statement as a table. The preview uses fictional data.' }), editor.node,
       h('div', { class: 'row end' },
@@ -115,7 +123,7 @@ export function deliveryList(items, reload, base) {
   return h('div', { class: 'list', 'data-testid': 'log' }, items.map((d) => h('div', { class: 'item', 'data-testid': 'log-row' },
     h('span', { class: 't', text: d.type === 'webhook' ? (d.channel_name || 'Webhook') + ' · ' + (d.event_type || 'test') : `${d.recipient} · ${d.subject}` }), h('span', { class: 'r' }, stateChip(d.state)),
     h('span', { class: 's' }, dt(d.sent_at || d.created_at), d.trigger !== 'event' ? d.trigger : null, d.attempts > 1 ? `${d.attempts} attempts` : null,
-      d.bcc && d.bcc.length ? 'BCC ' + d.bcc.length : null, d.http_status ? 'HTTP ' + d.http_status : null,
+      d.bcc && d.bcc.length ? 'BCC ' + d.bcc.length : null, d.attach_pdf ? 'with PDF' : null, d.http_status ? 'HTTP ' + d.http_status : null,
       d.last_error && d.state !== 'sent' ? h('span', { class: 'err', text: d.last_error }) : null, d.warning ? h('span', { class: 'row sub' }, icon('warn', 16), d.warning) : null,
       d.state === 'unknown' ? h('span', { class: 'sub', text: 'The server stopped while sending. It may or may not have arrived.' }) : null,
       h('span', { class: 'row' },

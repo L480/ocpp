@@ -1,5 +1,5 @@
 // The panel of one charger: on the overview and behind a charging link.
-import { h, chip, measured, kwh, dt, money, F, field } from './lib.js';
+import { app, h, chip, measured, kwh, dt, money, F, field } from './lib.js';
 
 export const statusChip = (s, online) => chip(F.statusText[s] || s || 'Unknown', !online ? 'gray' : { Available: 'ok', Charging: 'ok', Preparing: '', SuspendedEV: 'gray', SuspendedEVSE: 'warn', Finishing: '', Faulted: 'bad', Unavailable: 'gray' }[s] || 'gray');
 
@@ -58,7 +58,7 @@ export function chargerPanel(cp, c, opt) {
       h('div', { class: 'r' }, measured(x.power_w != null ? (x.power_w / 1000).toFixed(1) + ' kW' : '– kW', 'live-kw'), h('div', { class: 'sub', text: 'for ' + F.duration(F.powerSeconds(x, c, Date.now())) + ' h' }))));
     const pick = cur && opt.change && !asleep ? field('Maximum current', currentSelect({ highest: cur.highest, default: cur.default, chosen: cur.chosen }, (v) => opt.change({ max_current: v }))) : null;
     const stop = opt.stopAfter ? field('Stop after', stopAfterSelect(x.energy_wh, x.stop_after_wh ?? null, opt.stopAfter, 'stop-after', cp.stop_after_costs)) : null;
-    if (cur && opt.change && asleep) body.push(h('div', { class: 'row between', 'data-testid': 'paused' }, h('span', { text: 'Paused until ' + cur.schedule.from }),
+    if (cur && opt.change && asleep) body.push(h('div', { class: 'row between', 'data-testid': 'paused' }, h('span', { text: 'Paused until ' + (cur.changes_at ? F.nextStartText(cur.changes_at, Date.now(), app.tz) : cur.schedule.from) }),
       cur.schedule.enforced ? null : h('button', { class: 'btn small', 'data-testid': 'charge-now', text: 'Charge now', onclick: () => opt.change({ ignore_schedule: true }) })));
     body.push(selects(pick, stop));
     const note = !cur || !(opt.change || cur.state === 'not_supported') ? null

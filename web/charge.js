@@ -10,7 +10,7 @@ const REFUSED = {
 };
 const SLACK = 10e3; // for the messages on their way
 
-let token, state, waiting = null, timer, dead = false, picked = null, pickedStop = null; // picked, pickedStop: the current and the energy to stop at for the next start
+let token, state, waiting = null, timer, polls = 0, dead = false, picked = null, pickedStop = null; // picked, pickedStop: the current and the energy to stop at for the next start
 
 class Invalid extends Error {}
 
@@ -34,6 +34,7 @@ function draw(lost) {
   const s = state;
   if (!s) { if (lost) fill(h('div', { class: 'card' }, empty('No connection. Trying again.'))); return; }
   app.currency = s.currency;
+  app.tz = s.tz;
   const c = { status: s.status, since: s.since };
   const starting = waiting?.what === 'start';
   const who = [s.person, s.card].filter(Boolean).join(' · ');
@@ -53,8 +54,8 @@ function draw(lost) {
       ? selects(cur && field('Maximum current', currentSelect({ highest: cur.highest, default: cur.default, chosen: picked }, (v) => { picked = v; poll(); }, 'pick-current')),
         field('Stop after', stopAfterSelect(0, pickedStop, (v) => { pickedStop = v; }, 'pick-stop-after', s.stop_after_costs))) : null,
     stopAfter: (v) => stopAfter(v),
-    schedule: closed ? 'Scheduled from ' + F.scheduleText(cur.schedule) : null,
-    startText: closed ? 'Start at ' + cur.schedule.from : null,
+    schedule: closed ? (cur.schedule.days ? 'Scheduled ' : 'Scheduled from ') + F.scheduleText(cur.schedule) : null,
+    startText: closed ? F.startText(cur, Date.now(), app.tz) : null,
     now: closed && !cur.schedule.enforced ? () => command('start', s.wait_s * 1000 + SLACK, { ...choice(), ignore_schedule: true }) : null,
     change: cur ? (b) => change(b) : null,
     start: s.busy || cannot || out ? null : () => command('start', s.wait_s * 1000 + SLACK, choice()),
@@ -65,14 +66,15 @@ function draw(lost) {
 async function poll() {
   clearTimeout(timer);
   if (dead || document.visibilityState !== 'visible') return;
-  const t = ui.begin();
+  const t = ui.begin(), n = ++polls;
+  const later = () => { if (n === polls && !dead) timer = setTimeout(poll, 2000); }; // a list is open: keep trying, unless a newer poll does
   let lost = false;
   try {
     const r = await call('GET', 'status' + (picked != null && !state?.session ? '?max_current=' + picked : '')); // the price list follows the current that is picked
-    if (!ui.ok(t)) return;
+    if (!ui.ok(t)) return later();
     if (r.ok) state = r.body; else lost = true;
   } catch (e) {
-    if (!ui.ok(t)) return;
+    if (!ui.ok(t)) return later();
     if (e instanceof Invalid) return invalid();
     lost = true;
   }

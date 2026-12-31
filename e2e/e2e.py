@@ -343,6 +343,45 @@ def run(pw, kind, tag, vp):
         # the sessions are free again
         assert api("GET", f"/sessions?card={uid}&billed=0")["totals"]["count"] >= 1
 
+    @step(f"{kind}: bank details, QR code and PDF of a statement")
+    def payment():
+        go("settings/prices")
+        pg.get_by_test_id("payment-edit").click()
+        pg.get_by_test_id("pay-name").fill("Anna Beispiel")
+        pg.get_by_test_id("pay-iban").fill("DE89 3704 0044 0532 0130 01")  # wrong check digits
+        pg.get_by_test_id("dlg-ok").click()
+        expect(pg.get_by_test_id("dialog")).to_contain_text("IBAN")
+        pg.get_by_test_id("pay-iban").fill("DE89 3704 0044 0532 0130 00")
+        pg.get_by_test_id("pay-bic").fill("cobadeffxxx")
+        pg.get_by_test_id("dlg-ok").click()
+        expect(pg.get_by_test_id("payment-facts")).to_contain_text("DE89 3704 0044 0532 0130 00")
+        shot("payment-card")
+        assert api("GET", "/payment")["iban"] == "DE89370400440532013000"
+        st = api("POST", "/statements", {"person_id": [p for p in api("GET", "/people") if p["name"] == name][0]["id"], "end_date": today()})
+        go(f"billing/{st['id']}")
+        expect(pg.get_by_test_id("st-qr")).to_be_visible()
+        pg.wait_for_function("(() => { const i = document.querySelector('[data-testid=st-qr]'); return i && i.complete && i.naturalWidth > 0; })()")
+        shot("statement-qr")
+        svg = urllib.request.urlopen(BASE + f"/api/v1/statements/{st['id']}/payment-qr", timeout=15).read()
+        assert svg.startswith(b"<svg ") and b"#000" in svg, svg[:40]
+        with pg.expect_download() as d:
+            pg.get_by_test_id("st-pdf").click()
+        assert d.value.suggested_filename == f"statement-{st['number']}.pdf", d.value.suggested_filename
+        assert open(d.value.path(), "rb").read(5) == b"%PDF-"
+        pg.get_by_test_id("st-paid").click()
+        expect(pg.get_by_test_id("st-qr")).to_have_count(0)
+        pg.get_by_test_id("st-unpaid").click()
+        expect(pg.get_by_test_id("st-qr")).to_be_visible()
+        api("POST", f"/statements/{st['id']}/cancel")
+        go(f"billing/{st['id']}")
+        expect(pg.get_by_test_id("st-qr")).to_have_count(0)
+        # everything else in this run goes without bank details
+        go("settings/prices")
+        pg.get_by_test_id("payment-remove").click()
+        pg.get_by_test_id("dlg-ok").click()
+        expect(pg.get_by_test_id("payment-edit")).to_contain_text("Add bank details")
+        assert api("GET", "/payment")["iban"] == ""
+
     @step(f"{kind}: sessions CSV download in the browser")
     def sessions_csv():
         go("sessions")
@@ -414,6 +453,39 @@ def run(pw, kind, tag, vp):
             api("POST", f"/statements/{st['id']}/cancel")
             api("PUT", "/email/settings", {"schedule": {"enabled": False, "day": 1, "time": "08:00"}, "bcc": []})
 
+        @step(f"{kind}: the statement email carries the PDF and the payment QR code when switched on")
+        def attach_pdf():
+            http("DELETE", args.smtp + "/messages")
+            api("PUT", "/payment", {"name": "Anna Beispiel", "iban": "DE89370400440532013000", "bic": ""})
+            go("settings/email")
+            pg.get_by_test_id("sch-pdf").check()
+            pg.get_by_test_id("sch-qr").check()
+            pg.get_by_test_id("sch-save").click()
+            until(lambda: (lambda s: s["attach_pdf"] and s["payment_qr"])(api("GET", "/email/settings")), "switches saved")
+            expect(pg.frame_locator("[data-testid=tpl-preview]").get_by_alt_text("QR code for the bank transfer")).to_be_visible()  # the preview follows the switch
+            assert pg.frame_locator("[data-testid=tpl-preview]").get_by_alt_text("QR code for the bank transfer").evaluate("e => e.complete && e.naturalWidth") > 200, "the image does not load"
+            shot("email-payment-qr")
+            st = api("POST", "/statements", {"person_id": [p for p in api("GET", "/people") if p["name"] == name][0]["id"], "end_date": today()})
+            go(f"billing/{st['id']}")
+            pg.get_by_test_id("st-email").click()
+            pg.get_by_test_id("dlg-ok").click()
+            m = until(lambda: [x for x in http("GET", args.smtp + "/messages") if "[Test]" not in x["subject"]], "statement email with PDF")
+            import email as mailpkg, email.policy
+            msg = mailpkg.message_from_string(m[0]["raw"], policy=email.policy.default)
+            assert msg.get_content_type() == "multipart/mixed", msg.get_content_type()
+            parts = [x for x in msg.iter_attachments()]
+            assert len(parts) == 1 and parts[0].get_filename() == f"statement-{st['number']}.pdf", [x.get_filename() for x in parts]
+            assert parts[0].get_content()[:5] == b"%PDF-", parts[0].get_content()[:5]
+            img = [x for x in msg.walk() if x.get_content_type() == "image/png"]
+            page = [x for x in msg.walk() if x.get_content_type() == "text/html"][0].get_content()
+            assert len(img) == 1 and f'src="cid:{img[0]["Content-ID"].strip("<>")}"' in page and "data:" not in page, page[-900:]
+            assert "DE89 3704 0044 0532 0130 00" in page and f"Statement {st['number']}" in page, page[-900:]
+            go("billing/email")
+            expect(pg.get_by_test_id("log-row").first).to_contain_text("with PDF")
+            api("POST", f"/statements/{st['id']}/cancel")
+            api("PUT", "/email/settings", {"attach_pdf": False, "payment_qr": False})
+            api("PUT", "/payment", {"name": "", "iban": "", "bic": ""})
+
     @step(f"{kind}: webhook channel receives a signed event")
     def webhook():
         del hooks[:]
@@ -424,6 +496,8 @@ def run(pw, kind, tag, vp):
         pg.get_by_test_id("ch-url").fill(f"http://127.0.0.1:{args.hook_port}/hook")
         pg.locator("dialog summary", has_text="Events").click()
         pg.get_by_test_id("ev-session.completed").check()
+        pg.get_by_test_id("ev-charge_point.free").check()
+        expect(pg.get_by_test_id("ev-car.done")).to_be_attached()
         pg.locator("dialog input[type=password]").fill("s3cret")
         pg.get_by_test_id("dlg-ok").click()
         ch = until(lambda: [c for c in api("GET", "/notifications/channels") if c["name"] == f"hook {tag}"], "channel saved")[0]
@@ -439,6 +513,10 @@ def run(pw, kind, tag, vp):
         ts = h["x-plugkeeper-timestamp"]
         sig = "sha256=" + hmac.new(b"s3cret", ts.encode() + b"." + body, hashlib.sha256).hexdigest()
         assert h["x-plugkeeper-signature"] == sig, "bad signature"
+        # the charger was available for more than a minute by now: free for the next car, about nobody
+        free = json.loads(until(lambda: next((x for x in hooks if json.loads(x[1])["type"] == "charge_point.free"), None), "free event")[1])
+        assert free["charge_point"] == "WB1" and not free.get("person") and not free.get("card") and not free.get("session"), free
+        assert free["summary"].endswith(" is available again."), free
         go("settings/notifications")
         expect(pg.get_by_test_id("log-row").first).to_contain_text("sent")
         shot("notifications")
@@ -833,9 +911,16 @@ def run(pw, kind, tag, vp):
             oshot("idle")
             wb("/plug")
             expect(o.get_by_test_id("charge")).to_contain_text("Car plugged in")
+            held = []  # the start is held back until both are checked, or a quick charger is faster
+            o.route("**/charge/start", lambda r: held.append(r))
             o.get_by_test_id("start").click()
             expect(o.get_by_test_id("start")).to_be_disabled()
             expect(o.get_by_test_id("charge").locator(".chip")).to_have_count(0)
+            for _ in range(50):
+                if held: break
+                o.wait_for_timeout(100)
+            held[0].continue_()
+            o.unroute("**/charge/start")
             expect(o.get_by_test_id("live-kwh")).to_be_visible(timeout=15000)
             x = until(lambda: [y for y in sessions_of(dig["uid"])["items"] if y["state"] == "active"], "session of the link")[0]
             assert x["person_name"] == name, x
@@ -899,9 +984,11 @@ def run(pw, kind, tag, vp):
             octx.close()
             wb("/unplug")
 
+    import datetime, zoneinfo
+    began = datetime.datetime.now(zoneinfo.ZoneInfo("Europe/Berlin"))  # once, so that a new minute does not change what is expected
+
     def berlin(hours):
-        import datetime, zoneinfo
-        return (datetime.datetime.now(zoneinfo.ZoneInfo("Europe/Berlin")) + datetime.timedelta(hours=hours)).strftime("%H:%M")
+        return (began + datetime.timedelta(hours=hours)).strftime("%H:%M")
 
     @step(f"{kind}: the current is chosen on a card, at the start, while charging and behind a link")
     def current():
@@ -1050,6 +1137,7 @@ def run(pw, kind, tag, vp):
             until(lambda: wb("/state")["plugged"], "plugged")
             o.goto(f"{BASE}/charge/#{link['token']}")
             expect(o.get_by_test_id("schedule")).to_have_text(f"Scheduled from {berlin(1)} to {berlin(2)}")
+            expect(o.get_by_test_id("start")).to_have_text(f"Start at {berlin(1)}")  # the server's time zone, not UTC
             expect(o.get_by_test_id("pick-current").locator("option").first).to_have_text("Default (16 A)")
             o.get_by_test_id("pick-current").select_option("12")
             o.wait_for_timeout(6000)  # the choice survives the refresh of the page
@@ -1149,6 +1237,10 @@ def run(pw, kind, tag, vp):
             sel.select_option("20000")
             o.wait_for_timeout(6000)  # the choice survives the refresh of the page
             expect(sel).to_have_value("20000")
+            sel.focus()  # opened and closed without a change: the page goes on refreshing
+            o.wait_for_timeout(6000)
+            with o.expect_request("**/charge/status**", timeout=6000):
+                sel.blur()
             oshot("stop-after")
             sw = o.evaluate("document.documentElement.scrollWidth")
             assert sw <= vp["width"], f"link page: scrollWidth {sw} > {vp['width']}"
@@ -1334,6 +1426,49 @@ def run(pw, kind, tag, vp):
             assert "<LAN address of this host>" in txt, txt
             expect(pg.get_by_test_id("server-url-hint").first).to_be_visible()
 
+    @step(f"{kind}: a schedule is limited to days, the toggles fit and are easy to hit")
+    def schedule_days():
+        pname, puid = f"Days {tag}", f"04D2D{tag}"
+        pid = api("POST", "/people", {"name": pname})["id"]
+        api("POST", "/cards", {"uid": puid, "label": "Days fob", "person_id": pid})
+        row = lambda: pg.get_by_test_id(f"person-{pname}").get_by_test_id("card-row").filter(has_text=puid)
+        go("people")
+        row().get_by_test_id("menu").click()
+        row().get_by_test_id("current-card").click()
+        expect(pg.get_by_test_id("cc-day-mon")).to_be_disabled()  # no schedule yet
+        pg.get_by_test_id("cc-from").fill("22:00")
+        pg.get_by_test_id("cc-to").fill("06:00")
+        for d in ("mon", "tue", "wed", "thu", "fri", "sat", "sun"):
+            expect(pg.get_by_test_id(f"cc-day-{d}")).to_have_attribute("aria-pressed", "true")
+            box = pg.get_by_test_id(f"cc-day-{d}").bounding_box()
+            assert box["height"] >= 44 and box["width"] >= (40 if vp["width"] < 640 else 44), (d, box)
+        assert pg.evaluate("document.documentElement.scrollWidth") <= vp["width"], "days: sideways scroll"
+        for d in ("sat", "sun"):
+            pg.get_by_test_id(f"cc-day-{d}").click()
+        shot("card-days-dialog")
+        pg.get_by_test_id("dlg-ok").click()
+        expect(row()).to_contain_text("Mon to Fri 22:00 to 06:00")
+        c = [c for c in api("GET", "/cards") if c["uid"] == puid][0]
+        assert c["schedule"]["days"] == ["mon", "tue", "wed", "thu", "fri"], c
+        # all days on again: the list is gone
+        row().get_by_test_id("menu").click()
+        row().get_by_test_id("current-card").click()
+        pg.get_by_test_id("cc-day-sat").click()
+        pg.get_by_test_id("cc-day-sun").click()
+        pg.get_by_test_id("dlg-ok").click()
+        expect(row()).to_contain_text("22:00 to 06:00")
+        expect(row()).not_to_contain_text("Mon")
+        c = [c for c in api("GET", "/cards") if c["uid"] == puid][0]
+        assert "days" not in c["schedule"], c
+        # no day at all is refused in the dialog
+        row().get_by_test_id("menu").click()
+        row().get_by_test_id("current-card").click()
+        for d in ("mon", "tue", "wed", "thu", "fri", "sat", "sun"):
+            pg.get_by_test_id(f"cc-day-{d}").click()
+        pg.get_by_test_id("dlg-ok").click()
+        expect(pg.get_by_test_id("dlg-error")).to_contain_text("Choose at least one day")
+        pg.get_by_test_id("dlg-cancel").click() if pg.get_by_test_id("dlg-cancel").count() else pg.keyboard.press("Escape")
+
     @step(f"{kind}: a dynamic price is sent through the API, shown, priced into the stop after list and removed")
     def dynamic_price():
         import datetime
@@ -1423,12 +1558,13 @@ def run(pw, kind, tag, vp):
             assert sw <= vp["width"], f"{r or 'overview'}: scrollWidth {sw} > {vp['width']}"
         assert not errors, errors
 
-    for f in (setup, person, remote, unknown, block, price, statement, sessions_csv):
+    for f in (setup, person, remote, unknown, block, price, statement, payment, sessions_csv):
         f()
     if args.smtp:
         email()
         keep_text()
         emailing()
+        attach_pdf()
     webhook()
     review()
     ignore_restore()
@@ -1451,6 +1587,7 @@ def run(pw, kind, tag, vp):
     navigation()
     pages()
     dynamic_price()
+    schedule_days()
     shot("overview")
     ctx.close()
 

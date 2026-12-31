@@ -57,7 +57,7 @@ A session without a price has `amount_cents: null`. A fixed price is the one val
 | `GET /cards`, `POST /cards` | `{uid, label, person_id, valid_until, assign_earlier}`; `valid_until` as a date (`2026-01-31`) is valid through that whole local day, stored as the next local midnight; `assign_earlier` also gives the person the earlier unassigned sessions of this card |
 | `POST /cards/digital` | A card number for remote start from the UI (no physical card) |
 | `POST /cards/{id}/link`, `DELETE /cards/{id}/link` | Create or replace, and remove the [charging link](#charging-links) of a digital card |
-| `PATCH /cards/{id}` | `label`, `person_id`, `status` (`active`/`blocked`), `valid_until`, `archived`, and for the [current](#change-the-current): `max_current` (6 to 80 A, the most this card can ever draw), `default_current` (not above `max_current`) and `schedule` (`{"from": "22:00", "to": "06:00", "enforced": false}`, local time, may cross midnight; with `enforced` no session can skip it). `null` removes a value |
+| `PATCH /cards/{id}` | `label`, `person_id`, `status` (`active`/`blocked`), `valid_until`, `archived`, and for the [current](#change-the-current): `max_current` (6 to 80 A, the most this card can ever draw), `default_current` (not above `max_current`) and `schedule` (`{"from": "22:00", "to": "06:00", "enforced": false, "days": ["mon", "tue"]}`, local time, may cross midnight; with `enforced` no session can skip it; `days` is optional, `mon` to `sun`, and means the days a window starts on: `fri` with 22:00 to 06:00 ends on Saturday morning. Without `days`, or with all seven, the schedule applies every day and responses omit `days`; an empty list, an unknown day or a duplicate returns `400`). `null` removes a value |
 | `GET /rejected-tags`, `DELETE /rejected-tags/{uid}` | Unknown cards that were presented |
 | `GET /prices?scope=default\|person\|card&ref=<id>` | Price history of a scope |
 | `POST /prices` | `{scope, ref_id, price_e4, valid_from, label}`. `price_e4: null` ends a person/card override. Add `?dry_run=1` to see which unbilled sessions would change |
@@ -115,6 +115,9 @@ Tibber's `total` covers energy and taxes. If it doesn't include your grid fees, 
 | `POST /statements` | Same body: bills all unbilled sessions up to and including `end_date` |
 | `POST /statements/{id}/paid`, `/unpaid`, `/cancel` | Cancelling frees the sessions again |
 | `POST /statements/{id}/email` | Queue the statement email to the person |
+| `GET /statements/{id}/pdf` | The statement as a PDF (A4, `application/pdf`, shown inline). It includes a QR code for the bank transfer if `payment-qr` has one |
+| `GET /statements/{id}/payment-qr` | That QR code as SVG. 404 if the statement is paid or cancelled, has no amount due or isn't in euros, or if no bank details are saved |
+| `GET/PUT /payment` | Bank details `{name, iban, bic}`: the account holder (1 to 70 characters), the IBAN (spaces and lower case are fine, the check digits are verified) and an optional BIC. Sending all three empty removes them |
 
 `POST /statements` takes `{person_id, end_date, hash}`; with the hash of the preview it answers 409 only if the lines are not the ones of that preview. Sessions that need a review or have no price are left out and reported.
 
@@ -233,7 +236,7 @@ The page uses these calls, with `Authorization: Bearer <token>`. Only `start`, `
 
 | | |
 |---|---|
-| `GET /charge/status` | `charger`, `person` (whose card it is, empty while `busy`), `card`, `online`, `status`, `since`, `session` (`energy_wh`, `power_w`, `duration_s`, `amount_cents`, and `stop_after_wh` if set) of this card, `ended` (the same for its charge that is over, until the charger reports that the car is gone), `busy` (another card charges, no details), `refused` (why the card cannot start), `wait_s` (the charger's `ConnectionTimeOut`), `currency`, `current` ([as above](#change-the-current), for the running session or for one started now; missing while `busy` or if the charger does not support Smart Charging), `stop_after_costs` ([as above](#stop-after-x-kwh), for the running charge or a start now; missing while `busy` or without a price). The query `max_current=10` is the current the page has picked: the prices are for it. A value that isn't allowed is ignored |
+| `GET /charge/status` | `charger`, `person` (whose card it is, empty while `busy`), `card`, `online`, `status`, `since`, `session` (`energy_wh`, `power_w`, `duration_s`, `amount_cents`, and `stop_after_wh` if set) of this card, `ended` (the same for its charge that is over, until the charger reports that the car is gone), `busy` (another card charges, no details), `refused` (why the card cannot start), `wait_s` (the charger's `ConnectionTimeOut`), `currency`, `tz` (the time zone of the schedule), `current` ([as above](#change-the-current), for the running session or for one started now; missing while `busy` or if the charger does not support Smart Charging), `stop_after_costs` ([as above](#stop-after-x-kwh), for the running charge or a start now; missing while `busy` or without a price). The query `max_current=10` is the current the page has picked: the prices are for it. A value that isn't allowed is ignored |
 | `POST /charge/start` | Optional body `{"max_current": 10, "ignore_schedule": true, "stop_after_wh": 20000}`. `200 started` or `already_started`, `400 invalid`, `409 busy`, `card_refused` or `rejected`, `429 wait` (3 s after a command, 30 s after a start), `503 offline` |
 | `POST /charge/current` | Body `{"max_current": 8}` (`null` returns to the default), `{"ignore_schedule": true}` or both. `200 changed`, `400 invalid`, `409 not_running` or `rejected`, `429 wait`, `503 offline` |
 | `POST /charge/stop-after` | Body `{"stop_after_wh": 20000}` (`null` removes it, the field is required). `200 changed`, `400 invalid`, `409 not_running`. Not slowed down: it only stores a value |
@@ -250,7 +253,7 @@ See [email.md](email.md) and [notifications.md](notifications.md).
 
 | | |
 |---|---|
-| `GET/PUT /email/settings` | Schedule (`enabled`, `day` 1–28, `time` `HH:MM`) and `bcc` |
+| `GET/PUT /email/settings` | Schedule (`enabled`, `day` 1–28, `time` `HH:MM`), `bcc`, `attach_pdf` (attach the statement as a PDF, default `false`) and `payment_qr` (show the payment QR code in the email, default `false`) |
 | `GET /email/dry-run` | What the next scheduled run would send |
 | `GET/PUT /email/template`, `POST /email/template/reset` | Subject and body (Jinja2) |
 | `POST /email/preview`, `POST /email/test` | Render with sample data, send a test email |

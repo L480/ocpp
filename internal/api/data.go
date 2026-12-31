@@ -391,7 +391,27 @@ func (s *Server) statement(r *http.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return s.St.GetStatement(r.Context(), id)
+	st, err := s.St.GetStatement(r.Context(), id)
+	if err != nil {
+		return nil, err
+	}
+	out := struct {
+		store.Statement
+		Payment *payInfo `json:"payment,omitempty"` // present when the page shows a payment code
+	}{Statement: st}
+	if n, err := s.svc(); err == nil {
+		if p := n.PayBlock(r.Context(), st); p != nil {
+			out.Payment = &payInfo{p.Holder, p.IBAN, p.Reference, p.Amount}
+		}
+	}
+	return out, nil
+}
+
+type payInfo struct {
+	Holder    string `json:"holder"`
+	IBAN      string `json:"iban"`
+	Reference string `json:"reference"`
+	Amount    string `json:"amount"`
 }
 
 func (s *Server) statementPaid(paid bool) handler {

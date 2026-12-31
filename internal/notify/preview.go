@@ -27,10 +27,9 @@ type PreviewResult struct {
 
 // PreviewTemplate renders a template pair for a statement id, an event type or sample data.
 func (s *Service) PreviewTemplate(ctx context.Context, scope, subject, body string, statementID int64, eventType string) PreviewResult {
-	var data map[string]any
-	defS, defB := email.DefaultSubject, email.DefaultBody
+	var subj, html string
+	var err error
 	if scope == "event" {
-		defS, defB = email.DefaultEventSubject, email.DefaultEventBody
 		samples := email.SampleEvents(s.St.Currency(ctx))
 		ev := samples[0]
 		for _, e := range samples {
@@ -38,7 +37,7 @@ func (s *Service) PreviewTemplate(ctx context.Context, scope, subject, body stri
 				ev = e
 			}
 		}
-		data = email.EventContext(ev)
+		subj, html, err = s.renderEmail(subject, body, email.DefaultEventSubject, email.DefaultEventBody, email.EventContext(ev))
 	} else {
 		st, addr := email.SampleStatement(s.St.Loc)
 		skipped := 1
@@ -49,9 +48,10 @@ func (s *Service) PreviewTemplate(ctx context.Context, scope, subject, body stri
 				skipped = 0
 			}
 		}
-		data = email.StatementContext(st, addr, s.St.Loc, skipped)
+		m := s.emailSettings(ctx)
+		m.Subject, m.Body = subject, body
+		subj, html, err = s.statementEmail(ctx, m, st, addr, skipped)
 	}
-	subj, html, err := s.renderEmail(subject, body, defS, defB, data)
 	if err != nil {
 		var re *email.RenderError
 		res := PreviewResult{Error: err.Error()}

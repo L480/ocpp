@@ -461,3 +461,23 @@ func TestLinkCannotReachTheRestOfTheRule(t *testing.T) {
 		t.Fatal("sent")
 	}
 }
+
+func TestScheduleDaysThroughTheAPI(t *testing.T) {
+	e := newCurEnv(t)
+	path := "/api/v1/cards/" + itoa(e.card.ID)
+	var c store.Card
+	if code, b := e.code("PATCH", path, `{"schedule":{"from":"22:00","to":"06:00","days":["sun","fri","mon"]}}`); code != 200 || json.Unmarshal([]byte(b), &c) != nil || strings.Join(c.Schedule.Days, ",") != "mon,fri,sun" {
+		t.Fatal(code, b)
+	}
+	for _, bad := range []string{`"days":[]`, `"days":["mon","mon"]`, `"days":["monday"]`, `"days":["Mon"]`, `"days":"mon"`, `"days":[1]`} {
+		if code, b := e.code("PATCH", path, `{"schedule":{"from":"22:00","to":"06:00",`+bad+`}}`); code != 400 {
+			t.Errorf("%s: %d %s", bad, code, b)
+		}
+	}
+	if code, b := e.code("PATCH", path, `{"schedule":{"from":"22:00","to":"06:00","days":["mon","tue","wed","thu","fri","sat","sun"]}}`); code != 200 || strings.Contains(b, `"days"`) {
+		t.Fatal(code, b)
+	}
+	if code, b := e.code("PATCH", path, `{"schedule":{"from":"22:00","to":"06:00"}}`); code != 200 || strings.Contains(b, `"days"`) {
+		t.Fatal(code, b)
+	}
+}
