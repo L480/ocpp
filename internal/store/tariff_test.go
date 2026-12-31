@@ -516,3 +516,12 @@ func TestSplitProperty(t *testing.T) {
 		}
 	}
 }
+
+func TestRateRoundsHalfAwayFromZero(t *testing.T) {
+	for v, want := range map[float64]int64{0.25075: 2508, -0.25075: -2508, 0.25074: 2507, -0.25074: -2507, 0.1: 1000, 0: 0, -0.00005: -1} {
+		l, err := resolveRates([]RateIn{{Start: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC), End: ptr(time.Date(2026, 1, 1, 1, 0, 0, 0, time.UTC)), Value: v}})
+		if err != nil || l[0].E4 != want {
+			t.Errorf("%v: %v %v, want %d", v, l, err, want)
+		}
+	}
+}
