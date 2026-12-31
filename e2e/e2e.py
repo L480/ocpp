@@ -751,9 +751,12 @@ def run(pw, kind, tag, vp):
         pg.get_by_label("Meter end (kWh)").fill("204.000")
         pg.get_by_test_id("e-save").click()
         expect(pg.get_by_test_id("d-reported-meter_stop_wh")).to_contain_text("205.000")
+        pg.get_by_test_id("e-note").fill("Unsaved note")
         pg.get_by_test_id("e-reported").click()
         pg.get_by_test_id("dlg-ok").click()
         expect(pg.get_by_test_id("d-reported-meter_stop_wh")).to_have_count(0)
+        expect(pg.get_by_test_id("e-note")).to_have_value("Unsaved note")
+        assert api("GET", f"/sessions/{a}")["note"] == "", "the note was saved"
         x = api("GET", f"/sessions/{a}")
         assert x["meter_stop_wh"] == 205000 and not x["reported"], x
 
