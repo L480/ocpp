@@ -3,7 +3,7 @@ import { icon } from './icons.js';
 import * as F from './format.mjs';
 import { createGuard } from './guard.mjs';
 
-export const app = { tz: 'UTC', version: '', stop: [], currency: { code: 'EUR', name: 'Euro', money: '# €', unit: 'ct/kWh' } };
+export const app = { tz: 'UTC', version: '', update: null, stop: [], currency: { code: 'EUR', name: 'Euro', money: '# €', unit: 'ct/kWh' } };
 export { F };
 
 export const ui = createGuard(() => !!document.querySelector('dialog[open], #view input:focus, #view select:focus, #view textarea:focus'));

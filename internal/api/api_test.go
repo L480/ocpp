@@ -19,13 +19,16 @@ import (
 )
 
 type fakeWB struct {
-	online  map[string]bool
-	noSmart bool // the charger has no Smart Charging
-	state   string
-	changes []store.CurrentChange // what start and current commands carried
-	set     store.Current
-	setErr  error
-	chRes   string // answer of ChangeByLink
+	online   map[string]bool
+	noSmart  bool // the charger has no Smart Charging
+	state    string
+	changes  []store.CurrentChange // what start and current commands carried
+	set      store.Current
+	setErr   error
+	chRes    string // answer of ChangeByLink
+	reported *int64 // what the charger says it applies
+	checked  *int64 // answer of CheckLimit
+	checkErr error
 }
 
 func (f *fakeWB) Online(id string) bool { return f.online[id] }
@@ -42,6 +45,20 @@ func (f *fakeWB) CurrentState(string, int64) string {
 		return f.state
 	}
 	return "applied"
+}
+func (f *fakeWB) CurrentReported(string, int64) *int64 { return f.reported }
+func (f *fakeWB) DefaultState(_ string, _ []store.ConfigKey, max *int64) string {
+	if max == nil {
+		return ""
+	}
+	return "applied"
+}
+func (f *fakeWB) CheckLimit(context.Context, string, int) (*int64, error) {
+	return f.checked, f.checkErr
+}
+func (f *fakeWB) StopAfterByLink(_ context.Context, _ string, _ store.Card, ch store.CurrentChange) (string, error) {
+	f.changes = append(f.changes, ch)
+	return store.LinkChanged, nil
 }
 func (f *fakeWB) SmartCharging(string, []store.ConfigKey) bool { return !f.noSmart }
 func (f *fakeWB) ChangeByLink(_ context.Context, _ string, _ store.Card, ch store.CurrentChange) (string, error) {

@@ -89,6 +89,9 @@ func (s *Server) ChangeByLink(ctx context.Context, cp string, card store.Card, c
 	if !s.Online(cp) {
 		return store.HookOffline, nil
 	}
+	if ch.StopAfter.Set {
+		return "", store.Bad("Use stop-after for this")
+	}
 	j, err := s.St.CurrentJob(ctx, x.ID)
 	if err != nil {
 		return "", err
@@ -102,4 +105,20 @@ func (s *Server) ChangeByLink(ctx context.Context, cp string, card store.Card, c
 	g.link = time.Now()
 	_, err = s.SetCurrent(context.WithoutCancel(ctx), cp, x.ID, ch)
 	return result(err, store.LinkChanged)
+}
+
+// StopAfterByLink sets or removes the energy after which the session of the link's own card is stopped. Only the backend stores it,
+// so it works while the charger is offline and needs no pause between calls.
+func (s *Server) StopAfterByLink(ctx context.Context, cp string, card store.Card, ch store.CurrentChange) (string, error) {
+	if ch.Chosen.Set || ch.IgnoreSchedule != nil {
+		return "", store.Bad("Only stop_after_wh is allowed")
+	}
+	x, ok := s.St.RunningSession(ctx, cp, 1)
+	if !ok || !strings.EqualFold(x.UID, card.UID) {
+		return store.LinkNotRunning, nil
+	}
+	if err := s.St.SetStopAfter(ctx, cp, x.ID, ch.StopAfter.V); err != nil {
+		return "", err
+	}
+	return store.LinkChanged, nil
 }

@@ -54,7 +54,8 @@ type Current struct {
 	Schedule       *Schedule  `json:"schedule"`
 	IgnoreSchedule bool       `json:"ignore_schedule"`
 	ChangesAt      *time.Time `json:"changes_at"`
-	State          string     `json:"state"` // "", pending, applied, rejected, not_supported
+	State          string     `json:"state"`    // "", pending, applied, rejected, not_supported, mismatch
+	Reported       *int64     `json:"reported"` // what the charger says it applies, null = unknown
 }
 
 // Rule holds everything that decides the current of a session.
@@ -134,9 +135,20 @@ func (r Rule) CheckChosen(v int64) error {
 type CurrentChange struct {
 	Chosen         Opt[int64]
 	IgnoreSchedule *bool
+	StopAfter      Opt[int64] // Wh, null = none
 }
 
-func (c CurrentChange) Empty() bool { return !c.Chosen.Set && c.IgnoreSchedule == nil }
+func (c CurrentChange) Empty() bool {
+	return !c.Chosen.Set && c.IgnoreSchedule == nil && !c.StopAfter.Set
+}
+
+// CheckStopAfter validates a "stop after" energy in Wh.
+func CheckStopAfter(v int64) error {
+	if v < 100 || v > 200000 {
+		return Bad("Stop after must be between 0.1 and 200 kWh")
+	}
+	return nil
+}
 
 // Apply validates a change and returns the rule with it.
 func (r Rule) Apply(c CurrentChange) (Rule, error) {
@@ -323,6 +335,37 @@ func (s *Store) SaveCurrent(ctx context.Context, id int64, chosen *int64, ignore
 	return err
 }
 
+// SaveStopAfter stores the energy after which a session is stopped, null removes it.
+func (s *Store) SaveStopAfter(ctx context.Context, id int64, wh *int64) error {
+	_, err := s.w.ExecContext(ctx, `INSERT INTO session_current(session_id,stop_after_wh) VALUES(?,?)
+		ON CONFLICT(session_id) DO UPDATE SET stop_after_wh=excluded.stop_after_wh`, id, wh)
+	return err
+}
+
+// SetStopAfter changes it for a running session of a charger; only the backend acts on it, so nothing is sent.
+func (s *Store) SetStopAfter(ctx context.Context, cp string, id int64, wh *int64) error {
+	x, err := s.GetSession(ctx, id)
+	if err != nil {
+		return err
+	}
+	if x.CP != cp || x.State != "active" {
+		return Conflict("The session is not running")
+	}
+	if wh == nil {
+		return s.SaveStopAfter(ctx, id, nil)
+	}
+	if err := CheckStopAfter(*wh); err != nil {
+		return err
+	}
+	if live, ok := s.RunningSession(ctx, cp, x.Connector); ok && live.ID == id {
+		x = live
+	}
+	if *wh <= x.EnergyWh {
+		return Bad("The session has already charged %.2f kWh", float64(x.EnergyWh)/1000)
+	}
+	return s.SaveStopAfter(ctx, id, wh)
+}
+
 // SetSent records whether the charger may hold a profile of the session.
 func (s *Store) SetSent(ctx context.Context, id int64, sent bool) error {
 	_, err := s.w.ExecContext(ctx, `INSERT INTO session_current(session_id,sent) VALUES(?,?) ON CONFLICT(session_id) DO UPDATE SET sent=excluded.sent`, id, sent)
@@ -364,6 +407,11 @@ func (s *Store) fillLive(ctx context.Context, q dbq, x *Session) error {
 		return err
 	}
 	x.Phases = p
+	var sa sql.NullInt64
+	if err := q.QueryRowContext(ctx, `SELECT stop_after_wh FROM session_current WHERE session_id=?`, x.ID).Scan(&sa); err != nil && err != sql.ErrNoRows {
+		return err
+	}
+	x.StopAfterWh = nullInt(sa)
 	if x.State != "active" {
 		return nil
 	}

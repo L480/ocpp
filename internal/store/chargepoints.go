@@ -30,30 +30,32 @@ type Connector struct {
 }
 
 type ChargePoint struct {
-	ID          string      `json:"id"`
-	Name        string      `json:"name"`
-	HasPassword bool        `json:"has_password"`
-	Vendor      string      `json:"vendor"`
-	Model       string      `json:"model"`
-	Serial      string      `json:"serial"`
-	Firmware    string      `json:"firmware"`
-	MeterType   string      `json:"meter_type"`
-	MeterSerial string      `json:"meter_serial"`
-	BootedAt    *time.Time  `json:"booted_at"`
-	LastSeenAt  *time.Time  `json:"last_seen_at"`
-	RemoteAddr  string      `json:"remote_addr"`
-	Config      []ConfigKey `json:"config"`
-	ConfigAt    *time.Time  `json:"config_at"`
-	ListVersion int         `json:"list_version"`
-	ListStatus  string      `json:"list_status"`
-	CreatedAt   time.Time   `json:"created_at"`
-	Connectors  []Connector `json:"connectors"`
-	MaxCurrent  *int64      `json:"max_current"`
+	ID           string      `json:"id"`
+	Name         string      `json:"name"`
+	HasPassword  bool        `json:"has_password"`
+	Vendor       string      `json:"vendor"`
+	Model        string      `json:"model"`
+	Serial       string      `json:"serial"`
+	Firmware     string      `json:"firmware"`
+	MeterType    string      `json:"meter_type"`
+	MeterSerial  string      `json:"meter_serial"`
+	BootedAt     *time.Time  `json:"booted_at"`
+	LastSeenAt   *time.Time  `json:"last_seen_at"`
+	RemoteAddr   string      `json:"remote_addr"`
+	Config       []ConfigKey `json:"config"`
+	ConfigAt     *time.Time  `json:"config_at"`
+	ListVersion  int         `json:"list_version"`
+	ListStatus   string      `json:"list_status"`
+	CreatedAt    time.Time   `json:"created_at"`
+	Connectors   []Connector `json:"connectors"`
+	MaxCurrent   *int64      `json:"max_current"`
+	OutOfService bool        `json:"out_of_service"`
+	DefaultSent  bool        `json:"-"` // the charger may hold the TxDefaultProfile of MaxCurrent
 }
 
 var cpIDRe = regexp.MustCompile(`^[A-Za-z0-9._:@+\- ]{1,64}$`)
 
-const cpCols = `id,name,password_hash IS NOT NULL,vendor,model,serial,firmware,meter_type,meter_serial,booted_at,last_seen_at,remote_addr,config_json,config_at,list_version,list_status,created_at,max_a`
+const cpCols = `id,name,password_hash IS NOT NULL,vendor,model,serial,firmware,meter_type,meter_serial,booted_at,last_seen_at,remote_addr,config_json,config_at,list_version,list_status,created_at,max_a,out_of_service,default_sent`
 
 func (s *Store) loadCP(ctx context.Context, q dbq, where string, args ...any) ([]ChargePoint, error) {
 	rows, err := q.QueryContext(ctx, `SELECT `+cpCols+` FROM charge_points `+where+` ORDER BY created_at,id`, args...)
@@ -68,7 +70,7 @@ func (s *Store) loadCP(ctx context.Context, q dbq, where string, args ...any) ([
 		var cfg, cr string
 		var mx sql.NullInt64
 		if err := rows.Scan(&c.ID, &c.Name, &c.HasPassword, &c.Vendor, &c.Model, &c.Serial, &c.Firmware, &c.MeterType, &c.MeterSerial,
-			&boot, &seen, &c.RemoteAddr, &cfg, &cfgAt, &c.ListVersion, &c.ListStatus, &cr, &mx); err != nil {
+			&boot, &seen, &c.RemoteAddr, &cfg, &cfgAt, &c.ListVersion, &c.ListStatus, &cr, &mx, &c.OutOfService, &c.DefaultSent); err != nil {
 			return nil, err
 		}
 		c.MaxCurrent = nullInt(mx)
@@ -455,3 +457,15 @@ func (s *Store) RejectedCount(ctx context.Context) int64 {
 }
 
 func (s *Store) Ping(ctx context.Context) error { return s.r.PingContext(ctx) }
+
+// SetDefaultSent records whether the charger may hold the default profile, so removing the maximum clears it, also after a restart.
+func (s *Store) SetDefaultSent(ctx context.Context, cp string, sent bool) error {
+	_, err := s.w.ExecContext(ctx, `UPDATE charge_points SET default_sent=? WHERE id=?`, sent, cp)
+	return err
+}
+
+// SetOutOfService records what the charger was last asked for: out of service or back in service.
+func (s *Store) SetOutOfService(ctx context.Context, cp string, v bool) error {
+	_, err := s.w.ExecContext(ctx, `UPDATE charge_points SET out_of_service=? WHERE id=?`, v, cp)
+	return err
+}

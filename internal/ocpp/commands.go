@@ -92,7 +92,11 @@ func (s *Server) ChangeAvailability(ctx context.Context, cp string, connector in
 	} else if !strings.EqualFold(kind, "operative") {
 		return "", store.Bad("Type must be operative or inoperative")
 	}
-	return s.simple(ctx, cp, "ChangeAvailability", map[string]any{"connectorId": connector, "type": t}, "Accepted", "Scheduled")
+	st, err := s.simple(ctx, cp, "ChangeAvailability", map[string]any{"connectorId": connector, "type": t}, "Accepted", "Scheduled")
+	if err != nil || connector != 0 {
+		return st, err
+	}
+	return st, s.St.SetOutOfService(context.WithoutCancel(ctx), cp, t == "Inoperative") // the charger has done it, whoever still listens
 }
 
 func (s *Server) ClearCache(ctx context.Context, cp string) error {

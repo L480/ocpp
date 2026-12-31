@@ -88,3 +88,43 @@ func TestConfigKeysAreReadOnly(t *testing.T) {
 		}
 	}
 }
+
+func TestDefaultProfileAndComposite(t *testing.T) {
+	w := newWB()
+	w.powerW = 11000
+	def := prof(0, 0, time.Now().Add(-time.Minute), 16)
+	cs := def["csChargingProfiles"].(map[string]any)
+	cs["chargingProfilePurpose"], cs["chargingProfileId"], def["connectorId"] = "TxDefaultProfile", 1000.0, 0.0
+	if got := w.setProfile(def); got != "Accepted" {
+		t.Fatal(got)
+	}
+	limit := func() float64 {
+		r := w.composite(map[string]any{"connectorId": 1.0}).(map[string]any)
+		ps := r["chargingSchedule"].(map[string]any)["chargingSchedulePeriod"].([]any)
+		return float64(ps[0].(map[string]any)["limit"].(int64))
+	}
+	if limit() != 16 {
+		t.Fatal(limit())
+	}
+	// a TxProfile of a session goes before it, and the default is back when that ends
+	w.sess = &session{txID: 5}
+	w.setProfile(prof(5, 0, time.Now().Add(-time.Minute), 8))
+	if limit() != 8 {
+		t.Fatal(limit())
+	}
+	w.stop("Local", "")
+	if limit() != 16 {
+		t.Fatal(limit())
+	}
+	w.ignoreP = true
+	if limit() != 32 {
+		t.Fatal(limit())
+	}
+	w.ignoreP = false
+	if got := w.clearProfile(map[string]any{"id": 1000.0}); got != "Accepted" || limit() != 32 {
+		t.Fatal(got, limit())
+	}
+	if got := w.clearProfile(map[string]any{"id": 1000.0}); got != "Unknown" {
+		t.Fatal(got)
+	}
+}

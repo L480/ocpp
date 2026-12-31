@@ -271,7 +271,7 @@ func TestLinkStatusTellsLittle(t *testing.T) {
 				t.Errorf("%s: no %s", r.body, w)
 			}
 		}
-		for _, leak := range []string{"SECRET-CP-ID", e.card.UID, "Bobcard"} {
+		for _, leak := range []string{"SECRET-CP-ID", e.card.UID, "Bobcard", "1.2.3", "update"} {
 			if strings.Contains(r.body, leak) {
 				t.Errorf("%s: leaks %s", r.body, leak)
 			}

@@ -15,10 +15,13 @@ type cpView struct {
 	Session *store.Session `json:"session"` // the running session, if any
 	// the charger takes current limits (its feature profiles list Smart Charging)
 	SmartCharging bool `json:"smart_charging"`
+	// what the charger has of max_current: "" without one, pending, applied, rejected or not_supported
+	MaxCurrentState string `json:"max_current_state"`
 }
 
 func (s *Server) cpView(ctx context.Context, c store.ChargePoint) cpView {
-	v := cpView{ChargePoint: c, Online: s.WB.Online(c.ID), SmartCharging: s.WB.SmartCharging(c.ID, c.Config)}
+	v := cpView{ChargePoint: c, Online: s.WB.Online(c.ID), SmartCharging: s.WB.SmartCharging(c.ID, c.Config),
+		MaxCurrentState: s.WB.DefaultState(c.ID, c.Config, c.MaxCurrent)}
 	for _, k := range v.Connectors {
 		if x, ok := s.St.RunningSession(ctx, c.ID, k.ID); ok && k.ID > 0 {
 			v.Session = &x
@@ -167,6 +170,7 @@ type cmdBody struct {
 	// only what was sent is recorded
 	MaxCurrent     store.Opt[int64] `json:"max_current,omitzero"`
 	IgnoreSchedule *bool            `json:"ignore_schedule,omitempty"`
+	StopAfterWh    store.Opt[int64] `json:"stop_after_wh,omitzero"`
 }
 
 func (s *Server) command(name string) handler {
@@ -181,7 +185,7 @@ func (s *Server) command(name string) handler {
 		}
 		res := map[string]any{"ok": true}
 		var err error
-		change := store.CurrentChange{Chosen: b.MaxCurrent, IgnoreSchedule: b.IgnoreSchedule}
+		change := store.CurrentChange{Chosen: b.MaxCurrent, IgnoreSchedule: b.IgnoreSchedule, StopAfter: b.StopAfterWh}
 		switch name {
 		case "start":
 			var c store.Card
@@ -189,31 +193,40 @@ func (s *Server) command(name string) handler {
 				err = s.WB.RemoteStart(ctx, id, b.Connector, c.UID, change)
 			}
 		case "current":
+			if change.StopAfter.Set {
+				return nil, store.Bad("Change stop_after_wh with stop-after")
+			}
 			if change.Empty() {
 				return nil, store.Bad("Send max_current or ignore_schedule")
 			}
-			sid := b.SessionID
-			if sid == 0 {
-				x, ok := s.St.RunningSession(ctx, id, max(b.Connector, 1))
-				if !ok {
-					return nil, store.Conflict("No session is running")
-				}
-				sid = x.ID
+			var sid int64
+			if sid, err = s.runningID(ctx, id, b); err != nil {
+				return nil, err
 			}
 			var cur store.Current
 			if cur, err = s.WB.SetCurrent(ctx, id, sid, change); err == nil {
 				res["current"] = cur
 			}
 		case "stop":
-			sid := b.SessionID
-			if sid == 0 {
-				x, ok := s.St.RunningSession(ctx, id, max(b.Connector, 1))
-				if !ok {
-					return nil, store.Conflict("No session is running")
-				}
-				sid = x.ID
+			var sid int64
+			if sid, err = s.runningID(ctx, id, b); err != nil {
+				return nil, err
 			}
 			err = s.WB.RemoteStop(ctx, id, sid)
+		case "stop-after":
+			if !b.StopAfterWh.Set {
+				return nil, store.Bad("Send stop_after_wh (null removes it)")
+			}
+			var sid int64
+			if sid, err = s.runningID(ctx, id, b); err != nil {
+				return nil, err
+			}
+			err = s.St.SetStopAfter(ctx, id, sid, b.StopAfterWh.V)
+		case "check-limit":
+			var lim *int64
+			if lim, err = s.WB.CheckLimit(ctx, id, b.Connector); err == nil {
+				res["limit"] = lim
+			}
 		case "unlock":
 			err = s.WB.Unlock(ctx, id, b.Connector)
 		case "reset":
@@ -244,6 +257,18 @@ func (s *Server) command(name string) handler {
 		}
 		return res, nil
 	}
+}
+
+// runningID is the session of a command: the one named, else the running one of the connector.
+func (s *Server) runningID(ctx context.Context, cp string, b cmdBody) (int64, error) {
+	if b.SessionID != 0 {
+		return b.SessionID, nil
+	}
+	x, ok := s.St.RunningSession(ctx, cp, max(b.Connector, 1))
+	if !ok {
+		return 0, store.Conflict("No session is running")
+	}
+	return x.ID, nil
 }
 
 func errText(err error) string {

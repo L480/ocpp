@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { createGuard } from '../web/guard.mjs';
-import { currentRule, currentOptions, pausedBySchedule, phaseRows, scheduleText, formDiff, sessionPatch, signedKwh, isLocalMidnight, chargerURL, statusText, powerSeconds, chargingSeconds } from '../web/format.mjs';
+import { currentRule, currentOptions, pausedBySchedule, phaseRows, scheduleText, formDiff, sessionPatch, signedKwh, isLocalMidnight, chargerURL, statusText, powerSeconds, chargingSeconds, stopAfterOptions } from '../web/format.mjs';
 
 test('a redraw of a page the user left is dropped', () => {
   const g = createGuard();
@@ -256,4 +256,30 @@ test('phase rows of a finished charge show the peak and the voltage range', () =
   assert.deepEqual(r[0], { phase: 'L1', main: 'up to 16.1 A', small: '226 to 229 V' });
   assert.deepEqual(r[2], { phase: 'L3', main: '–', small: '231 to 233 V' });
   assert.deepEqual(phaseRows({}, true), []);
+});
+
+test('the stop after select offers 5 to 100 kWh above what is charged and keeps a value from the API', () => {
+  const o = stopAfterOptions({ charged: 0, chosen: null });
+  assert.equal(o.selected, '');
+  assert.deepEqual(o.options.slice(0, 3), [{ value: '', text: 'No limit' }, { value: '5000', text: '5 kWh' }, { value: '10000', text: '10 kWh' }]);
+  assert.equal(o.options.length, 21);
+  assert.equal(o.options.at(-1).text, '100 kWh');
+  const part = stopAfterOptions({ charged: 12300, chosen: null }); // only what is still ahead
+  assert.deepEqual(part.options.slice(0, 3).map((x) => x.value), ['', '15000', '20000']);
+  assert.equal(stopAfterOptions({ charged: 15000, chosen: null }).options[1].value, '20000', 'what is charged exactly is not ahead');
+  const api = stopAfterOptions({ charged: 0, chosen: 12500 });
+  assert.equal(api.selected, '12500');
+  assert.deepEqual(api.options.slice(2, 4).map((x) => x.text), ['10 kWh', '12.50 kWh']);
+  const low = stopAfterOptions({ charged: 30000, chosen: 20000 }); // set earlier, below what is charged
+  assert.equal(low.selected, '20000');
+  assert.equal(low.options[1].text, '20 kWh');
+  assert.equal(stopAfterOptions({ charged: 0, chosen: 200000 }).options.at(-1).text, '200 kWh');
+  assert.equal(stopAfterOptions({ chosen: 100 }).options[1].text, '0.10 kWh');
+});
+
+test('an unavailable charger reads out of service, a mismatch is not a pause by the schedule', () => {
+  assert.equal(statusText.Unavailable, 'Out of service');
+  const base = { limit: 0, chosen: null, schedule: { from: '22:00', to: '06:00' }, ignore_schedule: false };
+  assert.equal(pausedBySchedule({ ...base, state: 'mismatch' }), false);
+  assert.equal(pausedBySchedule({ ...base, state: 'applied' }), true);
 });

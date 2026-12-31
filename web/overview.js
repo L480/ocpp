@@ -1,7 +1,7 @@
 import { icon } from './icons.js';
 import { app, pagehead, tile, monthName, redraw, h, get, post, act, toast, dialog, field, chip, empty, kwh, money, F } from './lib.js';
 import { personColor, monthsChart } from './chart.js';
-import { chargerPanel, connector, currentSelect } from './panel.js';
+import { chargerPanel, connector, currentSelect, stopAfterSelect, selects } from './panel.js';
 
 function chargerCard(cp, reload) {
   return chargerPanel({ ...cp, name: cp.name || cp.id, seen: cp.last_seen_at }, connector(cp), {
@@ -11,6 +11,7 @@ function chargerCard(cp, reload) {
     details: (x) => '#/sessions/' + x.id,
     start: () => startDialog(cp, reload),
     change: cp.smart_charging ? async (b) => { await act(() => post(`/charge-points/${cp.id}/current`, { ...b, session_id: cp.session.id }), 'Current changed'); reload(); } : null,
+    stopAfter: async (v) => { await act(() => post(`/charge-points/${cp.id}/stop-after`, { session_id: cp.session.id, stop_after_wh: v }), 'Stop after changed'); reload(); },
     stop: async (x) => { if (await act(() => post(`/charge-points/${cp.id}/stop`, { session_id: x.id }), 'Stop requested')) reload(); },
   });
 }
@@ -20,7 +21,7 @@ async function startDialog(cp, reload) {
   if (!cards.length) { toast('No active cards yet. Add a person and a card first.', 'err'); return; }
   const sel = h('select', { 'data-testid': 'start-card' }, cards.map((k) => h('option', { value: k.id, text: `${k.person_name} · ${k.label || k.uid}` })));
   // the choice follows the card: its maximum and default decide what is offered
-  let picked = null;
+  let picked = null, stopAt = null;
   const pick = h('div', {});
   const now = h('input', { type: 'checkbox', 'data-testid': 'start-now' });
   const nowRow = h('label', { class: 'check' }, now);
@@ -38,10 +39,12 @@ async function startDialog(cp, reload) {
   sel.addEventListener('change', draw);
   const smart = cp.smart_charging;
   if (smart) draw();
-  const body = h('div', { class: 'stack' }, field('Card', sel), smart ? [pick, nowRow] : null);
+  const stop = field('Stop after', stopAfterSelect(0, null, (v) => { stopAt = v; }, 'start-stop-after'));
+  const body = h('div', { class: 'stack' }, field('Card', sel), selects(smart ? pick : null, stop), smart ? nowRow : null);
   const ok = await dialog('Start charging', body, 'Start', async () => {
     const b = { connector: 1, card_id: Number(sel.value) };
     if (smart && picked != null) b.max_current = picked;
+    if (stopAt != null) b.stop_after_wh = stopAt;
     if (smart && card().schedule && now.checked) b.ignore_schedule = true;
     await post(`/charge-points/${cp.id}/start`, b);
     toast('Start requested');

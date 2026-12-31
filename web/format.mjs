@@ -84,7 +84,7 @@ export const stopReason = {
 };
 
 // SuspendedEV is the normal end of every charge until the car is unplugged, so it must not look like a fault
-export const statusText = { SuspendedEV: 'Car full or paused', SuspendedEVSE: 'Paused by charger' };
+export const statusText = { SuspendedEV: 'Car full or paused', SuspendedEVSE: 'Paused by charger', Unavailable: 'Out of service' };
 
 // How long the shown power has been flowing: the whole session, or while paused only the pause ("0.0 kW for 2:55 h" would be wrong)
 export function powerSeconds(session, connector, now) {
@@ -201,8 +201,19 @@ export function currentOptions({ highest, default: dflt, chosen = null }) {
   return { options: out, selected: chosen == null ? '' : String(chosen) };
 }
 
+// The options of the "stop after" select: no limit, then 5 to 100 kWh in steps of 5, only above what is charged already.
+// A value that was set through the API stays selectable. Values are Wh.
+export function stopAfterOptions({ charged = 0, chosen = null }) {
+  const list = [];
+  for (let k = 5; k <= 100; k += 5) if (k * 1000 > charged) list.push(k * 1000);
+  if (chosen != null && !list.includes(chosen)) list.push(chosen);
+  list.sort((a, b) => a - b);
+  const text = (wh) => (wh % 1000 === 0 ? wh / 1000 : kwh(wh)) + ' kWh';
+  return { options: [{ value: '', text: 'No limit' }, ...list.map((wh) => ({ value: String(wh), text: text(wh) }))], selected: chosen == null ? '' : String(chosen) };
+}
+
 // Held back by the card's schedule: the limit is 0 although nobody asked for a pause. A charger that refuses it keeps charging.
-export const pausedBySchedule = (c) => !!c && c.limit === 0 && c.chosen !== 0 && !!c.schedule && !c.ignore_schedule && !['rejected', 'not_supported'].includes(c.state);
+export const pausedBySchedule = (c) => !!c && c.limit === 0 && c.chosen !== 0 && !!c.schedule && !c.ignore_schedule && !['rejected', 'not_supported', 'mismatch'].includes(c.state);
 
 // Phase readings of a session as rows. x.phases are the last readings, x.meter_values the history; a running charge shows the
 // current reading and the highest so far, a finished one only the highest.

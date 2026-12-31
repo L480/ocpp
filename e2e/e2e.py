@@ -1047,6 +1047,7 @@ def run(pw, kind, tag, vp):
             sw = o.evaluate("document.documentElement.scrollWidth")
             assert sw <= vp["width"], f"link page: scrollWidth {sw} > {vp['width']}"
             o.get_by_test_id("start-now").click()
+            LAST_HOOK_START[0] = time.time()
             until(lambda: wb("/state")["limit_a"] == 12, "link start with 12 A")
             expect(o.get_by_test_id("live-kwh")).to_be_visible(timeout=15000)
             expect(o.get_by_test_id("current")).to_have_value("12")
@@ -1064,6 +1065,244 @@ def run(pw, kind, tag, vp):
         finally:
             octx.close()
             wb("/unplug")
+            api("DELETE", f"/cards/{dig['id']}/link")
+
+    def toast_has(text):
+        expect(pg.locator(".toast").filter(has_text=text).first).to_be_visible()
+
+    @step(f"{kind}: stop after is chosen at the start and changed while charging, a limit the charger does not keep shows a note")
+    def stop_after():
+        card = [c for c in api("GET", "/cards") if c["uid"] == uid][0]
+        api("PATCH", f"/cards/{card['id']}", {"max_current": 10})
+        wb("/ignore-profile?on=1")  # the charger accepts the 10 A and keeps charging at 32 A
+        wb("/plug")
+        until(lambda: wb("/state")["plugged"], "plugged")
+        go("")
+        pg.get_by_test_id("start").click()
+        pg.get_by_test_id("start-card").select_option(label=f"{name} · Blue fob")
+        sel = pg.get_by_test_id("start-stop-after")
+        expect(sel.locator("option")).to_have_count(21)
+        expect(sel.locator("option").first).to_have_text("No limit")
+        expect(sel.locator("option").nth(1)).to_have_text("5 kWh")
+        expect(sel.locator("option").last).to_have_text("100 kWh")
+        a, b = pg.get_by_test_id("start-current").bounding_box(), sel.bounding_box()
+        assert abs(a["width"] - b["width"]) < 2 and abs(a["y"] - b["y"]) < 2, (a, b)  # two equal columns
+        sel.select_option("20000")
+        sw = pg.evaluate("document.documentElement.scrollWidth")
+        assert sw <= vp["width"], f"start dialog: scrollWidth {sw} > {vp['width']}"
+        shot("start-stop-after-dialog")
+        pg.get_by_test_id("dlg-ok").click()
+        until(lambda: wb("/state")["charging"], "start with stop after")
+        until(lambda: (api("GET", "/charge-points")[0]["session"] or {}).get("stop_after_wh") == 20000, "stop after stored")
+        expect(pg.get_by_test_id("stop-after")).to_have_value("20000", timeout=15000)
+        a, b = pg.get_by_test_id("current").bounding_box(), pg.get_by_test_id("stop-after").bounding_box()
+        assert abs(a["width"] - b["width"]) < 2 and abs(a["y"] - b["y"]) < 2, (a, b)
+        sw = pg.evaluate("document.documentElement.scrollWidth")
+        assert sw <= vp["width"], f"overview: scrollWidth {sw} > {vp['width']}"
+        shot("overview-stop-after")
+        # the profile is accepted, but the charger reports more: first asked again, then a note
+        expect(pg.get_by_test_id("current-note")).to_have_text("The charger accepted 10 A but reports 32 A.", timeout=60000)
+        shot("overview-mismatch")
+        wb("/ignore-profile?on=0")
+        # change it while it charges: only values above what is charged are offered
+        pg.get_by_test_id("stop-after").select_option("10000")
+        until(lambda: (api("GET", "/charge-points")[0]["session"] or {}).get("stop_after_wh") == 10000, "stop after changed")
+        expect(pg.get_by_test_id("stop-after")).not_to_be_focused()
+        assert wb("/state")["charging"]
+        until(lambda: not wb("/state")["charging"], "stopped by the energy", timeout=120)
+        wb("/unplug")
+        done = [x for x in sessions_of(uid)["items"] if x["state"] == "completed"][0]
+        assert 10000 <= done["energy_wh"] < 13000, done["energy_wh"]
+        assert done["stop_reason"] == "Remote", done["stop_reason"]
+        pg.goto(f"{BASE}/#/sessions/{done['id']}")
+        expect(pg.get_by_test_id("d-stop-after")).to_have_text("10.00 kWh", timeout=15000)
+        shot("session-stop-after")
+        api("PATCH", f"/cards/{card['id']}", {"max_current": None})
+
+    @step(f"{kind}: stop after on the page behind a charging link")
+    def stop_after_link():
+        time.sleep(max(0, 31 - (time.time() - LAST_HOOK_START[0])))
+        pid = [p for p in api("GET", "/people") if p["name"] == name][0]["id"]
+        dig = api("POST", "/cards/digital", {"person_id": pid, "label": f"Stop {tag}"})
+        link = api("POST", f"/cards/{dig['id']}/link", {"charge_point": "WB1"})
+        octx = pw.new_context(viewport=vp, locale="en-GB", timezone_id="Europe/Berlin")
+        o = octx.new_page()
+        oshot = lambda n: args.shots and o.screenshot(path=f"{args.shots}/{kind}-link-{n}.png", full_page=True)
+        try:
+            wb("/plug")
+            until(lambda: wb("/state")["plugged"], "plugged")
+            o.goto(f"{BASE}/charge/#{link['token']}")
+            sel = o.get_by_test_id("pick-stop-after")
+            expect(sel.locator("option").nth(1)).to_have_text("5 kWh")
+            a, b = o.get_by_test_id("pick-current").bounding_box(), sel.bounding_box()
+            assert abs(a["width"] - b["width"]) < 2 and abs(a["y"] - b["y"]) < 2, (a, b)
+            sel.select_option("20000")
+            o.wait_for_timeout(6000)  # the choice survives the refresh of the page
+            expect(sel).to_have_value("20000")
+            oshot("stop-after")
+            sw = o.evaluate("document.documentElement.scrollWidth")
+            assert sw <= vp["width"], f"link page: scrollWidth {sw} > {vp['width']}"
+            o.get_by_test_id("start").click()
+            LAST_HOOK_START[0] = time.time()
+            until(lambda: wb("/state")["charging"], "link start with stop after")
+            expect(o.get_by_test_id("stop-after")).to_have_value("20000", timeout=15000)
+            time.sleep(3.5)
+            o.get_by_test_id("stop-after").select_option("10000")
+            until(lambda: (api("GET", "/charge-points")[0]["session"] or {}).get("stop_after_wh") == 10000, "link changed stop after")
+            expect(o.get_by_test_id("stop-after")).not_to_be_focused()
+            o.get_by_test_id("stop-after").select_option("")
+            until(lambda: (api("GET", "/charge-points")[0]["session"] or {}).get("stop_after_wh") is None, "link removed stop after")
+            oshot("stop-after-charging")
+            sw = o.evaluate("document.documentElement.scrollWidth")
+            assert sw <= vp["width"], f"link page running: scrollWidth {sw} > {vp['width']}"
+            time.sleep(3.5)
+            o.get_by_test_id("stop").click()
+            until(lambda: not wb("/state")["charging"], "stopped by the link")
+        finally:
+            octx.close()
+            wb("/unplug")
+            api("DELETE", f"/cards/{dig['id']}/link")
+
+    @step(f"{kind}: the maximum current of the charger is shown as stored in it")
+    def charger_max():
+        go("settings/charger")
+        box = pg.get_by_test_id("charger-WB1")
+        expect(box.get_by_test_id("max-current")).to_have_text("none")
+        box.get_by_test_id("menu").first.click()
+        box.get_by_test_id("cp-edit").click()
+        pg.get_by_test_id("cp-max").fill("16")
+        pg.get_by_test_id("dlg-ok").click()
+        until(lambda: api("GET", "/charge-points")[0]["max_current"] == 16, "maximum saved")
+        until(lambda: wb("/state")["limit_a"] == 16, "the maximum is in the charger", timeout=40)  # the sweep sends it within 15 s
+        until(lambda: api("GET", "/charge-points")[0]["max_current_state"] == "applied", "maximum applied")
+        go("settings/charger")
+        expect(box.get_by_test_id("max-current")).to_contain_text("16 A")
+        expect(box.get_by_test_id("max-current")).to_contain_text("stored in the charger")
+        box.get_by_test_id("cmd-check-limit").click()
+        toast_has("The charger reports a limit of 16 A")
+        sw = pg.evaluate("document.documentElement.scrollWidth")
+        assert sw <= vp["width"], f"charger page: scrollWidth {sw} > {vp['width']}"
+        shot("settings-charger")
+        box.get_by_test_id("menu").first.click()
+        box.get_by_test_id("cp-edit").click()
+        pg.get_by_test_id("cp-max").fill("")
+        pg.get_by_test_id("dlg-ok").click()
+        until(lambda: wb("/state")["limit_a"] is None, "the maximum is removed from the charger", timeout=40)
+        go("settings/charger")
+        expect(box.get_by_test_id("max-current")).to_have_text("none")
+        box.get_by_test_id("cmd-check-limit").click()
+        toast_has("The charger reports a limit of 32 A")
+
+    @step(f"{kind}: the charger is taken out of service and put back")
+    def out_of_service():
+        card = [c for c in api("GET", "/cards") if c["uid"] == uid][0]
+        pid = [p for p in api("GET", "/people") if p["name"] == name][0]["id"]
+        dig = api("POST", "/cards/digital", {"person_id": pid, "label": f"Out {tag}"})
+        link = api("POST", f"/cards/{dig['id']}/link", {"charge_point": "WB1"})
+        octx = pw.new_context(viewport=vp, locale="en-GB", timezone_id="Europe/Berlin")
+        o = octx.new_page()
+        box = pg.get_by_test_id("charger-WB1")
+
+        def service(label, dialog_text=None, toast_text=""):
+            go("settings/charger")
+            box.get_by_test_id("menu").first.click()
+            expect(box.get_by_test_id("cp-service")).to_have_text(label)
+            box.get_by_test_id("cp-service").click()
+            if dialog_text:
+                expect(pg.get_by_test_id("dialog")).to_contain_text("Nobody can start charging until you put the charger back into service.")
+                if dialog_text == "running":
+                    expect(pg.get_by_test_id("dialog")).to_contain_text("The running session continues, the charger is out of service once it ends.")
+                else:
+                    expect(pg.get_by_test_id("dialog")).not_to_contain_text("running session")
+                shot("out-of-service-dialog" + ("-running" if dialog_text == "running" else ""))
+                pg.get_by_test_id("dlg-ok").click()
+            toast_has(toast_text)
+
+        try:
+            wb("/plug")
+            until(lambda: wb("/state")["plugged"], "plugged")
+            service("Take out of service", "idle", "Out of service")
+            until(lambda: wb("/state")["unavailable"], "the charger is unavailable")
+            assert api("GET", "/charge-points")[0]["out_of_service"]
+            go("")
+            panel = pg.get_by_test_id("cp-WB1")
+            expect(panel).to_contain_text("Out of service", timeout=15000)
+            expect(panel.get_by_test_id("start")).to_have_count(0)
+            expect(panel.get_by_test_id("start-current")).to_have_count(0)
+            shot("overview-out-of-service")
+            o.goto(f"{BASE}/charge/#{link['token']}")
+            expect(o.get_by_test_id("charge")).to_contain_text("This charger is out of service.")
+            expect(o.get_by_test_id("start")).to_have_count(0)
+            expect(o.get_by_test_id("pick-stop-after")).to_have_count(0)
+            oshot = lambda n: args.shots and o.screenshot(path=f"{args.shots}/{kind}-link-{n}.png", full_page=True)
+            oshot("out-of-service")
+            service("Put back into service", None, "Back in service")
+            until(lambda: not wb("/state")["unavailable"], "the charger is back")
+            assert not api("GET", "/charge-points")[0]["out_of_service"]
+            go("")
+            expect(pg.get_by_test_id("cp-WB1").get_by_test_id("start")).to_be_visible(timeout=15000)
+            # while a car charges the charger goes out of service when it is done
+            wb("/tap?uid=" + uid)
+            until(lambda: wb("/state")["charging"], "charging")
+            until(lambda: api("GET", "/charge-points")[0]["session"], "the session is recorded")
+            service("Take out of service", "running", "Out of service after this session")
+            assert api("GET", "/charge-points")[0]["out_of_service"] and not wb("/state")["unavailable"]
+            go("")
+            expect(pg.get_by_test_id("out-note")).to_have_text("Out of service after this session", timeout=15000)
+            shot("overview-out-after-session")
+            wb("/unplug")
+            until(lambda: not wb("/state")["charging"], "session ended")
+            until(lambda: wb("/state")["unavailable"], "out of service after the session")
+            service("Put back into service", None, "Back in service")
+            until(lambda: not wb("/state")["unavailable"], "the charger is back")
+        finally:
+            octx.close()
+            wb("/unplug")
+            api("POST", "/charge-points/WB1/availability", {"type": "operative"})
+            api("DELETE", f"/cards/{dig['id']}/link")
+
+    @step(f"{kind}: the footer links to the repository and offers a newer release, the link page shows neither")
+    def footer():
+        go("")
+        link = pg.locator("[data-testid=repo-link]:visible")
+        expect(link).to_have_count(1)
+        expect(link).to_have_text("GitHub")
+        expect(link).to_have_attribute("href", "https://github.com/L480/plugkeeper")
+        expect(link).to_have_attribute("target", "_blank")
+        expect(link).to_have_attribute("rel", "noopener noreferrer")
+        expect(pg.locator("[data-testid=update]")).to_have_count(0)
+        shot("footer")
+
+        def meta(route):
+            r = route.fetch()
+            d = r.json()
+            d["version"] = "0.9.0"
+            d["update"] = {"version": "0.10.0", "url": "https://github.com/L480/plugkeeper/releases/tag/v0.10.0"}
+            route.fulfill(response=r, json=d)
+        pg.route("**/api/v1/meta", meta)
+        try:
+            go("")
+            up = pg.locator("[data-testid=update]:visible")
+            expect(up).to_have_text("v0.10.0 is available")
+            expect(up).to_have_attribute("href", "https://github.com/L480/plugkeeper/releases/tag/v0.10.0")
+            expect(up).to_have_attribute("rel", "noopener noreferrer")
+            expect(pg.locator("[data-testid=repo-link]:visible").locator("xpath=..")).to_contain_text("v0.9.0 · GitHub")
+            shot("footer-update")
+        finally:
+            pg.unroute("**/api/v1/meta", meta)
+            pg.reload()
+            pg.wait_for_load_state("networkidle")
+        dig = api("POST", "/cards/digital", {"person_id": [p for p in api("GET", "/people") if p["name"] == name][0]["id"], "label": f"Foot {tag}"})
+        tok = api("POST", f"/cards/{dig['id']}/link", {"charge_point": "WB1"})["token"]
+        o = pw.new_context(viewport=vp, locale="en-GB", timezone_id="Europe/Berlin").new_page()
+        try:
+            o.route("**/api/v1/meta", meta)
+            o.goto(f"{BASE}/charge/#{tok}")
+            expect(o.get_by_test_id("charge")).to_be_visible()
+            expect(o.locator("body")).not_to_contain_text("GitHub")
+            expect(o.locator("body")).not_to_contain_text("is available")
+        finally:
+            o.context.close()
             api("DELETE", f"/cards/{dig['id']}/link")
 
     @step(f"{kind}: the charger page shows a usable server URL")
@@ -1089,7 +1328,7 @@ def run(pw, kind, tag, vp):
     def navigation():
         go("settings/notifications")
         expect(pg.get_by_test_id("tab-notifications")).to_have_attribute("aria-current", "page")
-        nav = pg.locator("nav[aria-label=Main]:visible a")
+        nav = pg.locator("nav[aria-label=Main]:visible a:not(.update):not([data-testid=repo-link])")
         expect(nav).to_have_text(["Overview", "Sessions", "Billing", "People & cards" if kind == "desktop" else "People", "Settings"])
 
     @step(f"{kind}: every page renders without console errors or sideways scroll")
@@ -1120,6 +1359,11 @@ def run(pw, kind, tag, vp):
     start_hook()
     charging_link()
     current()
+    stop_after()
+    stop_after_link()
+    charger_max()
+    out_of_service()
+    footer()
     server_url()
     navigation()
     pages()

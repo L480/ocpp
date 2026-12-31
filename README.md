@@ -2,7 +2,7 @@
 
 <p align="center">
 A lightweight backend for your wallbox. <b>Native OCPP 1.6</b>, no Modbus, no vendor API.<br>
-RFID cards, current limits, charging schedules, a complete charging log, price history and a REST API. All in a single container.
+RFID cards, energy and current limits, charging schedules, a complete charging log, price history and a REST API. All in a single container.
 </p>
 
 <p align="center">
@@ -118,7 +118,7 @@ Hold a new card up to the reader, then assign it to a person with one click. Unk
 
 <br clear="both"><br>
 
-<picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/link-dark.png"><img align="right" width="54%" src="docs/assets/link-light.png" alt="The page behind a charging link: energy, cost, power and current of the charging session and a button to stop it"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/link-dark.png"><img align="right" width="30%" src="docs/assets/link-light.png" alt="The page behind a charging link on a phone: energy, cost, maximum current and stop after of the charging session and a button to stop it"></picture>
 
 ### Share a charging link
 
@@ -126,7 +126,15 @@ A private link lets someone start and stop charging from their phone, set the cu
 
 <br clear="both"><br>
 
-<picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/current-dark.png"><img align="left" width="54%" src="docs/assets/current-light.png" alt="The start dialog with a card and a maximum current of 10 A"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/stop-after-dark.png"><img align="left" width="54%" src="docs/assets/stop-after-light.png" alt="The panel of a running charge with a maximum current and the energy to stop after, 20 kWh"></picture>
+
+### Stop after 20 kWh
+
+Choose how much to charge and the session ends by itself. Set it when you start, change it while the car is charging, or let the person with the charging link decide. It works with any charger, even without *Smart Charging*.
+
+<br clear="both"><br>
+
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/current-dark.png"><img align="right" width="54%" src="docs/assets/current-light.png" alt="The start dialog with a card and a maximum current of 10 A"></picture>
 
 ### Set the charging speed
 
@@ -134,7 +142,7 @@ Pick the current when you start, or change it while the car is charging: on the 
 
 <br clear="both"><br>
 
-<picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/schedule-dark.png"><img align="right" width="54%" src="docs/assets/schedule-light.png" alt="The page behind a charging link: the car is plugged in and can start at 22:00 or right now"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/schedule-dark.png"><img align="left" width="54%" src="docs/assets/schedule-light.png" alt="The page behind a charging link: the car is plugged in and can start at 22:00 or right now"></picture>
 
 ### Charge when power is cheap
 
@@ -142,7 +150,7 @@ Give a card a schedule, for example 22:00 to 06:00. Plug in when you get home an
 
 <br clear="both"><br>
 
-<picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/statement-dark.png"><img align="left" width="54%" src="docs/assets/statement-light.png" alt="A cost statement with five sessions, the price per kWh and the total"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/statement-dark.png"><img align="right" width="54%" src="docs/assets/statement-light.png" alt="A cost statement with five sessions, the price per kWh and the total"></picture>
 
 ### Create a statement in two clicks
 
@@ -150,7 +158,7 @@ One statement per person lists every session at the price that applied that day.
 
 <br clear="both"><br>
 
-<picture><img align="right" width="54%" src="docs/assets/email.png" alt="The monthly email with the statement as a table"></picture>
+<picture><img align="left" width="54%" src="docs/assets/email.png" alt="The monthly email with the statement as a table"></picture>
 
 ### Or put it on autopilot
 
@@ -169,8 +177,6 @@ Once a month, everyone gets their statement by email, on the day you choose and 
 - **Prometheus metrics**: including power, current and voltage of the running session ([docs/metrics.md](docs/metrics.md)).
 - **Vendor neutral**: plain OCPP 1.6 ([docs/ocpp.md](docs/ocpp.md)). Switching from another backend? See [docs/migration.md](docs/migration.md).
 - **Lightweight**: a 20 MB image that uses less than 10 MB of RAM when idle, with a UI for desktop and phone in light and dark mode.
-
-<sub>All screenshots show fictional demo data.</sub>
 
 ## API
 
@@ -193,16 +199,16 @@ Returns all sessions of the card in that period, plus totals, as JSON (shortened
 ### Start charging
 
 ```sh
-curl -X POST http://127.0.0.1:8080/api/v1/charge-points/WB1/start -d '{"card_id": 1, "max_current": 10}'
+curl -X POST http://127.0.0.1:8080/api/v1/charge-points/Wallbox1/start -d '{"card_id": 1, "stop_after_wh": 20000}'
 ```
 
-`WB1` is the ID of the charger, and `GET /api/v1/cards` lists the cards with their `id`. The session is billed to the person who owns the card.
-`max_current` is optional: the most the car may draw, in amps per phase.
+`Wallbox1` is the ID of the charger, and `GET /api/v1/cards` lists the cards with their `id`. The session is billed to the person who owns the card.
+`stop_after_wh` (ends the session after that much energy, here 20 kWh) and `max_current` (the most the car may draw, in amps per phase) are both optional.
 
 ### Change the current while charging
 
 ```sh
-curl -X POST http://127.0.0.1:8080/api/v1/charge-points/WB1/current -d '{"max_current": 8}'
+curl -X POST http://127.0.0.1:8080/api/v1/charge-points/Wallbox1/current -d '{"max_current": 8}'
 ```
 
 The session keeps running with the new value. `0` pauses it, `null` returns to the card's default. This lets your home automation follow solar power or electricity prices.
@@ -210,7 +216,7 @@ The session keeps running with the new value. `0` pauses it, `null` returns to t
 ### Stop charging
 
 ```sh
-curl -X POST http://127.0.0.1:8080/api/v1/charge-points/WB1/stop
+curl -X POST http://127.0.0.1:8080/api/v1/charge-points/Wallbox1/stop
 ```
 
 All three calls return `"ok": true` once the charger has accepted the command.

@@ -468,5 +468,6 @@ func (s *Server) detail(ctx context.Context, id int64) (any, error) {
 func (s *Server) stamp(x *store.Session) {
 	if x.Current != nil && x.Current.Limit != nil {
 		x.Current.State = s.WB.CurrentState(x.CP, x.ID)
+		x.Current.Reported = s.WB.CurrentReported(x.CP, x.ID)
 	}
 }

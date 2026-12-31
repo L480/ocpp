@@ -92,6 +92,8 @@ input:is([type=date],[type=time],[type=datetime-local]){-webkit-appearance:none;
 input::-webkit-date-and-time-value{text-align:start}
 input[type=checkbox]{margin:0;flex:none;width:20px;height:20px}
 textarea{height:auto;font-family:var(--mono);font-size:.85rem;min-height:140px;resize:vertical}
+.selects{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--sm)}
+.selects.one{grid-template-columns:minmax(0,1fr)}
 .check{display:flex;min-height:var(--control);gap:var(--sm);align-items:center;font-size:.95rem}
 /* Each field shares label, control and hint tracks with its neighbours. */
 .form{--cols:2;display:grid;grid-template-columns:repeat(var(--cols),minmax(0,1fr));column-gap:var(--md)}
@@ -198,7 +200,12 @@ body{font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
 #skip{position:fixed;top:8px;left:8px;z-index:99;background:var(--card);padding:8px;clip-path:inset(100%)}
 #skip:focus{clip-path:none}
 #nav{display:flex;flex-direction:column;justify-content:space-between;flex:1}
-#nav p{padding:12px}
+.foot{padding:12px;display:flex;flex-direction:column;gap:4px}
+.foot a{color:var(--muted)}
+.foot a.update{color:var(--primary);font-weight:600}
+#footm{margin-top:24px;text-align:center}
+#footm .foot{align-items:center}
+@media (min-width:900px){#footm{display:none}}
 .navitem.active::before{content:"";position:absolute;left:0;width:3px;height:24px;background:currentColor}
 #tabbar a.active{font-weight:600}
 #tabbar svg{width:32px;height:26px;padding:3px 6px;border-radius:16px}
@@ -446,4 +453,6 @@ h1 .mono{font-size:1em}
 .panel .field{flex-direction:row;align-items:center;justify-content:space-between;gap:var(--md);font-size:1rem}
 .panel .field>span{color:var(--panel-muted)}
 .panel select{width:auto;min-width:9rem;background:var(--panel-2);color:var(--panel-text);border-color:var(--panel-line)}
-.panel .idle~.field{margin-top:var(--sm)}
+.panel .idle~.field,.panel .idle~.selects{margin-top:var(--sm)}
+.panel .selects select{width:100%;min-width:0}
+.panel .selects .field{flex-direction:column;align-items:stretch;justify-content:flex-start;gap:var(--xs);font-size:.875rem}

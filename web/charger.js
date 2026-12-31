@@ -4,6 +4,10 @@ import { connector, statusChip } from './panel.js';
 import { chargerURL } from './format.mjs';
 import { hooksCard } from './hooks.js';
 
+// what the charger has of its maximum current
+const STORED = { applied: ['stored in the charger', 'ok'], pending: ['not confirmed yet', 'gray'], rejected: ['rejected by the charger', 'warn'], not_supported: ['not supported', 'gray'] };
+const maxFact = (c) => (c.max_current == null ? 'none' : [`${c.max_current} A`, STORED[c.max_current_state] ? chip(...STORED[c.max_current_state]) : null]);
+
 const ok = (s) => /^(in sync)$/.test(s) ? 'ok' : /^(pending|not supported)/.test(s) ? 'gray' : /^sent/.test(s) ? 'warn' : 'bad';
 
 export async function render(root) {
@@ -91,6 +95,20 @@ async function logDialog(cp) {
   if (l) await dialog('Recent OCPP messages', h('div', { class: 'stack wide' }, l.length ? l.map((m) => h('div', {}, h('div', { class: 'sub', text: `${dt(m.ts)} ${m.dir} ${m.action}` }), h('pre', { text: m.payload }))) : empty('No messages yet.')), 'Close', undefined, false, null);
 }
 
+// Out of service or back: what the charger answers is what the person gets told
+async function service(cp, out, reload) {
+  const title = cp.name || cp.id;
+  if (out) {
+    if (await act(() => post(`/charge-points/${cp.id}/availability`, { type: 'operative' }), 'Back in service')) reload();
+    return;
+  }
+  const text = 'Nobody can start charging until you put the charger back into service.' + (cp.session ? ' The running session continues, the charger is out of service once it ends.' : '');
+  if (await confirmBox('Take ' + title + ' out of service?', text, 'Take out of service', false, async () => {
+    const r = await post(`/charge-points/${cp.id}/availability`, { type: 'inoperative' });
+    toast(r.status === 'Scheduled' ? 'Out of service after this session' : 'Out of service');
+  })) reload();
+}
+
 function section(cp, reload) {
   const title = cp.name || cp.id;
   const status = h('div', { class: 'row', 'data-testid': 'live-' + cp.id });
@@ -99,6 +117,7 @@ function section(cp, reload) {
   drawStatus();
   const run = (label, path, body, msg) => h('button', { class: 'btn small', 'data-testid': 'cmd-' + path, text: label, onclick: async () => { if (await act(() => post(`/charge-points/${cp.id}/${path}`, body), msg)) drawStatus(); } });
   const list = cp.list_status || 'pending';
+  const outOfService = cp.out_of_service || connector(cp)?.status === 'Unavailable';
   const facts = [['Model', [cp.vendor, cp.model].filter(Boolean).join(' ') || '–'], ['Firmware', cp.firmware || '–'], ['Serial', cp.serial || '–'],
     ['Last seen', cp.last_seen_at ? dt(cp.last_seen_at) : 'never'], ['Address', cp.remote_addr || '–'], ['Card list', [chip(list, ok(list)), `version ${cp.list_version}`]]];
   return h('div', { class: 'column', 'data-testid': 'charger-' + cp.id },
@@ -112,6 +131,7 @@ function section(cp, reload) {
           { text: 'Connection', id: 'cp-connection', onclick: () => dialog('Connection', connection(cp), 'Close', undefined, false, null) },
           { text: 'OCPP configuration', id: 'cp-config', onclick: () => configDialog(cp) },
           { text: 'Recent messages', id: 'cp-log', onclick: () => logDialog(cp) },
+          { text: outOfService ? 'Put back into service' : 'Take out of service', id: 'cp-service', onclick: () => service(cp, outOfService, reload) },
           { text: 'Reset', onclick: async () => {
             const t = h('select', {}, h('option', { value: 'soft', text: 'Soft (restart software)' }), h('option', { value: 'hard', text: 'Hard (power cycle)' }));
             if (await dialog('Reset charger', field('Type', t), 'Reset', async () => { await post(`/charge-points/${cp.id}/reset`, { type: t.value }); toast('Reset sent'); }, true)) drawStatus();
@@ -120,10 +140,15 @@ function section(cp, reload) {
             if (await confirmBox('Delete ' + title + '?', 'Only chargers without sessions can be deleted.', 'Delete', true, async () => { await del('/charge-points/' + cp.id); toast('Deleted'); })) reload();
           } }])),
       cp.last_seen_at ? [
-        h('dl', { class: 'specs' }, facts.map(([k, v]) => h('div', {}, h('dt', { class: 'label', text: k }), h('dd', {}, v)))),
+        h('dl', { class: 'specs' }, facts.map(([k, v]) => h('div', {}, h('dt', { class: 'label', text: k }), h('dd', {}, v))),
+          h('div', {}, h('dt', { class: 'label', text: 'Maximum current' }), h('dd', { 'data-testid': 'max-current' }, maxFact(cp)))),
         /^sent/.test(list) ? h('p', { class: 'sub', 'data-testid': 'list-warning', text: 'The charger accepted the list but did not confirm its version. Cards may not work offline; check the recommended settings.' }) : null,
         h('div', { class: 'commands' }, run('Sync card list', 'sync-list', {}, 'Card list sent'), run('Request status', 'trigger', { message: 'StatusNotification' }, 'Requested'),
-          run('Clear cache', 'clear-cache', {}, 'Cache cleared'), run('Unlock connector', 'unlock', { connector: 1 }, 'Unlocked')),
+          run('Clear cache', 'clear-cache', {}, 'Cache cleared'), run('Unlock connector', 'unlock', { connector: 1 }, 'Unlocked'),
+          cp.smart_charging ? h('button', { class: 'btn small', 'data-testid': 'cmd-check-limit', text: 'Check current limit', onclick: async () => {
+            const r = await act(() => post(`/charge-points/${cp.id}/check-limit`, { connector: 1 }));
+            if (r) toast(r.limit == null ? 'The charger did not report a limit' : `The charger reports a limit of ${r.limit} A`);
+          } }) : null),
       ] : connection(cp)),
     hooksCard(cp));
 }

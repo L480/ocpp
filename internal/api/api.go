@@ -16,6 +16,7 @@ import (
 	"github.com/L480/plugkeeper/internal/notify"
 	"github.com/L480/plugkeeper/internal/ocpp"
 	"github.com/L480/plugkeeper/internal/store"
+	"github.com/L480/plugkeeper/internal/update"
 )
 
 // Wallbox is what the API needs from the OCPP server.
@@ -24,6 +25,9 @@ type Wallbox interface {
 	RemoteStart(ctx context.Context, cp string, connector int, uid string, ch store.CurrentChange) error
 	SetCurrent(ctx context.Context, cp string, sessionID int64, ch store.CurrentChange) (store.Current, error)
 	CurrentState(cp string, sessionID int64) string
+	CurrentReported(cp string, sessionID int64) *int64
+	DefaultState(cp string, cfg []store.ConfigKey, max *int64) string
+	CheckLimit(ctx context.Context, cp string, connector int) (*int64, error)
 	SmartCharging(cp string, cfg []store.ConfigKey) bool
 	RemoteStop(ctx context.Context, cp string, sessionID int64) error
 	Unlock(ctx context.Context, cp string, connector int) error
@@ -40,12 +44,14 @@ type Wallbox interface {
 	StartByLink(ctx context.Context, cp string, card store.Card, ch store.CurrentChange) (string, error)
 	ChangeByLink(ctx context.Context, cp string, card store.Card, ch store.CurrentChange) (string, error)
 	StopByLink(ctx context.Context, cp string, card store.Card) (string, error)
+	StopAfterByLink(ctx context.Context, cp string, card store.Card, ch store.CurrentChange) (string, error)
 }
 
 type Server struct {
 	St           *store.Store
 	WB           Wallbox
 	Version      string
+	Update       *update.Checker
 	OCPPPort     string
 	Static       fs.FS
 	AllowedHosts []string // hostnames accepted besides IP literals and localhost
@@ -114,7 +120,7 @@ func (s *Server) Handler() http.Handler {
 	h("GET", "/charge-points/{id}/config", s.config)
 	h("PUT", "/charge-points/{id}/config", s.putConfig)
 	h("GET", "/charge-points/{id}/log", s.cpLog)
-	for _, c := range []string{"start", "stop", "unlock", "reset", "availability", "clear-cache", "sync-list", "trigger", "apply-recommended", "current"} {
+	for _, c := range []string{"start", "stop", "unlock", "reset", "availability", "clear-cache", "sync-list", "trigger", "apply-recommended", "current", "stop-after", "check-limit"} {
 		h("POST", "/charge-points/{id}/"+c, s.command(c))
 	}
 	h("GET", "/unknown-charge-points", s.unknownCPs)
@@ -252,5 +258,9 @@ func pathID(r *http.Request) (int64, error) {
 }
 
 func (s *Server) meta(r *http.Request) (any, error) {
-	return map[string]any{"version": s.Version, "tz": s.St.Loc.String(), "ocpp_port": s.OCPPPort, "currency": s.St.Currency(r.Context())}, nil
+	var upd any
+	if v, url := s.Update.Available(); v != "" {
+		upd = map[string]string{"version": v, "url": url}
+	}
+	return map[string]any{"version": s.Version, "tz": s.St.Loc.String(), "ocpp_port": s.OCPPPort, "currency": s.St.Currency(r.Context()), "update": upd}, nil
 }

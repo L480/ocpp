@@ -27,7 +27,9 @@ The charger port only serves WebSocket connections, never the UI or API. Don't e
 | `StopTransaction` | Closes the session. Late or repeated messages are idempotent, energy is meter stop − meter start |
 | `StatusNotification`, `Heartbeat`, `BootNotification` | Status, errors, clock. Nothing answers before the data is stored |
 | `SendLocalList` | Pushed after every card change (full list, versioned) so the charger can authorize offline |
-| `SetChargingProfile`, `ClearChargingProfile` | Sent to the charger to limit the current of a running session, see [Current and schedule](#current-and-schedule) |
+| `SetChargingProfile`, `ClearChargingProfile` | Sent to the charger to limit the current of a running session and to store the charger's maximum, see [Current and schedule](#current-and-schedule) |
+| `GetCompositeSchedule` | Asked to check which limit the charger really applies, see [Current and schedule](#current-and-schedule) |
+| `ChangeAvailability` | Takes the whole charger out of service and back, see [Out of service](#out-of-service) |
 
 Lenient parsing: numbers sent as strings, unknown fields and different casing are accepted. Malformed messages get a `CallError`.
 
@@ -58,13 +60,29 @@ The backend sends the charger a `TxProfile` that includes the schedule: 0 A unti
 The profile is sent again after every change, whenever the charger reconnects, and each time the schedule starts or ends. If the charger rejects a profile with several periods, it gets only the current one, and the next one when its time comes. In that case the schedule needs a running backend.
 A limit that no longer applies is removed with `ClearChargingProfile`. If the charger answers `NotSupported`, nothing more is sent until it reconnects.
 
+**The charger's maximum** (*Settings → Charger → Edit*) is also stored in the charger as a `TxDefaultProfile` (id 1000, connector 0, stack level 0). It is sent once per connection and again when you change it, and removed when you remove the maximum.
+A session that starts while the backend is down still gets it, because the charger applies the profile to every new transaction. *Settings → Charger* shows whether the charger holds it (*stored in the charger*, *not confirmed yet*, *rejected by the charger*, *not supported*).
+
+**Check of the limit.** *Applied* only means that the charger answered `Accepted`. About 5 s after that the backend asks with `GetCompositeSchedule` which limit applies now. A higher answer than wanted (by more than 0.5 A) is asked again after the next 15 s sweep, and a second one shows *The charger accepted 10 A but reports 16 A.* in the panel (`state` `mismatch`, `reported` in the API).
+A lower limit is fine, the charger has its own. Nothing is sent again because of a mismatch. Chargers that answer in watts, reject the request, or don't know it are left alone. *Check current limit* in *Settings → Charger* asks once.
+
 Good to know:
 
 * **This is no safety feature.** It does not replace the limit your electrician set in the charger, or the fuse.
-* A session that starts while the backend is down has no limit and no schedule until the backend is back.
+* A session that starts while the backend is down has the charger's maximum, if you set one, but no limit of its card and no schedule until the backend is back.
 * The car may charge briefly before the first profile arrives.
 * Some cars don't wake up after a long pause. Unplug and plug in again, or use *Charge now* from the start.
 * So far this has only been tested with a simulated charger. The Vestel EVC04 reports support for it (limits in amps, up to 5 periods).
+
+## Stop after x kWh
+
+A charge can be set to stop after an energy, from 0.1 to 200 kWh: when you start it, or while it runs (UI, charging link or API). It needs no Smart Charging, but a running backend: it is the backend that watches the meter readings and sends `RemoteStopTransaction` with the first reading at or above the value.
+The stop is exact to one meter reading, so the charger may go a little over. If the charger refuses the stop, it is asked again at most every 2 minutes with later readings, as with the monthly limit (no event `limit.reached` for it). Setting it sends nothing to the charger, so it also works while the charger is offline.
+
+## Out of service
+
+*Take out of service* in the **⋯ menu** of the charger (*Settings → Charger*) sends `ChangeAvailability` `Inoperative` for the whole charger. The charger reports `Unavailable`, which the UI reads as *Out of service*; nobody can start a charge until you put it back (`Operative`).
+If a session runs, the charger answers `Scheduled`: the session continues and the charger goes out of service when it ends. Only what the charger accepted is remembered (`out_of_service`).
 
 ## Meter gaps
 

@@ -82,10 +82,10 @@ Sessions on a statement keep their price forever.
 ## Chargers
 
 `GET/POST /charge-points`, `GET/PATCH/DELETE /charge-points/{id}`, `GET /charge-points/{id}/log`, and the commands
-`POST /charge-points/{id}/{start|stop|current|unlock|reset|availability|clear-cache|sync-list|trigger|apply-recommended}`;
+`POST /charge-points/{id}/{start|stop|current|stop-after|check-limit|unlock|reset|availability|clear-cache|sync-list|trigger|apply-recommended}`;
 `GET/PUT /charge-points/{id}/config`. `GET /overview` is what the start page shows. `GET /changes` is a cheap change counter for polling.
 
-`PATCH /charge-points/{id}` takes `name`, `password` and `max_current` (6 to 80 A, `null` for none), which no session on this charger can exceed. `smart_charging` in `GET /charge-points` tells you whether the charger supports current limits.
+`PATCH /charge-points/{id}` takes `name`, `password` and `max_current` (6 to 80 A, `null` for none), which no session on this charger can exceed. `smart_charging` in `GET /charge-points` tells you whether the charger supports current limits. `max_current_state` says whether the charger holds that maximum: `""` (none set), `pending` (also while offline), `applied`, `rejected` or `not_supported`. `out_of_service` is what was last asked of the charger with `availability`.
 
 ### Start and stop a charge
 
@@ -97,6 +97,7 @@ curl -X POST http://127.0.0.1:8080/api/v1/charge-points/WB1/stop
 * `start` takes the `card_id` (the `id` in `GET /cards`) and an optional `connector` (default 1). The session belongs to the person of that card.
 * `max_current` is optional: the most the car may draw, in amps per phase. `0` starts the session paused. Without it, the default of the card applies. A value above the maximum of the card or charger is a `400`.
 * `ignore_schedule: true` charges right away, even outside the card's charging schedule. Both options need a charger that supports the OCPP Smart Charging profile, see [docs/ocpp.md](ocpp.md#current-and-schedule).
+* `stop_after_wh` is optional too: the energy in Wh (100 to 200000) after which the charge stops, see [Stop after](#stop-after-x-kwh). It needs no Smart Charging.
 * `stop` ends the running session of connector 1, or of the `connector` or `session_id` in the body.
 * `{"ok": true}` means that the charger accepted the command. The session appears in `GET /sessions?state=active` when the charger reports its start.
 * `409` with the reason: the charger is offline or rejects the command, the card is blocked, no session is running. `404`: unknown charger or card.
@@ -112,11 +113,27 @@ The session keeps running with the new value. This lets your home automation fol
 * `max_current`: from 6 up to what the card and charger allow. `0` pauses the session, `null` returns to the card's default. Leave it out to keep the current value.
 * `ignore_schedule`: `true` skips the card's schedule for this session only, `false` follows it again. If the schedule is `enforced`, `true` is a `400`. Send at least one of the two fields, an empty body is a `400`.
 * It applies to the running session of connector 1, or of the `connector` or `session_id` in the body.
-* The answer is `{"ok": true, "current": {...}}`. `current` contains `limit` (what the car may draw now, `0` while paused, `null` without a limit), `chosen`, `default`, `highest`, `schedule`, `ignore_schedule`, `changes_at` (when the schedule starts or ends next) and `state`: `pending` (not yet confirmed by the charger), `applied`, `rejected` or `not_supported`.
+* The answer is `{"ok": true, "current": {...}}`. `current` contains `limit` (what the car may draw now, `0` while paused, `null` without a limit), `chosen`, `default`, `highest`, `schedule`, `ignore_schedule`, `changes_at` (when the schedule starts or ends next) and `state`: `pending` (not yet confirmed by the charger), `applied`, `rejected`, `not_supported` or `mismatch` (accepted, but the charger reports a higher limit), and `reported` (the limit the charger says it applies, `null` if unknown).
   You also find it on the running session in `GET /charge-points`, `GET /overview` and `GET /sessions/{id}`.
 * `409` with the reason: no session is running, or the charger is offline, does not support current limits or rejected the value. `400`: the value is not allowed.
 
 If the charger reports current and voltage per phase, `GET /sessions/{id}` has the last reading in `phases` (`phase`, `current_ma`, `voltage_mv`), and each entry of `meter_values` has `current_ma` and `voltage_mv` for L1 to L3.
+
+### Stop after x kWh
+
+```sh
+curl -X POST http://127.0.0.1:8080/api/v1/charge-points/WB1/stop-after -d '{"stop_after_wh": 20000}'
+```
+
+The backend stops the running session with the first meter reading at or above the value. Only the backend stores it, nothing is sent to the charger, so it works while the charger is offline and needs no Smart Charging.
+
+* `stop_after_wh`: 100 to 200000 Wh, `null` removes it. Leave it out and you get a `400`. A value not above what the session has already charged is a `400` too. `connector` and `session_id` work as for `stop`. `current` does not take it.
+* It is `stop_after_wh` on a running session in `GET /charge-points`, `GET /overview` and in the detail of any session that had one.
+
+### Check the limit and out of service
+
+* `POST /charge-points/{id}/check-limit` (optional `connector`, default 1) asks the charger which limit it applies now: `{"ok": true, "limit": 16}`, or `null` if it reports none. `409` if it can't tell. Only for chargers with Smart Charging.
+* `availability` with `{"type": "inoperative"}` takes the charger out of service, `{"type": "operative"}` puts it back ([details](ocpp.md#out-of-service)). The answer has the charger's `status` (`Accepted` or `Scheduled`).
 
 These calls need access to the whole API. For a system that should only reach one card, use a [start hook](#start-hooks) or, for a digital card, a [charging link](#charging-links), which can also stop.
 
@@ -166,13 +183,14 @@ A link uses connector 1 and ends when the card moves to another person, is archi
 
 A reverse proxy can expose only `/charge/`: everything a link needs is there, and everything else has to stay behind your login.
 
-The page uses these calls, with `Authorization: Bearer <token>`. Only `start` and `current` take a body, a JSON object of up to 1 KiB. Anything invalid is a `400 {"result":"invalid"}`. The token is in the fragment of the address, so it is never part of a request line.
+The page uses these calls, with `Authorization: Bearer <token>`. Only `start`, `current` and `stop-after` take a body, a JSON object of up to 1 KiB. Anything invalid is a `400 {"result":"invalid"}`. The token is in the fragment of the address, so it is never part of a request line.
 
 | | |
 |---|---|
-| `GET /charge/status` | `charger`, `person` (whose card it is, empty while `busy`), `card`, `online`, `status`, `since`, `session` (`energy_wh`, `power_w`, `duration_s`, `amount_cents`) of this card, `ended` (the same for its charge that is over, until the charger reports that the car is gone), `busy` (another card charges, no details), `refused` (why the card cannot start), `wait_s` (the charger's `ConnectionTimeOut`), `currency`, `current` ([as above](#change-the-current), for the running session or for one started now; missing while `busy` or if the charger does not support Smart Charging) |
-| `POST /charge/start` | Optional body `{"max_current": 10, "ignore_schedule": true}`. `200 started` or `already_started`, `400 invalid`, `409 busy`, `card_refused` or `rejected`, `429 wait` (3 s after a command, 30 s after a start), `503 offline` |
+| `GET /charge/status` | `charger`, `person` (whose card it is, empty while `busy`), `card`, `online`, `status`, `since`, `session` (`energy_wh`, `power_w`, `duration_s`, `amount_cents`, and `stop_after_wh` if set) of this card, `ended` (the same for its charge that is over, until the charger reports that the car is gone), `busy` (another card charges, no details), `refused` (why the card cannot start), `wait_s` (the charger's `ConnectionTimeOut`), `currency`, `current` ([as above](#change-the-current), for the running session or for one started now; missing while `busy` or if the charger does not support Smart Charging) |
+| `POST /charge/start` | Optional body `{"max_current": 10, "ignore_schedule": true, "stop_after_wh": 20000}`. `200 started` or `already_started`, `400 invalid`, `409 busy`, `card_refused` or `rejected`, `429 wait` (3 s after a command, 30 s after a start), `503 offline` |
 | `POST /charge/current` | Body `{"max_current": 8}` (`null` returns to the default), `{"ignore_schedule": true}` or both. `200 changed`, `400 invalid`, `409 not_running` or `rejected`, `429 wait`, `503 offline` |
+| `POST /charge/stop-after` | Body `{"stop_after_wh": 20000}` (`null` removes it, the field is required). `200 changed`, `400 invalid`, `409 not_running`. Not slowed down: it only stores a value |
 | `POST /charge/stop` | No body. `200 stopped`, `409 not_running` (also for the session of another card) or `rejected`, `429 wait`, `503 offline` |
 
 A link can't pause a session: `max_current: 0` and `ignore_schedule: false` are `invalid`, because switching on and off repeatedly wears out the contactor of the charger.
@@ -198,3 +216,7 @@ See [email.md](email.md) and [notifications.md](notifications.md).
 ## Health and metrics
 
 `GET /healthz` (`ok`, or 503 when the database is unreachable) and `GET /metrics`, see [metrics.md](metrics.md). Both are also on the UI port only, never on the charger port.
+
+## Version
+
+`GET /api/v1/meta` has the running `version`, the time zone `tz`, the `ocpp_port`, the `currency` and `update`: `null`, or `{"version": "0.10.0", "url": "https://github.com/L480/plugkeeper/releases/tag/v0.10.0"}` when GitHub has a newer release. The backend asks `api.github.com` once at start and then every 24 hours, only for release builds, and never with data about your installation. Set `UPDATE_CHECK=false` to turn it off.

@@ -634,7 +634,7 @@ type MeterIn struct {
 
 type MeterOut struct {
 	SessionID  int64
-	RemoteStop bool // the person's monthly limit is reached: ask the charger to stop (again)
+	RemoteStop bool // the person's monthly limit or the session's stop-after energy is reached: ask the charger to stop (again)
 	LimitHit   bool // ... for the first time: the card list needs the new status
 	Unmatched  bool // a transaction id we do not know: nothing was attached
 }
@@ -670,25 +670,31 @@ func (s *Store) AddMeterValues(ctx context.Context, in MeterIn) (MeterOut, error
 			return err
 		}
 		out.SessionID = id
-		// monthly limit reached while charging: ask for a stop, again every 2 minutes until the charger accepts
-		var person, lim sql.NullInt64
+		// monthly limit or the energy of "stop after" reached while charging: ask for a stop, again every 2 minutes until the charger accepts
+		var person, lim, stopAfter sql.NullInt64
 		var sent int
 		var lastTry sql.NullString
 		var state, began string
-		if err := tx.QueryRowContext(ctx, `SELECT s.person_id,p.monthly_limit_wh,s.limit_stop_sent,s.limit_stop_at,s.state,s.started_at FROM sessions s LEFT JOIN people p ON p.id=s.person_id WHERE s.id=?`, id).
-			Scan(&person, &lim, &sent, &lastTry, &state, &began); err != nil {
+		var energy int64
+		if err := tx.QueryRowContext(ctx, `SELECT s.person_id,p.monthly_limit_wh,s.limit_stop_sent,s.limit_stop_at,s.state,s.started_at,s.energy_wh,sc.stop_after_wh FROM sessions s
+			LEFT JOIN people p ON p.id=s.person_id LEFT JOIN session_current sc ON sc.session_id=s.id WHERE s.id=?`, id).
+			Scan(&person, &lim, &sent, &lastTry, &state, &began, &energy, &stopAfter); err != nil {
 			return err
 		}
-		if person.Valid && lim.Valid && sent < 2 && state == "active" && (!lastTry.Valid || !pt(lastTry.String).After(now.Add(-2*time.Minute))) {
-			e, err := s.monthEnergy(ctx, tx, person.Int64, pt(began)) // the month of the session, as in the event
-			if err != nil {
-				return err
+		if sent < 2 && state == "active" && (!lastTry.Valid || !pt(lastTry.String).After(now.Add(-2*time.Minute))) {
+			month := false
+			if person.Valid && lim.Valid {
+				e, err := s.monthEnergy(ctx, tx, person.Int64, pt(began)) // the month of the session, as in the event
+				if err != nil {
+					return err
+				}
+				month = e >= lim.Int64
 			}
-			if e >= lim.Int64 {
+			if month || stopAfter.Valid && energy >= stopAfter.Int64 {
 				if _, err := tx.ExecContext(ctx, `UPDATE sessions SET limit_stop_sent=1,limit_stop_at=? WHERE id=?`, ts(now), id); err != nil {
 					return err
 				}
-				out.RemoteStop, out.LimitHit = true, sent == 0
+				out.RemoteStop, out.LimitHit = true, month && sent == 0
 			}
 		}
 		return s.limitEvent(ctx, tx, id, now)
