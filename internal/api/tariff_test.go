@@ -305,3 +305,42 @@ func TestLinkStatusStopAfterCosts(t *testing.T) {
 		t.Fatal(r.body)
 	}
 }
+
+// The page behind a link tells the price before the start: the one of this card, or the current rate.
+func TestLinkStatusPrice(t *testing.T) {
+	e := newLinkEnv(t)
+	check := func(what string, want *linkPrice) {
+		t.Helper()
+		var v struct{ Price *linkPrice }
+		r := e.call("GET", "/charge/status", e.tok)
+		if err := json.Unmarshal([]byte(r.body), &v); r.code != 200 || err != nil {
+			t.Fatal(r.code, err)
+		}
+		if (v.Price == nil) != (want == nil) || want != nil && *v.Price != *want {
+			t.Fatalf("%s: %+v, want %+v", what, v.Price, want)
+		}
+	}
+	since := time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC)
+	check("no price", nil)
+	e.st.AddPrice(bg, "default", 0, i64(2500), since, "")
+	check("default", &linkPrice{2500, false})
+	e.do("PUT", "/api/v1/tariff", `{"rates":[{"start":"2026-06-01T12:00:00Z","end":"2026-06-01T13:00:00Z","value":0.10}]}`)
+	check("current rate", &linkPrice{1000, true})
+	now := e.now
+	e.now = time.Date(2026, 6, 1, 13, 0, 0, 0, time.UTC)
+	check("after the last rate", &linkPrice{2500, false})
+	e.now = now
+	e.st.AddPrice(bg, "person", e.card.PersonID, i64(2000), since, "")
+	check("person", &linkPrice{2000, false})
+	e.st.AddPrice(bg, "card", e.card.ID, i64(1500), since, "")
+	check("card", &linkPrice{1500, false})
+	if _, err := e.st.StartSession(bg, store.StartIn{CP: "SECRET-CP-ID", Connector: 1, UID: e.card.UID, MeterStart: 0, TS: e.now, HasTS: true}); err != nil {
+		t.Fatal(err)
+	}
+	check("running", nil)
+	bob, _ := e.st.CreatePerson(bg, store.PersonIn{Name: "Bob"})
+	e.st.CreateCard(bg, "04D4E5F6", "Bobcard", "rfid", bob, nil, time.Time{})
+	e.now = e.now.Add(time.Hour)
+	e.st.StartSession(bg, store.StartIn{CP: "SECRET-CP-ID", Connector: 1, UID: "04D4E5F6", MeterStart: 100, TS: e.now, HasTS: true})
+	check("busy", nil)
+}

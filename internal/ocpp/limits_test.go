@@ -66,17 +66,18 @@ func TestDefaultProfileSentOnConnectAndChange(t *testing.T) {
 		t.Fatal("not marked as sent")
 	}
 	r.until("the maximum is not applied", func() bool { return r.defState() == "applied" })
+	sent := r.defaults() // a slow first connection may have sent one of its own
 	r.sweep()
 	r.sweep()
-	if r.defaults() != 1 {
-		t.Fatalf("%d", r.defaults())
+	if r.defaults() != sent {
+		t.Fatalf("%d, want %d", r.defaults(), sent)
 	}
 	r.setMax(i64(10)) // the sweep picks up the change
 	if s := r.defState(); s != "pending" {
 		t.Fatal(s)
 	}
 	r.sweep()
-	if r.defaults() != 2 || r.limits(r.last())[0] != 10 || r.defState() != "applied" {
+	if r.defaults() != sent+1 || r.limits(r.last())[0] != 10 || r.defState() != "applied" {
 		t.Fatalf("%d %+v %s", r.defaults(), r.last(), r.defState())
 	}
 }

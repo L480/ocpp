@@ -457,6 +457,9 @@ h1 .mono{font-size:1em}
 /* the page behind a charging link */
 .readings .cost .measure{font-size:32px;color:var(--panel-text);margin-top:4px}
 .solo{display:block}
+.advanced>summary{min-height:44px;padding-block:12px}
+.advanced .chosen{margin-left:auto;text-align:right;color:var(--panel-text)}
+.advanced[open] .chosen{display:none}
 .solo #topbar{display:flex}
 .solo #main{max-width:560px;margin-inline:auto;padding-bottom:16px}
 .solo #toasts{bottom:calc(16px + env(safe-area-inset-bottom))}

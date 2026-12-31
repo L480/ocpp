@@ -119,11 +119,11 @@ Hold a new card up to the reader, then assign it to a person with one click. Unk
 
 <br clear="both"><br>
 
-<picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/link-dark.png"><img align="right" width="30%" src="docs/assets/link-light.png" alt="The page behind a charging link on a phone: energy, cost and maximum current of the charging session and a button to stop it"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/link-dark.png"><img align="right" width="30%" src="docs/assets/link-light.png" alt="The page behind a charging link on a phone: energy, power and cost of the charging session, a button to stop it and a closed section with advanced settings"></picture>
 
 ### Share a charging link
 
-A private link lets someone start and stop charging from their phone, set the current and see the cost, all without logging in. It works for one card only, and creating a new link disables the old one immediately.
+A private link lets someone start and stop charging from their phone without logging in. They see the price per kWh before they start and the cost while charging. The current and *Stop after* are tucked away under *Advanced settings*. The link works for one card only, and creating a new link disables the old one immediately.
 
 <br clear="both"><br>
 

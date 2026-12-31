@@ -1,8 +1,8 @@
 // The page behind a charging link: one panel, start and stop. The token is the fragment of the address and only leaves the
 // browser as a header.
-import { app, h, $, F, field, chip, empty, measured, swap, toast, money, ui } from './lib.js';
+import { app, h, $, F, field, chip, empty, measured, swap, toast, money, perKwh, ui } from './lib.js';
 import { logo } from './icons.js';
-import { chargerPanel, currentSelect, stopAfterSelect, selects } from './panel.js';
+import { chargerPanel, currentSelect, stopAfterSelect, selects, advanced } from './panel.js';
 
 const REFUSED = {
   busy: 'The charger is in use.', card_refused: 'This card cannot charge right now.', rejected: 'The charger rejected the request.', invalid: 'This value is not allowed.',
@@ -49,10 +49,12 @@ function draw(lost) {
     chip: lost ? chip('no connection', 'gray') : s.busy ? chip('in use', 'gray') : starting ? false : s.ended || s.status === 'Finishing' ? chip('finished', 'gray') : null,
     ended: waiting ? null : s.ended,
     idle: s.busy ? 'Another card is charging.' : out && !s.session ? 'This charger is out of service.' : cannot || (waiting ? 'Waiting for the car.' : s.status === 'Available' ? 'Plug in the car, then start.' : who),
+    price: s.price && s.online && !lost && !cannot && !out ? perKwh(s.price.price_e4) + (s.price.dynamic ? ' right now' : '') : null,
+    simple: true,
     waiting: waiting && (starting ? 'Starting' : 'Stopping'),
     pick: !s.session && !s.busy && !cannot && !waiting && !out
-      ? selects(cur && field('Maximum current', currentSelect({ highest: cur.highest, default: cur.default, chosen: picked }, (v) => { picked = v; poll(); }, 'pick-current')),
-        field('Stop after', stopAfterSelect(0, pickedStop, (v) => { pickedStop = v; }, 'pick-stop-after', s.stop_after_costs))) : null,
+      ? advanced(selects(cur && field('Maximum current', currentSelect({ highest: cur.highest, default: cur.default, chosen: picked }, (v) => { picked = v; poll(); }, 'pick-current')),
+        field('Stop after', stopAfterSelect(0, pickedStop, (v) => { pickedStop = v; poll(); }, 'pick-stop-after', s.stop_after_costs))), picked, pickedStop) : null,
     stopAfter: (v) => stopAfter(v),
     schedule: closed ? (cur.schedule.days ? 'Scheduled ' : 'Scheduled from ') + F.scheduleText(cur.schedule) : null,
     startText: closed ? F.startText(cur, Date.now(), app.tz) : null,

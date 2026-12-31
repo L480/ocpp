@@ -194,7 +194,9 @@ export function qs(o) {
 // for that moment and jumps to the top.
 export function swap(target, ...nodes) {
   target.style.minHeight = target.offsetHeight + 'px';
+  const open = [...target.querySelectorAll('details[data-open][open]')].map((d) => d.dataset.open); // new content closes nothing the user opened
   target.replaceChildren(...nodes);
+  target.querySelectorAll('details[data-open]').forEach((d) => { if (open.includes(d.dataset.open)) d.open = true; });
   void target.offsetHeight; // the new content is laid out before the height is let go
   target.style.minHeight = '';
 }
@@ -211,9 +213,7 @@ export async function redraw(target, key, user, load, build) {
     // field that a nested redraw builds later (a price form inside a card) finds them too; leaving the page drops them.
     const kept = (target.closest('#view') || target)._kept ||= new Map();
     target.querySelectorAll('[data-keep][data-typed]').forEach((e) => kept.set(e.dataset.keep, e.value));
-    const open = [...target.querySelectorAll('details[data-open][open]')].map((d) => d.dataset.open); // a redraw closes nothing the user opened
     swap(target, ...[build(data)].flat(Infinity).filter((k) => k != null && k !== false));
-    target.querySelectorAll('details[data-open]').forEach((d) => { if (open.includes(d.dataset.open)) d.open = true; });
     target.querySelectorAll('[data-keep]').forEach((e) => { if (kept.has(e.dataset.keep)) { e.value = kept.get(e.dataset.keep); e.dataset.typed = '1'; kept.delete(e.dataset.keep); } });
   });
 }

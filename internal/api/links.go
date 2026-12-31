@@ -99,6 +99,11 @@ type linkSession struct {
 	StopAfterWh *int64 `json:"stop_after_wh,omitempty"` // only while a stop-after is set
 }
 
+type linkPrice struct {
+	E4      int64 `json:"price_e4"`
+	Dynamic bool  `json:"dynamic"` // the current rate, it can change
+}
+
 type linkView struct {
 	Charger  string         `json:"charger"`
 	Person   string         `json:"person"` // whose card it is, empty while busy
@@ -117,6 +122,7 @@ type linkView struct {
 	Current *store.Current `json:"current,omitempty"`
 	// what the whole charge costs if it stops at each amount of the stop-after list
 	StopAfterCosts *store.StopCosts `json:"stop_after_costs,omitempty"`
+	Price          *linkPrice       `json:"price,omitempty"` // of a kWh now; only without a running charge
 }
 
 // stillPlugged tells whether the car of an ended charge is still on the cable: Finishing means just that, and some chargers
@@ -175,6 +181,14 @@ func (s *Server) linkStatus(w http.ResponseWriter, r *http.Request, c store.Card
 			if sc, err := s.St.StartCosts(ctx, c, applyPicked(reaches(rule, smart), pickedA)); err == nil && len(sc.Items) > 0 {
 				v.StopAfterCosts = &sc
 			}
+		}
+		e4, dynamic, err := s.St.PriceNow(ctx, c)
+		if err != nil {
+			s.linkError(w, r, err)
+			return
+		}
+		if e4 != nil {
+			v.Price = &linkPrice{*e4, dynamic}
 		}
 		l, err := s.St.LastSession(ctx, cp.ID, 1)
 		if err != nil && err != store.ErrNotFound {

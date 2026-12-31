@@ -180,7 +180,7 @@ with sync_playwright() as pw:
     token = api("POST", f"/cards/{card['id']}/link", {})["token"]
     call("GET", args.control + "/plug")
     api("PATCH", f"/cards/{card['id']}", {"max_current": 16})
-    api("POST", "/charge-points/WB1/start", {"connector": 1, "card_id": card["id"], "max_current": 16})
+    api("POST", "/charge-points/WB1/start", {"connector": 1, "card_id": card["id"]})
     until(session)
     time.sleep(8)
     shoot("link", "charge/#" + token, (390, 640), phone=True)
