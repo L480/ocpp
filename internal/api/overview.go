@@ -13,6 +13,7 @@ type personMonth struct {
 	PersonID    int64  `json:"person_id"`
 	Name        string `json:"name"`
 	EnergyWh    int64  `json:"energy_wh"`
+	PricedWh    int64  `json:"priced_wh"` // the part of energy_wh that has a price, for the average
 	AmountCents int64  `json:"amount_cents"`
 	Count       int    `json:"count"`
 	LimitWh     *int64 `json:"limit_wh"`
@@ -93,6 +94,7 @@ func (s *Server) overview(r *http.Request) (any, error) {
 			m.Count++
 			if x.AmountCents != nil {
 				m.AmountCents += *x.AmountCents
+				m.PricedWh += x.EnergyWh
 			}
 		}
 		if i, ok := idx[mk]; ok {

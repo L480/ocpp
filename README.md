@@ -119,7 +119,7 @@ Hold a new card up to the reader, then assign it to a person with one click. Unk
 
 <br clear="both"><br>
 
-<picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/link-dark.png"><img align="right" width="30%" src="docs/assets/link-light.png" alt="The page behind a charging link on a phone: energy, cost, maximum current and stop after of the charging session and a button to stop it"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/link-dark.png"><img align="right" width="30%" src="docs/assets/link-light.png" alt="The page behind a charging link on a phone: energy, cost and maximum current of the charging session and a button to stop it"></picture>
 
 ### Share a charging link
 
@@ -238,10 +238,22 @@ The statement arrives as an HTML table, which you can customize with a Jinja2 te
 
 ## Which one is right for you?
 
-- **Plugkeeper** if several people share a wallbox and you want to know who charged, how much, and what it cost. It takes care of cards, limits and statements for each person.
-- **[evcc](https://github.com/evcc-io/evcc)** if you want to charge from your own solar panels or when electricity is cheapest. It supports solar systems, home batteries and many cars. You can use both side by side, as long as evcc connects to the charger through something other than OCPP, such as Modbus. Most chargers talk to only one OCPP backend at a time.
-- **[OCPP for Home Assistant](https://github.com/lbbrhzn/ocpp)** if you want to monitor and control your charger in Home Assistant.
-- **[SteVe](https://github.com/steve-community/steve)** if you manage a large number of chargers or need older OCPP versions. It requires Java and a MySQL or MariaDB database.
+| | Plugkeeper | [evcc](https://github.com/evcc-io/evcc) | [OCPP for Home Assistant](https://github.com/lbbrhzn/ocpp) | [SteVe](https://github.com/steve-community/steve) |
+|---|---|---|---|---|
+| **Best for** | **Sharing a wallbox and its costs** | **Solar power and dynamic prices** | **Home Assistant users** | **Managing many chargers** |
+| Only approved cards can charge | ✅ | – | ✅ | ✅ |
+| Monthly kWh limit per person | ✅ | – | – | – |
+| Price per person or card | ✅ | – | – | – |
+| Statement per person by email and as a PDF | ✅ | – | – | – |
+| Charging links for guests, no login needed | ✅ | – | – | – |
+| Cost of each session | ✅ | ✅ | – | – |
+| Needs only OCPP, no Modbus or vendor API | ✅ | Depends on the charger | ✅ | ✅ |
+| Charging with surplus solar power | [Through the API](#change-the-current-while-charging) | ✅ | With your own automations | Through the API |
+| Charging when power is cheap | ✅ On a schedule or [through the API](#change-the-current-while-charging) | ✅ | With your own automations | With charging profiles |
+| Chargers | OCPP 1.6 | Many brands, with or without OCPP | OCPP 1.6 and 2.0.1 | OCPP 1.2 to 1.6 |
+| Runs as | One small container | One app or container | Home Assistant integration | Java app with MySQL or MariaDB |
+
+You can use Plugkeeper and evcc side by side, as long as evcc connects to the charger through something other than OCPP, such as Modbus. Most chargers talk to only one OCPP backend at a time.
 
 ## License
 

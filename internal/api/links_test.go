@@ -344,3 +344,22 @@ func TestLinkStatusTellsLittle(t *testing.T) {
 	e.tok = e.create()
 	check(`"person":"Bob"`, `"ended":null`)
 }
+
+func TestLinkStatusIsBusyForTheChargeOfThePreviousPerson(t *testing.T) {
+	e := newLinkEnv(t)
+	if _, err := e.st.StartSession(bg, store.StartIn{CP: "SECRET-CP-ID", Connector: 1, UID: e.card.UID, TS: e.now, HasTS: true}); err != nil {
+		t.Fatal(err)
+	}
+	if r := e.call("GET", "/charge/status", e.tok); !strings.Contains(r.body, `"busy":false`) {
+		t.Fatalf("own charge: %s", r.body)
+	}
+	e.now = e.now.Add(time.Hour)
+	ben, _ := e.st.CreatePerson(bg, store.PersonIn{Name: "Ben"})
+	if err := e.st.UpdateCard(bg, e.card.ID, store.CardPatch{PersonID: &ben}); err != nil {
+		t.Fatal(err)
+	}
+	e.tok = e.create() // the hand-over removed the old link
+	if r := e.call("GET", "/charge/status", e.tok); !strings.Contains(r.body, `"busy":true`) || !strings.Contains(r.body, `"session":null`) {
+		t.Fatalf("after the hand-over: %s", r.body)
+	}
+}

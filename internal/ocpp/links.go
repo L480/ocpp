@@ -3,7 +3,6 @@ package ocpp
 import (
 	"context"
 	"errors"
-	"strings"
 	"time"
 
 	"github.com/L480/plugkeeper/internal/store"
@@ -34,7 +33,7 @@ func (s *Server) StartByLink(ctx context.Context, cp string, card store.Card, ch
 		return store.HookOffline, nil
 	}
 	if x, ok := s.St.RunningSession(ctx, cp, 1); ok {
-		if strings.EqualFold(x.UID, card.UID) {
+		if card.Runs(x) {
 			return store.HookAlreadyStarted, nil
 		}
 		return store.HookBusy, nil
@@ -61,7 +60,7 @@ func (s *Server) StopByLink(ctx context.Context, cp string, card store.Card) (st
 	}
 	defer leave()
 	x, ok := s.St.RunningSession(ctx, cp, 1)
-	if !ok || !strings.EqualFold(x.UID, card.UID) {
+	if !ok || !card.Runs(x) {
 		return store.LinkNotRunning, nil
 	}
 	if !s.Online(cp) {
@@ -83,7 +82,7 @@ func (s *Server) ChangeByLink(ctx context.Context, cp string, card store.Card, c
 	}
 	defer leave()
 	x, ok := s.St.RunningSession(ctx, cp, 1)
-	if !ok || !strings.EqualFold(x.UID, card.UID) {
+	if !ok || !card.Runs(x) {
 		return store.LinkNotRunning, nil
 	}
 	if !s.Online(cp) {
@@ -114,7 +113,7 @@ func (s *Server) StopAfterByLink(ctx context.Context, cp string, card store.Card
 		return "", store.Bad("Only stop_after_wh is allowed")
 	}
 	x, ok := s.St.RunningSession(ctx, cp, 1)
-	if !ok || !strings.EqualFold(x.UID, card.UID) {
+	if !ok || !card.Runs(x) {
 		return store.LinkNotRunning, nil
 	}
 	if err := s.St.SetStopAfter(ctx, cp, x.ID, ch.StopAfter.V); err != nil {

@@ -118,3 +118,20 @@ func TestLinkRefusals(t *testing.T) {
 	r.startWant(r.anna, store.HookOffline, 0)
 	r.stopWant(r.anna, store.HookOffline, 1)
 }
+
+// a digital card handed to Ben while a charge of Anna's runs: the link must not see or touch that charge
+func TestLinkIgnoresTheChargeOfTheCardsPreviousPerson(t *testing.T) {
+	r := newLinkRig(t)
+	r.session(r.anna)
+	moved := r.anna
+	moved.PersonID = r.bob.PersonID
+	r.startWant(moved, store.HookBusy, 0)
+	r.stopWant(moved, store.LinkNotRunning, 0)
+	if got, err := r.srv.ChangeByLink(bg, "WB1", moved, store.CurrentChange{}); err != nil || got != store.LinkNotRunning {
+		t.Fatalf("change: %q %v", got, err)
+	}
+	if got, err := r.srv.StopAfterByLink(bg, "WB1", moved, store.CurrentChange{StopAfter: store.Opt[int64]{Set: true}}); err != nil || got != store.LinkNotRunning {
+		t.Fatalf("stop-after: %q %v", got, err)
+	}
+	r.stopWant(r.anna, store.LinkStopped, 1)
+}

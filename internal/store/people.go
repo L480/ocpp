@@ -46,6 +46,11 @@ type Card struct {
 	Schedule       *Schedule `json:"schedule"`
 }
 
+// Runs tells whether the session is this card's own: a digital card can be handed to another person while a charge with it runs.
+func (c Card) Runs(x Session) bool {
+	return strings.EqualFold(x.UID, c.UID) && (x.PersonID == nil || *x.PersonID == c.PersonID)
+}
+
 var dateRe = regexp.MustCompile(`^\d{4}-\d\d-\d\d$`)
 
 // ParseWhen accepts a local date (start or last second of that day) or an RFC3339 time.
@@ -256,6 +261,14 @@ func (s *Store) DeletePerson(ctx context.Context, id int64) error {
 		}
 		if used {
 			return Conflict("%s has sessions or statements and can only be archived", name)
+		}
+		var other bool
+		if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM cards c JOIN sessions s ON s.uid=c.uid AND s.person_id IS NOT c.person_id AND s.statement_id IS NULL
+			WHERE c.person_id=? AND EXISTS(SELECT 1 FROM prices WHERE scope='card' AND ref_id=c.id))`, id).Scan(&other); err != nil {
+			return err
+		}
+		if other { // the card's price goes with it and would change what the other person still owes
+			return Conflict("A card of %s has a price and unbilled sessions of someone else: archive %s instead", name, name)
 		}
 		r := &run{ctx: ctx, tx: tx}
 		channels, err := collect(scanChannel)(tx.QueryContext(ctx, `SELECT `+chCols+` FROM channels WHERE deleted_at IS NULL`))

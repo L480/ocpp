@@ -599,6 +599,36 @@ func TestOverviewAndCountersUseBillingsRule(t *testing.T) {
 	}
 }
 
+// the average price of the month must not count energy without a price
+func TestOverviewMonthEnergyWithAPrice(t *testing.T) {
+	e := newEnv(t)
+	p, _ := e.st.CreatePerson(bg, store.PersonIn{Name: "Anna"})
+	if _, err := e.st.CreateCard(bg, "AB12", "", "rfid", p, nil, time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC)); err != nil {
+		t.Fatal(err)
+	}
+	o, _ := e.st.StartSession(bg, store.StartIn{CP: "WB1", Connector: 1, UID: "AB12", MeterStart: 1000, TS: e.now.Add(-2 * time.Hour), HasTS: true})
+	_ = e.st.StopSession(bg, store.StopIn{CP: "WB1", TxID: o.ID, MeterStop: 3000, TS: e.now.Add(-time.Hour), HasTS: true})
+	var ov struct {
+		Month struct {
+			People []struct {
+				EnergyWh int64 `json:"energy_wh"`
+				PricedWh int64 `json:"priced_wh"`
+			} `json:"people"`
+		} `json:"month"`
+	}
+	e.get("/api/v1/overview", &ov)
+	if len(ov.Month.People) != 1 || ov.Month.People[0].EnergyWh != 2000 || ov.Month.People[0].PricedWh != 0 {
+		t.Fatalf("without a price: %+v", ov.Month.People)
+	}
+	if _, err := e.st.AddPrice(bg, "default", 0, i64(3000), time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC), ""); err != nil {
+		t.Fatal(err)
+	}
+	e.get("/api/v1/overview", &ov)
+	if ov.Month.People[0].PricedWh != 2000 {
+		t.Fatalf("with a price: %+v", ov.Month.People)
+	}
+}
+
 // R16: an ignored session is not part of "This month"
 func TestIgnoredSessionIsNotInThisMonth(t *testing.T) {
 	e := newEnv(t)

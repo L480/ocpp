@@ -1,7 +1,7 @@
 import { tabs, redraw, h, get, post, patch, put, del, act, toast, dialog, confirmBox, field, menu, chip, empty, dt } from './lib.js';
 import { icon } from './icons.js';
 import { connector, statusChip } from './panel.js';
-import { chargerURL } from './format.mjs';
+import { chargerURL, applyToast } from './format.mjs';
 import { hooksCard } from './hooks.js';
 
 // what the charger has of its maximum current
@@ -74,7 +74,7 @@ async function configDialog(cp) {
       h('div', { class: 'row end' },
         h('button', { class: 'btn small', 'data-testid': 'cfg-read', text: 'Read from charger', onclick: () => act(() => load(true)) }),
         h('button', { class: 'btn small', 'data-testid': 'cfg-apply', disabled: !diff.length || !cp.online, text: 'Apply recommended', onclick: async () => {
-          if (await confirmBox('Apply recommended settings?', `${diff.length} setting${diff.length > 1 ? 's' : ''} will be changed on the charger. Everything else stays the same.`, 'Apply', false, async () => { await post(`/charge-points/${cp.id}/apply-recommended`); toast('Settings applied'); })) act(() => load(true));
+          if (await confirmBox('Apply recommended settings?', `${diff.length} setting${diff.length > 1 ? 's' : ''} will be changed on the charger. Everything else stays the same.`, 'Apply', false, async () => { const t = applyToast((await post(`/charge-points/${cp.id}/apply-recommended`))?.results); toast(t.text, t.kind); })) act(() => load(true));
         } })),
       c.keys.length ? h('h3', { text: 'All settings' }) : null,
       h('div', { class: 'scroll' }, h('table', {}, h('tbody', {}, c.keys.map((k) => h('tr', {}, h('td', { class: 'mono', text: k.key }),

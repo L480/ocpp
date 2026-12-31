@@ -433,7 +433,11 @@ func (s *Store) StartSession(ctx context.Context, in StartIn) (StartOut, error) 
 	err := s.tx(ctx, func(tx *sql.Tx) error {
 		now := s.Now()
 		start, bad := normTS(in.TS, in.HasTS, now)
-		a, err := s.authorize(ctx, tx, in.UID, now)
+		at := now
+		if !bad && start.Before(now) {
+			at = start // a replayed start is judged as of its time: the card may have expired since
+		}
+		a, err := s.authorize(ctx, tx, in.UID, at)
 		if err != nil {
 			return err
 		}
@@ -602,7 +606,7 @@ func (s *Store) StopSession(ctx context.Context, in StopIn) error {
 		if _, err := s.rederive(ctx, tx, id); err != nil {
 			return err
 		}
-		return s.limitEvent(ctx, tx, id, now)
+		return s.limitEvent(ctx, tx, id, now, earlier(stop, now))
 	})
 }
 
@@ -701,14 +705,35 @@ func (s *Store) AddMeterValues(ctx context.Context, in MeterIn) (MeterOut, error
 				out.RemoteStop, out.LimitHit = true, month && sent == 0
 			}
 		}
-		return s.limitEvent(ctx, tx, id, now)
+		return s.limitEvent(ctx, tx, id, now, newest(in.Samples, now))
 	})
 	return out, err
 }
 
+func earlier(a, b time.Time) time.Time {
+	if b.Before(a) {
+		return b
+	}
+	return a
+}
+
+// newest is the time of the latest reading, at most now.
+func newest(l []Sample, now time.Time) time.Time {
+	at := time.Time{}
+	for _, m := range l {
+		if t, bad := normTS(m.TS, m.HasTS, now); !bad && t.After(at) {
+			at = t
+		}
+	}
+	if at.IsZero() {
+		return now
+	}
+	return earlier(at, now)
+}
+
 // limitEvent announces a person's monthly limit once per month, whichever message pushed the total over it (readings, the
-// final stop, an offline replay). The month is the one of the session.
-func (s *Store) limitEvent(ctx context.Context, tx *sql.Tx, id int64, now time.Time) error {
+// final stop, an offline replay). The month is the one of the session; at is the time of the reading that crossed it.
+func (s *Store) limitEvent(ctx context.Context, tx *sql.Tx, id int64, now, at time.Time) error {
 	var person, lim sql.NullInt64
 	var start string
 	if err := tx.QueryRowContext(ctx, `SELECT s.person_id,p.monthly_limit_wh,s.started_at FROM sessions s LEFT JOIN people p ON p.id=s.person_id WHERE s.id=?`, id).Scan(&person, &lim, &start); err != nil {
@@ -726,7 +751,7 @@ func (s *Store) limitEvent(ctx context.Context, tx *sql.Tx, id int64, now time.T
 	if err != nil || !first {
 		return err
 	}
-	return s.sessionEvent(ctx, tx, "limit.reached", id, now, "")
+	return s.sessionEvent(ctx, tx, "limit.reached", id, at, "")
 }
 
 func (s *Store) live(ctx context.Context, tx *sql.Tx, in MeterIn, now time.Time) error {

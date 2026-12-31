@@ -146,6 +146,24 @@ func TestLimitStopUsesTheMonthOfTheSession(t *testing.T) {
 	}
 }
 
+// a replayed reading crossing the limit: the event is as old as the reading and does not promise a stop
+func TestLimitReachedByAReplayedReading(t *testing.T) {
+	e := newEnv(t)
+	p := e.person("Anna")
+	e.card("AB12", p)
+	lim := int64(10000)
+	e.must(e.UpdatePerson(ctx, p, PersonPatch{MonthlyLimitWh: Opt[int64]{true, &lim}}))
+	o := e.start("AB12", 100000, e.now.Add(-3*time.Hour))
+	at := e.now.Add(-2 * time.Hour)
+	wh := int64(111000)
+	_, err := e.AddMeterValues(ctx, MeterIn{CP: "CP1", Connector: 1, TxID: o.ID, HasTx: true, Samples: []Sample{{TS: at, HasTS: true, EnergyWh: &wh}}})
+	e.must(err)
+	evs, _ := e.ListEvents(ctx, "limit.reached", nil, nil, 5)
+	if len(evs) != 1 || !evs[0].Late || !evs[0].OccurredAt.Equal(at.Truncate(time.Second)) || strings.Contains(evs[0].Summary, "being stopped") {
+		t.Fatalf("%+v", evs)
+	}
+}
+
 // the same event for a session that is over says only that the limit is reached
 func TestLimitTextOfAFinishedSession(t *testing.T) {
 	end := time.Now()

@@ -126,6 +126,11 @@ type resolved struct {
 	n int // position in the request, for messages
 }
 
+// rateE4 converts per kWh to 1/10000 of the unit; the float product of 0.25075 is 2507.4999999999995, which must still round up.
+func rateE4(v float64) int64 {
+	return int64(math.Round(math.Round(v*1e10) / 1e6))
+}
+
 // resolveRates validates what was sent and returns it sorted, with every end filled in.
 func resolveRates(in []RateIn) ([]resolved, error) {
 	if len(in) == 0 || len(in) > maxRates {
@@ -136,7 +141,7 @@ func resolveRates(in []RateIn) ([]resolved, error) {
 		if math.IsNaN(r.Value) || r.Value < rateMin || r.Value > rateMax {
 			return nil, Bad("Rate %d: value must be between %v and %v per kWh", i+1, rateMin, rateMax)
 		}
-		l[i] = resolved{Rate{Start: r.Start.UTC().Truncate(time.Second), E4: int64(math.Round(r.Value * 10000))}, i + 1}
+		l[i] = resolved{Rate{Start: r.Start.UTC().Truncate(time.Second), E4: rateE4(r.Value)}, i + 1}
 		if r.End != nil {
 			l[i].End = r.End.UTC().Truncate(time.Second)
 		}

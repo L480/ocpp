@@ -105,6 +105,7 @@ function reportedText(k, v) {
 
 export async function detail(root, id) {
   let running = false;
+  let keep = null; // person and note typed but not saved: "Use reported values" keeps them through its redraw
   const draw = (user) => redraw(root, 'page', user, async () => { const [x, people] = await Promise.all([get('/sessions/' + id), get('/people?archived=1')]); return { x, people }; }, ({ x, people }) => {
     const fact = (k, v) => [h('dt', { text: k }), h('dd', {}, v)];
     running = x.state === 'active';
@@ -138,6 +139,12 @@ export async function detail(root, id) {
     const sync = () => { confirmBtn.textContent = Object.keys(edits()).length ? REVIEW_LABEL : 'Confirm as is'; };
     const form = h('div', { class: 'form' }, field('Person', personSel), field('Note', note),
       running ? null : [field('Start', startIn), field('End', stopIn), field('Meter start (kWh)', m0), field('Meter end (kWh)', m1)]);
+    if (keep) {
+      personSel.value = keep.person;
+      note.value = keep.note;
+      keep = null;
+      sync();
+    }
     form.addEventListener('input', sync);
     form.addEventListener('change', sync);
     const reasons = (x.review_reasons || []).map((c) => chip(F.reviewText[c] || c, 'warn'));
@@ -166,7 +173,7 @@ export async function detail(root, id) {
         h('div', { class: 'card' }, h('h2', { text: review ? 'Review and correct' : 'Edit' }), x.overlap_note ? h('p', { class: 'err', 'data-testid': 'e-overlap', text: 'This session ' + x.overlap_note + '. Correct the readings or cancel the statement. Confirming does not resolve this.' }) : null, form,
           h('div', { class: 'row end' },
             x.reported ? h('button', { class: 'btn', 'data-testid': 'e-reported', text: 'Use reported values', onclick: async () => {
-              if (await confirmBox('Use the reported values?', 'Your corrections to the times and readings are discarded. The person and note are kept.', 'Use reported values', false, async () => { try { await post(`/sessions/${id}/use-reported`, { version: x.version }); } catch (e) { onError(e); throw e; } toast('Reported values restored'); })) draw(true);
+              if (await confirmBox('Use the reported values?', 'Your corrections to the times and readings are discarded. The person and note are kept.', 'Use reported values', false, async () => { try { await post(`/sessions/${id}/use-reported`, { version: x.version }); } catch (e) { onError(e); throw e; } toast('Reported values restored'); })) { keep = { person: personSel.value, note: note.value }; draw(true); }
             } }) : null,
             !running ? h('button', { class: 'btn', 'data-testid': 'e-ignore', text: 'Ignore session', onclick: async () => {
               if (await confirmBox('Ignore this session?', 'It will not count towards energy or billing. You can restore it later, and the raw messages are kept.', 'Ignore', false, async () => { try { await post(`/sessions/${id}/ignore`, { version: x.version }); } catch (e) { onError(e); throw e; } toast('Ignored'); })) draw(true);

@@ -82,7 +82,7 @@ func (e *Event) summarize(cpName string, cur Currency) string {
 	case "card.rejected":
 		return "Card " + e.Card + " was refused on " + cp + ": " + d("reason") + "."
 	case "limit.reached":
-		if e.Session.End != nil {
+		if e.Session.End != nil || e.Late { // a replayed reading: nothing left to stop
 			return who + " reached the monthly limit on " + cp + "."
 		}
 		return who + " reached the monthly limit on " + cp + "; charging is being stopped."

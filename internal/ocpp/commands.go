@@ -201,6 +201,7 @@ func (s *Server) ApplyRecommended(ctx context.Context, cp string) ([]KeyResult, 
 		have[k.Key] = k.Value
 	}
 	out := []KeyResult{}
+	listOn := false
 	for _, rec := range Recommended {
 		cur, ok := have[rec.Key]
 		if !ok || Same(rec.Key, cur, rec.Want) {
@@ -218,9 +219,13 @@ func (s *Server) ApplyRecommended(ctx context.Context, cp string) ([]KeyResult, 
 			}
 		}
 		out = append(out, KeyResult{rec.Key, want, st})
+		listOn = listOn || rec.Key == "LocalAuthListEnabled" && (st == "Accepted" || st == "RebootRequired")
 	}
 	if _, err := s.GetConfig(ctx, cp); err != nil {
 		return out, err
+	}
+	if listOn {
+		s.NotifyCardsChanged(false) // else the list stays empty until the next card change
 	}
 	return out, nil
 }

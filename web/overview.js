@@ -94,6 +94,7 @@ export async function render(root) {
     const people = o.month.people;
     const energy = sum(people, 'energy_wh');
     const cost = sum(people, 'amount_cents');
+    const avg = F.avgPrice(cost, sum(people, 'priced_wh'));
     const previous = o.months.people.reduce((v, p) => v + p.energy_wh.at(-2), 0);
     return [
     pagehead('Overview'), warnings(o.warnings),
@@ -101,7 +102,7 @@ export async function render(root) {
       h('div', { class: 'panels' }, o.charge_points.length ? o.charge_points.map((cp) => chargerCard(cp, () => draw(true))) : h('div', { class: 'card' }, empty('No charger yet.'), h('a', { class: 'btn', href: '#/settings/charger', text: 'Add a charger' }))),
       h('div', { class: 'tiles' },
         tile('Energy this month', kwh(energy), sessions(sum(people, 'count'))),
-        tile('Cost this month', money(cost), energy ? 'avg ' + (cost * 1000 / energy).toFixed(2) + ' ' + app.currency.unit : null),
+        tile('Cost this month', money(cost), avg ? 'avg ' + avg + ' ' + app.currency.unit : null),
         tile('Last month', kwh(previous), monthName(o.months.keys.at(-2))),
         tile('Not billed yet', money(sum(o.unbilled, 'amount_cents')), sessions(sum(o.unbilled, 'count'))))),
     h('div', { class: 'pair' },
