@@ -247,6 +247,7 @@ The statement arrives as an HTML table, which you can customize with a Jinja2 te
 | Statement per person by email and as a PDF | ✅ | – | – | – |
 | Charging links for guests, no login needed | ✅ | – | – | – |
 | Cost of each session | ✅ | ✅ | – | – |
+| Needs only OCPP, no Modbus or vendor API | ✅ | Depends on the charger | ✅ | ✅ |
 | Charging with surplus solar power | [Through the API](#change-the-current-while-charging) | ✅ | With your own automations | Through the API |
 | Charging when power is cheap | ✅ On a schedule or [through the API](#change-the-current-while-charging) | ✅ | With your own automations | With charging profiles |
 | Chargers | OCPP 1.6 | Many brands, with or without OCPP | OCPP 1.6 and 2.0.1 | OCPP 1.2 to 1.6 |
