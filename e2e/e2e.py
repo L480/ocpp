@@ -912,7 +912,7 @@ def run(pw, kind, tag, vp):
             wb("/plug")
             expect(o.get_by_test_id("charge")).to_contain_text("Car plugged in")
             held = []  # the start is held back until both are checked, or a quick charger is faster
-            o.route("**/charge/start", held.append)
+            o.route("**/charge/start", lambda r: held.append(r))
             o.get_by_test_id("start").click()
             expect(o.get_by_test_id("start")).to_be_disabled()
             expect(o.get_by_test_id("charge").locator(".chip")).to_have_count(0)
