@@ -18,8 +18,8 @@ type EmailSettings struct {
 	Body     string
 	Schedule Schedule
 	LastRun  string
-	// AttachPDF puts the statement as a PDF into its email
-	AttachPDF bool
+	// AttachPDF attaches the statement as a PDF to its email, PaymentQR shows the code for the bank transfer in the text
+	AttachPDF, PaymentQR bool
 }
 
 func LoadEmailSettings(ctx context.Context, st *store.Store) EmailSettings {
@@ -36,7 +36,7 @@ func LoadEmailSettings(ctx context.Context, st *store.Store) EmailSettings {
 	if v, ok := st.GetSetting(ctx, "email.schedule"); ok {
 		_ = json.Unmarshal([]byte(v), &m.Schedule)
 	}
-	m.AttachPDF = st.Flag(ctx, "email.attach_pdf")
+	m.AttachPDF, m.PaymentQR = st.Flag(ctx, "email.attach_pdf"), st.Flag(ctx, "email.payment_qr")
 	m.LastRun, _ = st.GetSetting(ctx, "email.last_run")
 	return m
 }

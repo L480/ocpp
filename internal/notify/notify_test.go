@@ -406,7 +406,7 @@ func TestBCCRules(t *testing.T) {
 	anna := e.person("Anna", "anna@example.org", true)
 	e.charge(anna, local(2026, 11, 5, 18, 0), 10000)
 	saveBCC := func(l []string) ([]string, error) {
-		err := e.svc.SaveEmailSettings(bg, &l, nil, nil)
+		err := e.svc.SaveEmailSettings(bg, EmailPatch{BCC: &l})
 		return e.svc.emailSettings(bg).BCC, err
 	}
 	got, err := saveBCC([]string{"Audit@example.org", "audit@example.org", "anna@example.org", "  ", "other@example.org"})

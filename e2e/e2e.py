@@ -453,13 +453,18 @@ def run(pw, kind, tag, vp):
             api("POST", f"/statements/{st['id']}/cancel")
             api("PUT", "/email/settings", {"schedule": {"enabled": False, "day": 1, "time": "08:00"}, "bcc": []})
 
-        @step(f"{kind}: the statement email carries the PDF when switched on")
+        @step(f"{kind}: the statement email carries the PDF and the payment QR code when switched on")
         def attach_pdf():
             http("DELETE", args.smtp + "/messages")
+            api("PUT", "/payment", {"name": "Anna Beispiel", "iban": "DE89370400440532013000", "bic": ""})
             go("settings/email")
             pg.get_by_test_id("sch-pdf").check()
+            pg.get_by_test_id("sch-qr").check()
             pg.get_by_test_id("sch-save").click()
-            until(lambda: api("GET", "/email/settings")["attach_pdf"], "switch saved")
+            until(lambda: (lambda s: s["attach_pdf"] and s["payment_qr"])(api("GET", "/email/settings")), "switches saved")
+            expect(pg.frame_locator("[data-testid=tpl-preview]").get_by_alt_text("QR code for the bank transfer")).to_be_visible()  # the preview follows the switch
+            assert pg.frame_locator("[data-testid=tpl-preview]").get_by_alt_text("QR code for the bank transfer").evaluate("e => e.complete && e.naturalWidth") > 200, "the image does not load"
+            shot("email-payment-qr")
             st = api("POST", "/statements", {"person_id": [p for p in api("GET", "/people") if p["name"] == name][0]["id"], "end_date": today()})
             go(f"billing/{st['id']}")
             pg.get_by_test_id("st-email").click()
@@ -471,10 +476,15 @@ def run(pw, kind, tag, vp):
             parts = [x for x in msg.iter_attachments()]
             assert len(parts) == 1 and parts[0].get_filename() == f"statement-{st['number']}.pdf", [x.get_filename() for x in parts]
             assert parts[0].get_content()[:5] == b"%PDF-", parts[0].get_content()[:5]
+            img = [x for x in msg.walk() if x.get_content_type() == "image/png"]
+            page = [x for x in msg.walk() if x.get_content_type() == "text/html"][0].get_content()
+            assert len(img) == 1 and f'src="cid:{img[0]["Content-ID"].strip("<>")}"' in page and "data:" not in page, page[-900:]
+            assert "DE89 3704 0044 0532 0130 00" in page and f"Statement {st['number']}" in page, page[-900:]
             go("billing/email")
             expect(pg.get_by_test_id("log-row").first).to_contain_text("with PDF")
             api("POST", f"/statements/{st['id']}/cancel")
-            api("PUT", "/email/settings", {"attach_pdf": False})
+            api("PUT", "/email/settings", {"attach_pdf": False, "payment_qr": False})
+            api("PUT", "/payment", {"name": "", "iban": "", "bic": ""})
 
     @step(f"{kind}: webhook channel receives a signed event")
     def webhook():

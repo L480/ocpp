@@ -156,6 +156,9 @@ func TestEmailSettingsKeepThePDFSwitch(t *testing.T) {
 		t.Fatalf("%d %s", code, b)
 	}
 	// saving only the schedule leaves it as it is
+	if code, b := e.do("PUT", "/api/v1/email/settings", `{"payment_qr":true}`); code != 200 || !strings.Contains(string(b), `"payment_qr":true`) || !strings.Contains(string(b), `"attach_pdf":true`) {
+		t.Fatalf("%d %s", code, b)
+	}
 	if code, b := e.do("PUT", "/api/v1/email/settings", `{"bcc":[]}`); code != 200 || !strings.Contains(string(b), `"attach_pdf":true`) {
 		t.Fatalf("%d %s", code, b)
 	}

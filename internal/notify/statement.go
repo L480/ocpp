@@ -4,10 +4,12 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"regexp"
 	"strings"
 	"time"
 
 	"github.com/L480/plugkeeper/internal/email"
+	"github.com/L480/plugkeeper/internal/payment"
 	"github.com/L480/plugkeeper/internal/store"
 )
 
@@ -48,13 +50,21 @@ func (s *Service) Schedule(ctx context.Context) Schedule { return s.emailSetting
 // SaveSchedule stores the schedule. Turning it on or moving it never runs a past month: the latest
 // run time that has already passed counts as done. Saving it unchanged keeps a missed run due.
 func (s *Service) SaveSchedule(ctx context.Context, sc Schedule) error {
-	return s.SaveEmailSettings(ctx, nil, &sc, nil)
+	return s.SaveEmailSettings(ctx, EmailPatch{Schedule: &sc})
 }
 
-// SaveEmailSettings validates everything first and stores BCC and schedule in one transaction: a rejected part
+// EmailPatch holds the settings to change; nil leaves one as it is.
+type EmailPatch struct {
+	BCC       *[]string `json:"bcc"`
+	Schedule  *Schedule `json:"schedule"`
+	AttachPDF *bool     `json:"attach_pdf"`
+	PaymentQR *bool     `json:"payment_qr"`
+}
+
+// SaveEmailSettings validates everything first and stores it in one transaction: a rejected part
 // leaves the other unsaved too.
-func (s *Service) SaveEmailSettings(ctx context.Context, bcc *[]string, sc *Schedule, attach *bool) error {
-	kv := map[string]string{}
+func (s *Service) SaveEmailSettings(ctx context.Context, p EmailPatch) error {
+	kv, bcc, sc := map[string]string{}, p.BCC, p.Schedule
 	if bcc != nil {
 		l, err := CleanAddresses(*bcc, "")
 		if err != nil {
@@ -62,8 +72,11 @@ func (s *Service) SaveEmailSettings(ctx context.Context, bcc *[]string, sc *Sche
 		}
 		kv["email.bcc"] = asJSON(l)
 	}
-	if attach != nil {
-		kv["email.attach_pdf"] = fmt.Sprint(*attach)
+	if p.AttachPDF != nil {
+		kv["email.attach_pdf"] = fmt.Sprint(*p.AttachPDF)
+	}
+	if p.PaymentQR != nil {
+		kv["email.payment_qr"] = fmt.Sprint(*p.PaymentQR)
 	}
 	if sc != nil {
 		if err := sc.Validate(); err != nil {
@@ -120,7 +133,7 @@ func (s *Service) runMonth(ctx context.Context, at time.Time, m EmailSettings) e
 		}
 		pid := r.PersonID
 		_, err = s.St.CreateStatementWith(ctx, r.PersonID, end, "", func(tx *sql.Tx, st store.Statement) error {
-			d := s.statementDelivery(m, st, r.Email, "scheduled")
+			d := s.statementDelivery(ctx, m, st, r.Email, "scheduled")
 			d.PersonID, d.Period = &pid, period
 			_, err := s.St.InsertDelivery(ctx, tx, d)
 			return err
@@ -132,12 +145,35 @@ func (s *Service) runMonth(ctx context.Context, at time.Time, m EmailSettings) e
 	return nil
 }
 
-func (s *Service) statementDelivery(m EmailSettings, st store.Statement, to, trigger string) store.Delivery {
+var rePayment = regexp.MustCompile(`\{[{%][^}%]*\bpayment\b`)
+
+// statementEmail renders subject and body of a statement email. The payment code goes below the text unless the text places it itself.
+func (s *Service) statementEmail(ctx context.Context, m EmailSettings, st store.Statement, to string, skipped int) (string, string, error) {
+	data, body := email.StatementContext(st, to, s.St.Loc, skipped), m.Body
+	if strings.TrimSpace(body) == "" {
+		body = email.DefaultBody
+	}
+	if m.PaymentQR {
+		if p := s.PayBlock(ctx, st); p != nil {
+			img, err := payment.PNG(p.Matrix)
+			if err != nil {
+				return "", "", err
+			}
+			data["payment"] = email.PaymentContext(p.Holder, p.IBAN, p.Reference, img)
+			if !rePayment.MatchString(body) {
+				body += email.PaymentBlock
+			}
+		}
+	}
+	return s.renderEmail(m.Subject, body, email.DefaultSubject, email.DefaultBody, data)
+}
+
+func (s *Service) statementDelivery(ctx context.Context, m EmailSettings, st store.Statement, to, trigger string) store.Delivery {
 	sid, pid := st.ID, st.PersonID
 	d := store.Delivery{RenderedPaid: st.Status == "paid", Purpose: "statement", Type: "email", Trigger: trigger, StatementID: &sid, PersonID: &pid, Recipient: to, AttachPDF: m.AttachPDF}
 	bcc, _ := CleanAddresses(m.BCC, to)
 	d.BCC = bcc
-	subj, body, err := s.renderEmail(m.Subject, m.Body, email.DefaultSubject, email.DefaultBody, email.StatementContext(st, to, s.St.Loc, st.Skipped))
+	subj, body, err := s.statementEmail(ctx, m, st, to, st.Skipped)
 	d.Subject, d.Body = subj, body
 	if err != nil {
 		d.State, d.LastError = "failed", err.Error()
@@ -167,7 +203,7 @@ func (s *Service) EmailStatement(ctx context.Context, id int64) (store.Delivery,
 	if p, err := s.St.PreviewStatement(ctx, st.PersonID, st.PeriodEnd); err == nil {
 		st.Skipped = p.ExcludedReview + p.ExcludedNoPrice
 	}
-	d := s.statementDelivery(s.emailSettings(ctx), st, addr, "manual")
+	d := s.statementDelivery(ctx, s.emailSettings(ctx), st, addr, "manual")
 	if d.State == "failed" {
 		return store.Delivery{}, store.Bad("The email template does not render: %s", d.LastError)
 	}
@@ -195,7 +231,7 @@ func (s *Service) SendTest(ctx context.Context, to string, subject, body *string
 		m.Body = *body
 	}
 	st, addr := email.SampleStatement(s.St.Loc)
-	subj, html, err := s.renderEmail(m.Subject, m.Body, email.DefaultSubject, email.DefaultBody, email.StatementContext(st, addr, s.St.Loc, 1))
+	subj, html, err := s.statementEmail(ctx, m, st, addr, 1)
 	if err != nil {
 		return store.Delivery{}, store.Bad("%v", err)
 	}
@@ -223,7 +259,11 @@ func (s *Service) waitDone(ctx context.Context, id int64) (store.Delivery, error
 func (s *Service) SaveTemplate(ctx context.Context, subject, body string) error {
 	st, addr := email.SampleStatement(s.St.Loc)
 	for _, skipped := range []int{0, 2} {
-		if _, _, err := s.renderEmail(subject, body, email.DefaultSubject, email.DefaultBody, email.StatementContext(st, addr, s.St.Loc, skipped)); err != nil {
+		data := email.StatementContext(st, addr, s.St.Loc, skipped)
+		if skipped > 0 { // both kinds of text have to work: with and without the payment code
+			data["payment"] = email.PaymentContext("Anna", "DE89 3704 0044 0532 0130 00", "Statement "+st.Number, nil)
+		}
+		if _, _, err := s.renderEmail(subject, body, email.DefaultSubject, email.DefaultBody, data); err != nil {
 			return store.Bad("%v", err)
 		}
 	}

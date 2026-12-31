@@ -66,7 +66,7 @@ func PDFName(st store.Statement) string { return "statement-" + st.Number + ".pd
 func (s *Service) pdfOf(ctx context.Context, d store.Delivery) ([]byte, string, error) {
 	if d.StatementID == nil {
 		st, _ := email.SampleStatement(s.St.Loc)
-		b, err := pdf.Render(pdf.Input{Statement: st, Currency: s.St.Currency(ctx), Loc: s.St.Loc, Chargers: []pdf.Charger{{Name: "Garage"}}})
+		b, err := pdf.Render(pdf.Input{Statement: st, Currency: s.St.Currency(ctx), Loc: s.St.Loc, Chargers: []pdf.Charger{{Name: "Garage"}}, Pay: s.PayBlock(ctx, st)})
 		return b, PDFName(st), err
 	}
 	st, err := s.St.GetStatement(ctx, *d.StatementID)

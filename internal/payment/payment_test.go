@@ -1,6 +1,8 @@
 package payment
 
 import (
+	"bytes"
+	"image/png"
 	"strconv"
 	"strings"
 	"testing"
@@ -128,3 +130,27 @@ func TestSVG(t *testing.T) {
 }
 
 func itoa(n int) string { return strconv.Itoa(n) }
+
+func TestPNGHasTheSameModules(t *testing.T) {
+	m, err := Matrix("BCD\n002")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := PNG(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	img, err := png.Decode(bytes.NewReader(b))
+	if err != nil || img.Bounds().Dx() != (len(m)+2*Quiet)*8 || img.Bounds().Dx() != img.Bounds().Dy() {
+		t.Fatal(err, img.Bounds())
+	}
+	for y := 0; y < img.Bounds().Dy(); y++ {
+		for x := 0; x < img.Bounds().Dx(); x++ {
+			mx, my := x/8-Quiet, y/8-Quiet
+			want := mx >= 0 && my >= 0 && mx < len(m) && my < len(m) && m[my][mx]
+			if r, _, _, _ := img.At(x, y).RGBA(); (r == 0) != want {
+				t.Fatalf("pixel %d,%d", x, y)
+			}
+		}
+	}
+}

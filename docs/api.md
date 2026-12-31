@@ -253,7 +253,7 @@ See [email.md](email.md) and [notifications.md](notifications.md).
 
 | | |
 |---|---|
-| `GET/PUT /email/settings` | Schedule (`enabled`, `day` 1–28, `time` `HH:MM`), `bcc` and `attach_pdf` (attach the statement as a PDF, default `false`) |
+| `GET/PUT /email/settings` | Schedule (`enabled`, `day` 1–28, `time` `HH:MM`), `bcc`, `attach_pdf` (attach the statement as a PDF, default `false`) and `payment_qr` (show the payment QR code in the email, default `false`) |
 | `GET /email/dry-run` | What the next scheduled run would send |
 | `GET/PUT /email/template`, `POST /email/template/reset` | Subject and body (Jinja2) |
 | `POST /email/preview`, `POST /email/test` | Render with sample data, send a test email |

@@ -1,8 +1,11 @@
 package email
 
 import (
+	"encoding/base64"
 	"fmt"
 	"time"
+
+	"github.com/mitsuhiko/minijinja/minijinja-go/v2/value"
 
 	"github.com/L480/plugkeeper/internal/store"
 )
@@ -39,6 +42,20 @@ const DefaultBody = `<div style="font-family:-apple-system,'Segoe UI',Roboto,Ari
 </tr></tfoot>
 </table>
 {% if skipped_sessions %}<p style="font-size:13px;opacity:.75">{{ skipped_sessions }} earlier session{{ "s" if skipped_sessions != 1 else "" }} up to {{ statement.period_end }} {{ "are" if skipped_sessions != 1 else "is" }} not included yet (waiting for a check or a price) and will show up on a later statement.</p>{% endif %}
+</div>
+`
+
+// PaymentBlock goes below the text when the payment code is switched on and the text does not place it itself.
+const PaymentBlock = `<div style="font-family:-apple-system,'Segoe UI',Roboto,Arial,sans-serif;font-size:15px;line-height:1.45;max-width:640px;margin-top:24px">
+<p style="margin:0 0 8px"><strong>Pay by bank transfer</strong></p>
+<table cellpadding="0" cellspacing="0" style="border-collapse:collapse;font-size:14px">
+<tr><td style="padding:3px 12px 3px 0;opacity:.7">Account holder</td><td>{{ payment.holder }}</td></tr>
+<tr><td style="padding:3px 12px 3px 0;opacity:.7">IBAN</td><td>{{ payment.iban }}</td></tr>
+<tr><td style="padding:3px 12px 3px 0;opacity:.7">Reference</td><td>{{ payment.reference }}</td></tr>
+<tr><td style="padding:3px 12px 3px 0;opacity:.7">Amount</td><td>{{ statement.total|money }}</td></tr>
+</table>
+<p style="margin:12px 0 4px"><img src="{{ payment.qr }}" width="200" height="200" alt="QR code for the bank transfer" style="display:block"></p>
+<p style="margin:0;font-size:13px;opacity:.75">Scan the code with your banking app to pre-fill the transfer details.</p>
 </div>
 `
 
@@ -91,9 +108,14 @@ func StatementContext(st store.Statement, email string, loc *time.Location, skip
 		"person": map[string]any{"name": st.PersonName, "email": email},
 		"statement": map[string]any{"number": st.Number, "created_at": st.CreatedAt.Format(time.RFC3339), "total": st.TotalCents, "energy_kwh": float64(st.TotalWh) / 1000,
 			"session_count": st.Count, "period_start": start, "period_end": st.PeriodEnd, "paid": st.PaidAt != nil, "period": period(first, last, end, loc)},
-		"sessions": rows, "skipped_sessions": skipped,
+		"sessions": rows, "skipped_sessions": skipped, "payment": nil,
 		"month": end.Format("January 2006"), "month_iso": end.Format("2006-01"),
 	}
+}
+
+// PaymentContext is what a text gets as payment; the image is part of the text and becomes an inline part of the message when it is sent.
+func PaymentContext(holder, iban, reference string, png []byte) map[string]any {
+	return map[string]any{"holder": holder, "iban": iban, "reference": reference, "qr": value.FromSafeString("data:image/png;base64," + base64.StdEncoding.EncodeToString(png))}
 }
 
 // period names the months the sessions are in: "February 2026", "January – February 2026" or across years in full.

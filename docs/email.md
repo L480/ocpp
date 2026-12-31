@@ -40,7 +40,7 @@ Errors are shown with their line number, and a template that does not render can
 ```
 
 Variables: `person.name`, `person.email`, `statement.{number,total,energy_kwh,session_count,period,period_start,period_end,created_at,paid}`,
-`month`, `month_iso`, `skipped_sessions`, `currency.{code,unit}` (`EUR`, `ct/kWh`), and `sessions` with `date`, `start`, `end`, `duration`, `energy_kwh`, `price_ct` (the average with a [dynamic price](api.md#dynamic-prices)), `amount`, `card`, `charge_point`.
+`month`, `month_iso`, `skipped_sessions`, `payment` ([only with a QR code](#payment-qr-code)), `currency.{code,unit}` (`EUR`, `ct/kWh`), and `sessions` with `date`, `start`, `end`, `duration`, `energy_kwh`, `price_ct` (the average with a [dynamic price](api.md#dynamic-prices)), `amount`, `card`, `charge_point`.
 `statement.period` names the months the sessions are in (`February 2026`, `January – February 2026`); `month` is only the month of the period end.
 The default text says a paid statement is paid and shows no amount due. If payment changes between rendering and queueing an email or saving a retry, the worker renders it again before sending. An email that is still waiting (queued, failed or unknown) is rendered again when it is sent or retried after the statement was marked paid or unpaid; one that is being sent right now may go out as it is. Sessions left out are described as earlier sessions up to the cut-off date.
 Money is in **cents** (`6.33 €` = `633`), use the `money` filter, it follows the currency under *Settings → Prices*. Filters: `money`, `kwh`, `date`, `datetime`, `tojson`.
@@ -59,8 +59,19 @@ Check the delivery log under *Billing → Sent emails*, then *Retry* or *Dismiss
 The PDF is generated when the email is sent, so retries show the current payment status. If that fails, the delivery log shows the reason and the email is not sent.
 The log shows *with PDF*. The same PDF is under *Download PDF* on a statement.
 
-An open statement in euros also shows a QR code for the bank transfer (EPC standard, used by most banking apps in the euro area) when *Settings → Prices → Payment* has an account holder and an IBAN.
+## Payment QR code
+
+An open statement in euros has a QR code for the bank transfer (EPC standard, used by most banking apps in the euro area) when *Settings → Prices → Payment* has an account holder and an IBAN.
 The code holds the amount and the reference *Statement 2026-001*. There is no QR code on paid or cancelled statements, on statements in other currencies or if there is no amount due.
+
+The statement page and the PDF always show it. *Show a payment QR code in the email* in the schedule card also puts it into the email itself, below the text and together with the bank details. It works with and without the PDF.
+To place it elsewhere in your own email text, use `payment`:
+
+```
+{% if payment %}{{ payment.holder }}, {{ payment.iban }}, {{ payment.reference }} <img src="{{ payment.qr }}" width="200" height="200">{% endif %}
+```
+
+The preview and the test email use fictional sessions but your real bank details, so you can check the code with your banking app.
 
 ## BCC
 

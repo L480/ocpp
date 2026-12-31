@@ -7,6 +7,7 @@ import (
 	"mime"
 	"mime/multipart"
 	"net/mail"
+	"net/textproto"
 	"strings"
 	"testing"
 	"time"
@@ -100,5 +101,75 @@ func TestAttachmentNameCannotInjectHeaders(t *testing.T) {
 	raw, _ := attachCfg().Build(Message{To: "anna@example.org", Subject: "x", HTML: "x", Text: "x", Attachments: []Attachment{{Name: "a\"\r\nBcc: evil@example.org.pdf", Type: "application/pdf", Data: []byte("x")}}}, time.Now())
 	if strings.Contains(string(raw), "\r\nBcc:") {
 		t.Fatalf("%s", raw)
+	}
+}
+
+// leaves lists the parts of a message in order, "a>b" for nested ones, and returns the bodies.
+func leaves(t *testing.T, ctype string, r io.Reader) (kinds []string, bodies []string, heads []textproto.MIMEHeader) {
+	t.Helper()
+	mt, params, err := mime.ParseMediaType(ctype)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(mt, "multipart/") {
+		t.Fatal(mt)
+	}
+	mp := multipart.NewReader(r, params["boundary"])
+	for {
+		p, err := mp.NextPart()
+		if err == io.EOF {
+			return
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		if ct := p.Header.Get("Content-Type"); strings.HasPrefix(ct, "multipart/") {
+			k, b, h := leaves(t, ct, p)
+			for _, x := range k {
+				kinds = append(kinds, strings.TrimPrefix(strings.SplitN(ct, ";", 2)[0], "multipart/")+">"+x)
+			}
+			bodies, heads = append(bodies, b...), append(heads, h...)
+			continue
+		}
+		b, _ := io.ReadAll(p)
+		kinds, bodies, heads = append(kinds, strings.SplitN(p.Header.Get("Content-Type"), ";", 2)[0]), append(bodies, string(b)), append(heads, p.Header)
+	}
+}
+
+func TestImagesOfTheTextBecomeInlineParts(t *testing.T) {
+	img := bytes.Repeat([]byte{0, 255, 7}, 200)
+	src := `<img src="data:image/png;base64,` + base64.StdEncoding.EncodeToString(img) + `">`
+	m := Message{To: "anna@example.org", Subject: "x", HTML: "<p>Hello</p>" + src + src, Text: "Hello", ID: "abc"}
+	raw, err := attachCfg().Build(m, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	msg, _ := mail.ReadMessage(bytes.NewReader(raw))
+	if ct := msg.Header.Get("Content-Type"); !strings.HasPrefix(ct, "multipart/alternative") {
+		t.Fatal(ct)
+	}
+	kinds, bodies, heads := leaves(t, msg.Header.Get("Content-Type"), msg.Body)
+	if got := strings.Join(kinds, " "); got != "text/plain related>text/html related>image/png related>image/png" {
+		t.Fatal(got)
+	}
+	if want := `<p>Hello</p><img src="cid:image1.abc@example.org"><img src="cid:image2.abc@example.org">`; bodies[1] != want {
+		t.Fatalf("%q", bodies[1])
+	}
+	if heads[2].Get("Content-ID") != "<image1.abc@example.org>" || !strings.HasPrefix(heads[2].Get("Content-Disposition"), "inline;") {
+		t.Fatalf("%v", heads[2])
+	}
+	if got, err := base64.StdEncoding.DecodeString(strings.ReplaceAll(bodies[2], "\r\n", "")); err != nil || !bytes.Equal(got, img) {
+		t.Fatal("the image changed", err)
+	}
+	// together with an attachment
+	m.Attachments = []Attachment{{Name: "a.pdf", Type: "application/pdf", Data: []byte("x")}}
+	raw, _ = attachCfg().Build(m, time.Now())
+	msg, _ = mail.ReadMessage(bytes.NewReader(raw))
+	kinds, _, heads = leaves(t, msg.Header.Get("Content-Type"), msg.Body)
+	if got := strings.Join(kinds, " "); got != "alternative>text/plain alternative>related>text/html alternative>related>image/png alternative>related>image/png application/pdf" {
+		t.Fatal(got)
+	}
+	if d := heads[4].Get("Content-Disposition"); !strings.HasPrefix(d, "attachment;") {
+		t.Fatal(d)
 	}
 }

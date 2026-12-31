@@ -2,8 +2,12 @@
 package payment
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
+	"image"
+	"image/color"
+	"image/png"
 	"regexp"
 	"strings"
 	"unicode/utf8"
@@ -124,6 +128,26 @@ func Matrix(text string) ([][]bool, error) {
 		}
 	}
 	return m, nil
+}
+
+// PNG draws the code black on white with its quiet zone, 8 pixels per module: email programs show no SVG.
+func PNG(m [][]bool) ([]byte, error) {
+	const px = 8
+	n := (len(m) + 2*Quiet) * px
+	img := image.NewPaletted(image.Rect(0, 0, n, n), color.Palette{color.White, color.Black})
+	for y, row := range m {
+		for x, dark := range row {
+			if !dark {
+				continue
+			}
+			for i := 0; i < px*px; i++ {
+				img.SetColorIndex((x+Quiet)*px+i%px, (y+Quiet)*px+i/px, 1)
+			}
+		}
+	}
+	var b bytes.Buffer
+	err := png.Encode(&b, img)
+	return b.Bytes(), err
 }
 
 // Quiet is the empty border around the code, in modules.

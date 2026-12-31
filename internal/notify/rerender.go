@@ -35,7 +35,7 @@ func (s *Service) render(ctx context.Context, d *store.Delivery) error {
 		if p, err := s.St.PreviewStatement(ctx, st.PersonID, st.PeriodEnd); err == nil {
 			st.Skipped = p.ExcludedReview + p.ExcludedNoPrice
 		}
-		x := s.statementDelivery(s.emailSettings(ctx), st, d.Recipient, d.Trigger)
+		x := s.statementDelivery(ctx, s.emailSettings(ctx), st, d.Recipient, d.Trigger)
 		if x.State == "failed" {
 			return errf("%s", x.LastError)
 		}

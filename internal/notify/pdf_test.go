@@ -49,7 +49,7 @@ func (e *env) lastMessage() (top string, pdf []byte, name string) {
 
 func (e *env) attach(on bool) {
 	e.t.Helper()
-	if err := e.svc.SaveEmailSettings(bg, nil, nil, &on); err != nil {
+	if err := e.svc.SaveEmailSettings(bg, EmailPatch{AttachPDF: &on}); err != nil {
 		e.t.Fatal(err)
 	}
 }
@@ -246,5 +246,101 @@ func TestPDFNamesTheChargerThatMeasured(t *testing.T) {
 	l, err := e.svc.chargersOf(bg, st)
 	if err != nil || len(l) != 1 || l[0].Name != was || l[0].Serial != "OLD1" {
 		t.Fatalf("%+v %v", l, err)
+	}
+}
+
+func (e *env) paymentQR(on, details bool) {
+	e.t.Helper()
+	e.must(e.svc.SaveEmailSettings(bg, EmailPatch{PaymentQR: &on}))
+	if details {
+		_, err := e.st.SetPayment(bg, store.Payment{Name: "Anna & Ben Beispiel", IBAN: "DE89370400440532013000"})
+		e.must(err)
+	}
+}
+
+const qrImage = `<img src="data:image/png;base64,`
+
+func TestPaymentQRInTheEmail(t *testing.T) {
+	e := newEnv(t)
+	st, _ := e.openStatement()
+	send := func() store.Delivery {
+		t.Helper()
+		d, err := e.svc.EmailStatement(bg, st.ID)
+		e.must(err)
+		return d
+	}
+	if e.paymentQR(true, false); strings.Contains(send().Body, "Pay by bank transfer") {
+		t.Fatal("a code without bank details")
+	}
+	if e.paymentQR(false, true); strings.Contains(send().Body, "Pay by bank transfer") {
+		t.Fatal("a code although it is switched off")
+	}
+	e.paymentQR(true, false)
+	d := send()
+	for _, want := range []string{"Pay by bank transfer", "Anna &amp; Ben Beispiel", "DE89 3704 0044 0532 0130 00", "Statement " + st.Number, "3.00 €", qrImage} {
+		if !strings.Contains(d.Body, want) {
+			t.Errorf("no %s in the email", want)
+		}
+	}
+	if d.AttachPDF {
+		t.Error("the two switches depend on each other")
+	}
+	e.svc.Work()
+	l := e.smt.Messages()
+	if raw := l[len(l)-1].Data; !strings.Contains(raw, "multipart/related") || !strings.Contains(raw, "Content-ID: <image1.") && !strings.Contains(raw, "Content-Id: <image1.") || strings.Contains(raw, "multipart/mixed") {
+		t.Fatalf("%.1500s", raw)
+	}
+	// a paid statement has nothing to pay
+	e.must(e.st.SetPaid(bg, st.ID, true))
+	if strings.Contains(send().Body, "Pay by bank transfer") {
+		t.Fatal("a code on a paid statement")
+	}
+}
+
+func TestPaymentQRInAnOwnText(t *testing.T) {
+	e := newEnv(t)
+	st, _ := e.openStatement()
+	e.paymentQR(true, true)
+	body := func(text string) string {
+		t.Helper()
+		e.must(e.svc.SaveTemplate(bg, "x", text))
+		d, err := e.svc.EmailStatement(bg, st.ID)
+		e.must(err)
+		return d.Body
+	}
+	if b := body("<p>Thanks for your payment.</p>"); !strings.HasPrefix(b, "<p>Thanks for your payment.</p>") || strings.Count(b, qrImage) != 1 {
+		t.Fatalf("not below a text without it: %.300s", b)
+	}
+	if b := body(`{% if payment %}<img src="{{ payment.qr }}">{% endif %}<p>End</p>`); strings.Count(b, qrImage) != 1 || !strings.HasSuffix(b, "<p>End</p>") || strings.Contains(b, "Pay by bank transfer") {
+		t.Fatalf("not where the text wants it: %.300s", b)
+	}
+	if err := e.svc.SaveTemplate(bg, "x", "{{ payment.holder }}"); err == nil {
+		t.Fatal("saved a text that fails without a code")
+	}
+	if err := e.svc.SaveTemplate(bg, "x", "{% if payment %}{{ payment.name }}{% endif %}"); err == nil {
+		t.Fatal("saved a text that fails with a code")
+	}
+}
+
+func TestPaymentQRInScheduledAndTestEmailsAndThePreview(t *testing.T) {
+	e := newEnv(t)
+	e.price()
+	anna := e.person("Anna", "anna@example.org", true)
+	e.charge(anna, local(2026, 11, 5, 18, 0), 10000)
+	e.paymentQR(true, true)
+	e.must(e.svc.runMonth(bg, local(2026, 12, 1, 8, 0), e.svc.emailSettings(bg)))
+	l, err := e.st.ListDeliveries(bg, store.DeliveryFilter{})
+	if err != nil || len(l) != 1 {
+		t.Fatalf("%d %v", len(l), err)
+	}
+	if d, _ := e.st.GetDelivery(bg, l[0].ID); d.Trigger != "scheduled" || !strings.Contains(d.Body, qrImage) {
+		t.Fatalf("%s: no code", d.Trigger)
+	}
+	if d, err := e.svc.SendTest(bg, "anna@example.org", nil, nil); err != nil || !strings.Contains(d.Body, qrImage) {
+		t.Fatal("no code in the test email", err)
+	}
+	p := e.svc.PreviewTemplate(bg, "statement", "", "", 0, "")
+	if h, _ := e.svc.PreviewHTML(p.Token); !strings.Contains(h, qrImage) || !strings.Contains(p.Text, "DE89 3704 0044 0532 0130 00") {
+		t.Fatalf("no code in the preview: %s", p.Text)
 	}
 }
