@@ -216,3 +216,7 @@ See [email.md](email.md) and [notifications.md](notifications.md).
 ## Health and metrics
 
 `GET /healthz` (`ok`, or 503 when the database is unreachable) and `GET /metrics`, see [metrics.md](metrics.md). Both are also on the UI port only, never on the charger port.
+
+## Version
+
+`GET /api/v1/meta` has the running `version`, the time zone `tz`, the `ocpp_port`, the `currency` and `update`: `null`, or `{"version": "0.10.0", "url": "https://github.com/L480/plugkeeper/releases/tag/v0.10.0"}` when GitHub has a newer release. The backend asks `api.github.com` once at start and then every 24 hours, only for release builds, and never with data about your installation. Set `UPDATE_CHECK=false` to turn it off.

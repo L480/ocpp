@@ -20,6 +20,7 @@ import (
 	"github.com/L480/plugkeeper/internal/notify"
 	"github.com/L480/plugkeeper/internal/ocpp"
 	"github.com/L480/plugkeeper/internal/store"
+	"github.com/L480/plugkeeper/internal/update"
 )
 
 //go:embed web
@@ -98,12 +99,19 @@ func main() {
 	st.CheckList()
 	nt := notify.New(st, smtp, oc.Online)
 	_, port, _ := net.SplitHostPort(ocppAddr)
-	web := &api.Server{St: st, WB: oc, Version: version, OCPPPort: port, Static: static, AllowedHosts: splitList(os.Getenv("ALLOWED_HOSTS")), Notify: nt}
+	var upd *update.Checker
+	if os.Getenv("UPDATE_CHECK") != "false" {
+		upd = update.New(version)
+	}
+	web := &api.Server{St: st, WB: oc, Version: version, Update: upd, OCPPPort: port, Static: static, AllowedHosts: splitList(os.Getenv("ALLOWED_HOSTS")), Notify: nt}
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 	defer stop()
 	go oc.Maintain(ctx, logDays)
 	go nt.Run(ctx, logDays)
+	if upd != nil {
+		go upd.Run(ctx)
+	}
 
 	servers := []*http.Server{
 		{Addr: httpAddr, Handler: web.Handler(), ReadHeaderTimeout: 10 * time.Second, WriteTimeout: time.Minute},

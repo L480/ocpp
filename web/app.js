@@ -25,10 +25,21 @@ function parse() {
   return { name: parts[0] || '', rest: parts.slice(1), query: new URLSearchParams(q || '') };
 }
 
+const REPO = 'https://github.com/L480/plugkeeper';
+const external = { target: '_blank', rel: 'noopener noreferrer' };
+
+function footer() {
+  const u = app.update;
+  return h('div', { class: 'foot', 'data-testid': 'foot' },
+    u ? h('a', { class: 'update', href: u.url, ...external, 'data-testid': 'update', text: `v${u.version} is available` }) : null,
+    h('p', { class: 'sub' }, 'v' + app.version + ' · ', h('a', { href: REPO, ...external, 'data-testid': 'repo-link', text: 'GitHub' })));
+}
+
 function drawNav(active) {
   const items = NAV.map(([k, t, i]) => ({ k, t, i }));
   $('#nav').replaceChildren(h('div', { class: 'navlist' }, items.map(({ k, t, i }) => h('a', { class: 'navitem' + (k === active ? ' active' : ''), 'aria-current': k === active ? 'page' : null, href: '#/' + k, 'data-testid': 'nav-' + (k || 'overview') }, icon(i, 20), t))),
-    h('p', { class: 'sub' }, 'v' + app.version));
+    footer());
+  $('#footm').replaceChildren(footer());
   $('#tabbar').replaceChildren(...items.map(({ k, t, i }) => h('a', { class: k === active ? 'active' : '', 'aria-current': k === active ? 'page' : null, href: '#/' + k, 'data-testid': 'tab-' + (k || 'overview') }, icon(i, 20), h('span', { text: t.replace(' & cards', '') }))));
 }
 
@@ -67,6 +78,7 @@ async function main() {
     const m = await get('/meta');
     app.tz = m.tz;
     app.version = m.version;
+    app.update = m.update;
     app.currency = m.currency;
     document.body.dataset.ocppPort = m.ocpp_port;
   } catch (e) { toast(e.message, 'err'); }

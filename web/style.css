@@ -200,7 +200,12 @@ body{font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
 #skip{position:fixed;top:8px;left:8px;z-index:99;background:var(--card);padding:8px;clip-path:inset(100%)}
 #skip:focus{clip-path:none}
 #nav{display:flex;flex-direction:column;justify-content:space-between;flex:1}
-#nav p{padding:12px}
+.foot{padding:12px;display:flex;flex-direction:column;gap:4px}
+.foot a{color:var(--muted)}
+.foot a.update{color:var(--primary);font-weight:600}
+#footm{margin-top:24px;text-align:center}
+#footm .foot{align-items:center}
+@media (min-width:900px){#footm{display:none}}
 .navitem.active::before{content:"";position:absolute;left:0;width:3px;height:24px;background:currentColor}
 #tabbar a.active{font-weight:600}
 #tabbar svg{width:32px;height:26px;padding:3px 6px;border-radius:16px}

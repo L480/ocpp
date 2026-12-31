@@ -1261,6 +1261,48 @@ def run(pw, kind, tag, vp):
             api("POST", "/charge-points/WB1/availability", {"type": "operative"})
             api("DELETE", f"/cards/{dig['id']}/link")
 
+    @step(f"{kind}: the footer links to the repository and offers a newer release, the link page shows neither")
+    def footer():
+        go("")
+        link = pg.locator("[data-testid=repo-link]:visible")
+        expect(link).to_have_count(1)
+        expect(link).to_have_text("GitHub")
+        expect(link).to_have_attribute("href", "https://github.com/L480/plugkeeper")
+        expect(link).to_have_attribute("target", "_blank")
+        expect(link).to_have_attribute("rel", "noopener noreferrer")
+        expect(pg.locator("[data-testid=update]")).to_have_count(0)
+        shot("footer")
+
+        def meta(route):
+            r = route.fetch()
+            d = r.json()
+            d["version"] = "0.9.0"
+            d["update"] = {"version": "0.10.0", "url": "https://github.com/L480/plugkeeper/releases/tag/v0.10.0"}
+            route.fulfill(response=r, json=d)
+        pg.route("**/api/v1/meta", meta)
+        try:
+            go("")
+            up = pg.locator("[data-testid=update]:visible")
+            expect(up).to_have_text("v0.10.0 is available")
+            expect(up).to_have_attribute("href", "https://github.com/L480/plugkeeper/releases/tag/v0.10.0")
+            expect(up).to_have_attribute("rel", "noopener noreferrer")
+            expect(pg.locator("[data-testid=repo-link]:visible").locator("xpath=..")).to_contain_text("v0.9.0 · GitHub")
+            shot("footer-update")
+        finally:
+            pg.unroute("**/api/v1/meta", meta)
+        dig = api("POST", "/cards/digital", {"person_id": [p for p in api("GET", "/people") if p["name"] == name][0]["id"], "label": f"Foot {tag}"})
+        tok = api("POST", f"/cards/{dig['id']}/link", {"charge_point": "WB1"})["token"]
+        o = pw.new_context(viewport=vp, locale="en-GB", timezone_id="Europe/Berlin").new_page()
+        try:
+            o.route("**/api/v1/meta", meta)
+            o.goto(f"{BASE}/charge/#{tok}")
+            expect(o.get_by_test_id("charge")).to_be_visible()
+            expect(o.locator("body")).not_to_contain_text("GitHub")
+            expect(o.locator("body")).not_to_contain_text("is available")
+        finally:
+            o.context.close()
+            api("DELETE", f"/cards/{dig['id']}/link")
+
     @step(f"{kind}: the charger page shows a usable server URL")
     def server_url():
         go("settings/charger")
@@ -1319,6 +1361,7 @@ def run(pw, kind, tag, vp):
     stop_after_link()
     charger_max()
     out_of_service()
+    footer()
     server_url()
     navigation()
     pages()

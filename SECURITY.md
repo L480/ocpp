@@ -19,6 +19,7 @@ or publish the port only on `127.0.0.1` / your LAN. The first request that gets 
   the only input is a small, strictly parsed JSON body (up to 1 KiB), sessions of other cards only show as *in use*, and commands to the charger are limited (one per 3 s, no new start within 30 s). The token is in the fragment of the address, which browsers never send,
   so it is in no access log, referrer or link preview; pages and answers say `noindex`. Whoever holds the link can use it: replace or remove it under *People & cards*. It ends by itself when the card changes hands or is archived.
   A reverse proxy may expose just `/charge/`; no route of the UI or API can be reached through it.
+* **One request a day goes to `api.github.com`** to look for a newer release (shown in the footer). It carries no data about your installation, not even the version. Set `UPDATE_CHECK: "false"` to turn it off; development builds never ask.
 * The **charger port** (`:8887`) speaks WebSocket only, with optional HTTP Basic (OCPP security profile 1) and no TLS. Keep it on your LAN, never forward it to the internet. Cards are only identified by number, which is not a secret.
 
 ## Built-in hardening

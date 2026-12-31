@@ -13,6 +13,8 @@ services:
       TZ: Europe/Berlin
       # host names with a dot must be listed, IP addresses and short names work without
       # ALLOWED_HOSTS: plugkeeper.example.org
+      # one request a day to api.github.com looks for a newer release, nothing about you is sent
+      # UPDATE_CHECK: "false"
       # SMTP_HOST: smtp.example.org
       # SMTP_PORT: "587"
       # SMTP_USERNAME: noreply@example.org
