@@ -27,7 +27,7 @@ const DefaultBody = `<div style="font-family:-apple-system,'Segoe UI',Roboto,Ari
 <tbody>
 {% for s in sessions %}<tr>
 <td style="padding:6px 8px 6px 0;border-bottom:1px solid #8884;white-space:nowrap">{{ s.date }}</td>
-<td style="padding:6px 8px;border-bottom:1px solid #8884;white-space:nowrap">{{ s.start }}–{{ s.end }}</td>
+<td style="padding:6px 8px;border-bottom:1px solid #8884">{{ s.start }} – {{ s.end }}</td>
 <td style="padding:6px 8px;border-bottom:1px solid #8884">{{ s.card }}</td>
 <td align="right" style="padding:6px 8px;border-bottom:1px solid #8884;white-space:nowrap">{{ s.energy_kwh|kwh }}</td>
 <td align="right" style="padding:6px 8px;border-bottom:1px solid #8884">{{ s.price_ct }}</td>
@@ -84,7 +84,11 @@ func StatementContext(st store.Statement, email string, loc *time.Location, skip
 		end := ""
 		var dur int64
 		if it.StoppedAt != nil {
-			end = it.StoppedAt.In(loc).Format("15:04")
+			e := it.StoppedAt.In(loc)
+			end = e.Format("15:04")
+			if e.Format(time.DateOnly) != s.Format(time.DateOnly) { // past midnight: also right in a text that only has the day of the start
+				end = e.Format("2006-01-02 15:04")
+			}
 			dur = int64(it.StoppedAt.Sub(it.StartedAt) / time.Second)
 		}
 		rows = append(rows, map[string]any{
@@ -105,7 +109,7 @@ func StatementContext(st store.Statement, email string, loc *time.Location, skip
 		start = first.In(loc).Format("2006-01-02")
 	}
 	return map[string]any{
-		"person": map[string]any{"name": st.PersonName, "email": email},
+		"person": map[string]any{"name": st.PersonName, "email": email, "details": st.Details},
 		"statement": map[string]any{"number": st.Number, "created_at": st.CreatedAt.Format(time.RFC3339), "total": st.TotalCents, "energy_kwh": float64(st.TotalWh) / 1000,
 			"session_count": st.Count, "period_start": start, "period_end": st.PeriodEnd, "paid": st.PaidAt != nil, "record_only": st.RecordOnly, "period": period(first, last, end, loc)},
 		"sessions": rows, "skipped_sessions": skipped, "payment": nil,
@@ -140,7 +144,7 @@ func SampleStatement(loc *time.Location) (store.Statement, string) {
 	e := t.Add(2 * time.Hour)
 	items := []store.StatementItem{
 		{SessionID: 1, StartedAt: t, StoppedAt: &e, EnergyWh: 18420, PriceE4: 3436, AmountCents: 633, CardLabel: "Blue fob", CPName: "Garage"},
-		{SessionID: 2, StartedAt: t.AddDate(0, 0, 9), StoppedAt: ptr(e.AddDate(0, 0, 9)), EnergyWh: 22050, PriceE4: 3436, AmountCents: 758, CardLabel: "Blue fob", CPName: "Garage"},
+		{SessionID: 2, StartedAt: t.AddDate(0, 0, 9).Add(5 * time.Hour), StoppedAt: ptr(e.AddDate(0, 0, 9).Add(10*time.Hour + 32*time.Minute)), EnergyWh: 22050, PriceE4: 3436, AmountCents: 758, CardLabel: "Blue fob", CPName: "Garage"},
 		{SessionID: 3, StartedAt: t.AddDate(0, 0, 20), StoppedAt: ptr(e.AddDate(0, 0, 20).Add(30 * time.Minute)), EnergyWh: 9100, PriceE4: 2890, AmountCents: 263, CardLabel: "Keyring", CPName: "Garage"},
 	}
 	return store.Statement{ID: 1, Number: "2026-001", PersonName: "Anna", PeriodEnd: "2026-11-30", CreatedAt: time.Date(2026, 12, 1, 8, 0, 0, 0, time.UTC),

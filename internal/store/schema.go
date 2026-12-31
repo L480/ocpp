@@ -6,7 +6,7 @@ import (
 )
 
 // schemaVersion lives in PRAGMA user_version. There are no migrations: a database of another version is refused.
-const schemaVersion = 8
+const schemaVersion = 9
 
 func createSchema(db *sql.DB) error {
 	var v int
@@ -40,6 +40,7 @@ CREATE TABLE people(
   email TEXT NOT NULL DEFAULT '',
   monthly_email INTEGER NOT NULL DEFAULT 0,
   record_only INTEGER NOT NULL DEFAULT 0, -- statements ask for no payment
+  statement_details TEXT NOT NULL DEFAULT '', -- printed below the name on new statements
   archived_at TEXT,
   created_at TEXT NOT NULL);
 CREATE TABLE cards(
@@ -109,6 +110,7 @@ CREATE TABLE statements(
   number TEXT NOT NULL UNIQUE,
   person_id INTEGER NOT NULL REFERENCES people(id),
   person_name TEXT NOT NULL,
+  person_details TEXT NOT NULL DEFAULT '',
   period_end TEXT NOT NULL,
   created_at TEXT NOT NULL,
   paid_at TEXT,

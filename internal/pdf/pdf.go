@@ -40,7 +40,7 @@ type Input struct {
 const (
 	left, right, top, bottom = 18.0, 18.0, 18.0, 20.0
 	pageW, pageH             = 210.0, 297.0
-	rowH                     = 6.0
+	rowH, headH              = 6.0, 9.0
 )
 
 var glyphs = cmap(regular)
@@ -125,9 +125,9 @@ func floorDiv(a, b int64) int64 {
 }
 
 type col struct {
-	head  string
-	w     float64
-	align string
+	head, unit string
+	w          float64
+	align      string
 }
 
 // Render draws the statement. The same input gives the same bytes: the dates in the file are the creation date of the statement.
@@ -176,49 +176,70 @@ func Render(in Input) ([]byte, error) {
 	p.CellFormat(0, 5, clean(st.Number), "", 1, "L", false, 0, "")
 	p.Ln(4)
 	day := func(t time.Time) string { return t.In(loc).Format("2006-01-02") }
+	minute := func(t time.Time) string { return t.In(loc).Format("2006-01-02 15:04") }
 	period := "up to " + st.PeriodEnd
 	if len(st.Items) > 0 {
 		period = day(st.Items[0].StartedAt) + " to " + st.PeriodEnd
 	}
 	// no payment status: it is only for whoever manages the payments
-	for _, kv := range [][2]string{{"Person", st.PersonName}, {"Period", period}, {"Created on", day(st.CreatedAt)}} {
+	facts := [][2]string{{"Person", st.PersonName}, {"Details", st.Details}, {"Period", period}, {"Created on", day(st.CreatedAt)}}
+	if st.Details == "" {
+		facts = append(facts[:1], facts[2:]...)
+	}
+	for _, kv := range facts {
 		p.SetFont("Fira", "", 10)
 		muted()
 		p.CellFormat(28, 5.5, kv[0], "", 0, "L", false, 0, "")
 		p.SetFont("Fira", "B", 10)
 		ink()
-		p.CellFormat(0, 5.5, clean(kv[1]), "", 1, "L", false, 0, "")
+		lines := strings.Split(kv[1], "\n")
+		for i := range lines {
+			lines[i] = clean(lines[i])
+		}
+		p.MultiCell(0, 5.5, strings.Join(lines, "\n"), "", "L", false)
 	}
 	p.Ln(5)
 
-	several := false
+	several, overnight := false, false
 	for _, it := range st.Items {
 		if it.CPName != st.Items[0].CPName {
 			several = true
 		}
+		if it.StoppedAt != nil && day(*it.StoppedAt) != day(it.StartedAt) {
+			overnight = true
+		}
 	}
-	cols := []col{{"Date", 18, "L"}, {"Time", 20, "L"}, {"Card", 0, "L"}, {"Start (kWh)", 19, "R"}, {"End (kWh)", 19, "R"}, {"Energy", 18, "R"}, {"Price", 25, "R"}, {"Amount", 18, "R"}}
+	cols := []col{{"Start", "", 26, "L"}, {"End", "", 26, "L"}, {"Card", "", 0, "L"}, {"Meter start", "kWh", 17, "R"}, {"Meter end", "kWh", 17, "R"}, {"Energy", "kWh", 13, "R"}, {"Price", in.Currency.Unit, 13, "R"}, {"Amount", "", 18, "R"}}
 	if several {
-		cols = append(cols[:3], append([]col{{"Charger", 0, "L"}}, cols[3:]...)...)
+		cols = append(cols[:3], append([]col{{"Charger", "", 0, "L"}}, cols[3:]...)...)
 	}
-	fixed, flex := 0.0, 0
+	// card and charger share the rest by the width of their longest name
+	rest, card, charger := pageW-left-right, 10.0, 10.0
 	for _, c := range cols {
-		fixed += c.w
-		if c.w == 0 {
-			flex++
-		}
+		rest -= c.w
 	}
-	for i := range cols {
-		if cols[i].w == 0 {
-			cols[i].w = (pageW - left - right - fixed) / float64(flex)
-		}
+	p.SetFont("Fira", "", 8.5)
+	for _, it := range st.Items {
+		card = max(card, p.GetStringWidth(clean(it.CardLabel)))
+		charger = max(charger, p.GetStringWidth(clean(it.CPName)))
+	}
+	cols[2].w = rest
+	if several {
+		card, charger = min(card, 60), min(charger, 60)
+		cols[2].w = rest * (card + 2) / (card + charger + 4)
+		cols[3].w = rest - cols[2].w
 	}
 	head := func() {
-		p.SetFont("Fira", "B", 8)
 		p.SetFillColor(237, 244, 247)
 		muted()
+		p.SetFont("Fira", "B", 8)
 		for _, c := range cols {
-			p.CellFormat(c.w, 6.5, c.head, "B", 0, c.align, true, 0, "")
+			p.CellFormat(c.w, 5, c.head, "", 0, c.align, true, 0, "")
+		}
+		p.Ln(-1)
+		p.SetFont("Fira", "", 7.5)
+		for _, c := range cols {
+			p.CellFormat(c.w, 4, clean(c.unit), "B", 0, c.align, true, 0, "")
 		}
 		p.Ln(-1)
 	}
@@ -244,15 +265,15 @@ func Render(in Input) ([]byte, error) {
 	head()
 	p.SetFont("Fira", "", 8.5)
 	for i, it := range st.Items {
-		if !room(rowH + 6.5 + 4*rowH) {
+		if !room(rowH + headH + 4*rowH) {
 			page()
 			head()
 		}
 		p.SetFont("Fira", "", 8.5)
 		ink()
-		end := ""
+		end := "–"
 		if it.StoppedAt != nil {
-			end = it.StoppedAt.In(loc).Format("15:04")
+			end = minute(*it.StoppedAt)
 		}
 		meter := func(v *int64) string {
 			if v == nil {
@@ -260,11 +281,11 @@ func Render(in Input) ([]byte, error) {
 			}
 			return kwh3(*v)
 		}
-		cells := []string{day(it.StartedAt), it.StartedAt.In(loc).Format("15:04") + " – " + end, it.CardLabel}
+		cells := []string{minute(it.StartedAt), end, it.CardLabel}
 		if several {
 			cells = append(cells, it.CPName)
 		}
-		cells = append(cells, meter(it.MeterStartWh), meter(it.MeterStopWh), kwh(it.EnergyWh)+" kWh", price(it.PriceE4)+" "+in.Currency.Unit, in.Currency.Format(it.AmountCents))
+		cells = append(cells, meter(it.MeterStartWh), meter(it.MeterStopWh), kwh(it.EnergyWh), price(it.PriceE4), in.Currency.Format(it.AmountCents))
 		if i%2 == 1 {
 			p.SetFillColor(247, 250, 251)
 		} else {
@@ -288,7 +309,7 @@ func Render(in Input) ([]byte, error) {
 		lead += c.w
 	}
 	p.CellFormat(lead, 8, "Total", "T", 0, "L", false, 0, "")
-	p.CellFormat(cols[n-3].w, 8, kwh(st.TotalWh)+" kWh", "T", 0, "R", false, 0, "")
+	p.CellFormat(cols[n-3].w, 8, kwh(st.TotalWh), "T", 0, "R", false, 0, "")
 	p.CellFormat(cols[n-2].w, 8, "", "T", 0, "R", false, 0, "")
 	p.CellFormat(cols[n-1].w, 8, in.Currency.Format(st.TotalCents), "T", 1, "R", false, 0, "")
 	p.Ln(6)
@@ -299,7 +320,10 @@ func Render(in Input) ([]byte, error) {
 
 	p.SetFont("Fira", "", 8.5)
 	muted()
-	p.MultiCell(0, 4.2, "Energy measured by the charger's built-in meter. Start and end are its readings.", "", "L", false)
+	if overnight {
+		p.MultiCell(0, 4.2, "A session that runs past midnight counts for the day it started.", "", "L", false)
+	}
+	p.MultiCell(0, 4.2, "Energy measured by the charger's built-in meter. Meter start and meter end are its readings.", "", "L", false)
 	for _, c := range in.Chargers {
 		var parts []string
 		for _, v := range []string{c.Vendor, c.Model} {

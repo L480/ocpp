@@ -1,5 +1,5 @@
 import { icon } from './icons.js';
-import { pagehead, tabs, back, tile, redraw, h, get, post, act, toast, confirmBox, field, inlineForm, chip, empty, kwh, money, perKwh, dt, download, app, F } from './lib.js';
+import { pagehead, tabs, back, tile, redraw, h, get, post, act, toast, confirmBox, field, inlineForm, chip, empty, kwh, money, perKwh, dt, span, download, app, F } from './lib.js';
 import { statementCSV, fileName } from './csv.mjs';
 
 export const statusChip = (s) => chip({ open: 'open', paid: 'paid', cancelled: 'cancelled' }[s] || s, { open: 'warn', paid: 'ok', cancelled: 'gray' }[s]);
@@ -11,8 +11,8 @@ export function lastDayOfPreviousMonth() {
 
 function linesTable(items, total) {
   return h('div', { class: 'scroll' }, h('table', { 'data-testid': 'lines' },
-    h('thead', {}, h('tr', {}, ['Start', 'Card', 'kWh', 'Price', 'Amount'].map((t, i) => h('th', { class: i > 1 ? 'r' : '', text: t })))),
-    h('tbody', {}, items.map((i) => h('tr', {}, h('td', { class: 'num', text: dt(i.started_at) }), h('td', {}, i.card_label, i.late_energy_wh ? h('div', { class: 'sub', 'data-testid': 'late', text: `${F.signedKwh(i.late_energy_wh)} kWh after billing` }) : null), h('td', { class: 'r num', text: F.kwh(i.energy_wh) }),
+    h('thead', {}, h('tr', {}, ['Time', 'Card', 'kWh', 'Price', 'Amount'].map((t, i) => h('th', { class: i > 1 ? 'r' : '', text: t })))),
+    h('tbody', {}, items.map((i) => h('tr', {}, h('td', { class: 'num' }, i.stopped_at ? span(dt(i.started_at), F.timeNear(i.stopped_at, i.started_at, app.tz)) : dt(i.started_at)), h('td', {}, i.card_label, i.late_energy_wh ? h('div', { class: 'sub', 'data-testid': 'late', text: `${F.signedKwh(i.late_energy_wh)} kWh after billing` }) : null), h('td', { class: 'r num', text: F.kwh(i.energy_wh) }),
       h('td', { class: 'r num', text: F.ct(i.price_e4) }), h('td', { class: 'r num', text: F.amount(i.amount_cents) }))),
     h('tr', { class: 'total' }, h('td', { text: 'Total' }), h('td'), h('td', { class: 'r num', text: F.kwh(total.wh) }), h('td'), h('td', { class: 'r num', text: F.amount(total.cents) })))));
 }
@@ -72,7 +72,8 @@ export async function detail(root, id) {
         } }) : null,
         s.status === 'open' ? h('button', { class: 'btn primary', 'data-testid': 'st-paid', text: 'Mark as paid', onclick: act_('paid', 'Marked as paid') }) : null,
         s.status === 'paid' ? h('button', { class: 'btn', 'data-testid': 'st-unpaid', text: 'Mark as unpaid', onclick: act_('unpaid', 'Marked as unpaid') }) : null),
-      statusChip(s.status), h('div', { class: 'sub' }, h('b', { text: s.person_name }), ` · Sessions up to ${s.period_end} · created ${dt(s.created_at)}`)),
+      statusChip(s.status), [h('div', { class: 'sub' }, h('b', { text: s.person_name }), ` · Sessions started up to ${s.period_end} · created ${dt(s.created_at)}`),
+        s.person_details ? h('div', { class: 'sub lines', 'data-testid': 'st-details', text: s.person_details }) : null]),
       h('div', { class: 'totals' }, tile('Amount', money(s.total_cents), null, 'st-total'), tile('Energy', kwh(s.total_wh)), tile('Sessions', s.count)),
       s.payment ? h('div', { class: 'card pay', 'data-testid': 'st-pay' }, h('h2', { text: 'Pay by bank transfer' }),
         h('div', { class: 'pay-body' },

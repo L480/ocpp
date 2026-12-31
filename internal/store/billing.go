@@ -32,6 +32,7 @@ type Statement struct {
 	Number      string          `json:"number"`
 	PersonID    int64           `json:"person_id"`
 	PersonName  string          `json:"person_name"`
+	Details     string          `json:"person_details"` // the name and these are the ones at billing time
 	PeriodEnd   string          `json:"period_end"`
 	CreatedAt   time.Time       `json:"created_at"`
 	PaidAt      *time.Time      `json:"paid_at"`
@@ -48,6 +49,7 @@ type Statement struct {
 type Preview struct {
 	PersonID        int64           `json:"person_id"`
 	PersonName      string          `json:"person_name"`
+	Details         string          `json:"-"`
 	PeriodEnd       string          `json:"period_end"`
 	Items           []StatementItem `json:"items"`
 	TotalWh         int64           `json:"total_wh"`
@@ -61,7 +63,7 @@ type Preview struct {
 func (s *Store) candidates(ctx context.Context, q dbq, person int64, end string) (Preview, error) {
 	var p Preview
 	p.PersonID, p.PeriodEnd, p.Items = person, end, []StatementItem{}
-	if err := q.QueryRowContext(ctx, `SELECT name FROM people WHERE id=?`, person).Scan(&p.PersonName); err != nil {
+	if err := q.QueryRowContext(ctx, `SELECT name,statement_details FROM people WHERE id=?`, person).Scan(&p.PersonName, &p.Details); err != nil {
 		return p, Bad("Unknown person")
 	}
 	d, err := time.ParseInLocation("2006-01-02", end, s.Loc)
@@ -112,8 +114,8 @@ func (s *Store) prepare(ctx context.Context, tx *sql.Tx, person int64, end strin
 		return x, err
 	}
 	x.number = fmt.Sprintf("%d-%03d", year, next)
-	r, err := tx.ExecContext(ctx, `INSERT INTO statements(number,person_id,person_name,period_end,created_at,total_wh,total_cents,item_count) VALUES(?,?,?,?,?,0,0,0)`,
-		x.number, person, p.PersonName, end, ts(x.now))
+	r, err := tx.ExecContext(ctx, `INSERT INTO statements(number,person_id,person_name,person_details,period_end,created_at,total_wh,total_cents,item_count) VALUES(?,?,?,?,?,?,0,0,0)`,
+		x.number, person, p.PersonName, p.Details, end, ts(x.now))
 	if err != nil {
 		return x, err
 	}
@@ -225,7 +227,7 @@ func (s *Store) CreateStatementWith(ctx context.Context, person int64, end, hash
 			if err := tx.QueryRowContext(ctx, `SELECT `+recordOnly+` FROM statements WHERE id=?`, id).Scan(&rec); err != nil {
 				return err
 			}
-			return after(tx, Statement{ID: id, Number: x.number, PersonID: person, PersonName: p.PersonName, PeriodEnd: end, CreatedAt: x.now, Status: "open",
+			return after(tx, Statement{ID: id, Number: x.number, PersonID: person, PersonName: p.PersonName, Details: p.Details, PeriodEnd: end, CreatedAt: x.now, Status: "open",
 				TotalWh: p.TotalWh, TotalCents: p.TotalCents, Count: len(p.Items), RecordOnly: rec, Items: p.Items, Skipped: p.ExcludedReview + p.ExcludedNoPrice})
 		}
 		return nil
@@ -237,13 +239,13 @@ func (s *Store) CreateStatementWith(ctx context.Context, person int64, end, hash
 }
 
 const recordOnly = `COALESCE((SELECT record_only FROM people WHERE people.id=statements.person_id),0)`
-const stmtCols = `id,number,person_id,person_name,period_end,created_at,paid_at,cancelled_at,total_wh,total_cents,item_count,` + recordOnly
+const stmtCols = `id,number,person_id,person_name,person_details,period_end,created_at,paid_at,cancelled_at,total_wh,total_cents,item_count,` + recordOnly
 
 func scanStatement(r interface{ Scan(...any) error }) (Statement, error) {
 	var x Statement
 	var cr string
 	var paid, canc sql.NullString
-	err := r.Scan(&x.ID, &x.Number, &x.PersonID, &x.PersonName, &x.PeriodEnd, &cr, &paid, &canc, &x.TotalWh, &x.TotalCents, &x.Count, &x.RecordOnly)
+	err := r.Scan(&x.ID, &x.Number, &x.PersonID, &x.PersonName, &x.Details, &x.PeriodEnd, &cr, &paid, &canc, &x.TotalWh, &x.TotalCents, &x.Count, &x.RecordOnly)
 	x.CreatedAt, x.PaidAt, x.CancelledAt = pt(cr), ptp(paid), ptp(canc)
 	switch {
 	case x.CancelledAt != nil:

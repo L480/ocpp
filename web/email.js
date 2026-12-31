@@ -7,12 +7,13 @@ export const stateChip = (s) => chip({ sent: 'sent', pending: 'waiting', sending
 
 export const VARS_STATEMENT = [
   ['person.name, person.email', 'Who is billed'],
+  ['person.details', 'Details on statements, as entered for this person'],
   ['statement.number, statement.total, statement.energy_kwh', 'Number, total in cents, energy'],
   ['statement.session_count, statement.period_start, statement.period_end', 'Number of sessions, start and end of the period'],
   ['statement.period, statement.paid, statement.created_at', 'Months of the sessions, e.g. "January – February 2026"; true once it is paid; creation time'],
   ['statement.record_only', 'True if the statements of this person are for the record only'],
   ['month, month_iso', 'Month of the period end, e.g. "November 2026" and "2026-11"'],
-  ['sessions', 'List: date, start, end, duration, energy_kwh, price_ct, amount (cents), card, charge_point'],
+  ['sessions', 'List: date, start, end (with the date if it is another day), duration, energy_kwh, price_ct, amount (cents), card, charge_point'],
   ['skipped_sessions', 'Sessions not included yet (review or no price)'],
   ['payment', 'Bank transfer (none without a payment QR code): holder, iban, reference and qr, the address of the image'],
   ['currency.code, currency.unit', 'e.g. EUR and ct/kWh, as chosen under Settings → Prices'],

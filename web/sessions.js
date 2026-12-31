@@ -1,5 +1,5 @@
 import { icon } from './icons.js';
-import { pagehead, tile, back, monthName, redraw, ui, h, get, post, patch, act, confirmBox, toast, field, chip, empty, kwh, money, perKwh, dt, qs, allSessions, download, app, F } from './lib.js';
+import { pagehead, tile, back, monthName, redraw, ui, h, get, post, patch, act, confirmBox, toast, field, chip, empty, kwh, money, perKwh, dt, span, qs, allSessions, download, app, F } from './lib.js';
 import { sessionsCSV, fileName } from './csv.mjs';
 import { powerChart } from './chart.js';
 
@@ -159,7 +159,7 @@ export async function detail(root, id) {
       h('div', { class: 'tiles four' },
         tile('Energy', kwh(x.energy_wh), x.energy_wh && charging ? `avg ${(x.energy_wh * 3.6 / charging).toFixed(1)} kW` : null, 'd-energy'),
         tile('Amount', x.amount_cents != null ? money(x.amount_cents) : '–', x.billed ? 'billed' : x.ignored ? 'not billed' : 'not billed yet', 'd-amount'),
-        tile('Duration', F.duration(x.duration_s) + ' h', [x.stopped_at ? `${dt(x.started_at).slice(11)} – ${dt(x.stopped_at).slice(11)}` : 'since ' + dt(x.started_at).slice(11),
+        tile('Duration', F.duration(x.duration_s) + ' h', [x.stopped_at ? h('div', { 'data-testid': 'd-span' }, span(F.timeNear(x.started_at, x.stopped_at, app.tz), F.timeNear(x.stopped_at, x.started_at, app.tz))) : 'since ' + F.timeNear(x.started_at, new Date().toISOString(), app.tz),
           charging < x.duration_s ? h('div', { 'data-testid': 'd-charging', text: `${F.duration(charging)} h charging` }) : null]),
         tile('Price', x.price_e4 != null ? perKwh(x.price_e4) : 'none set',
           x.price_e4 != null ? F.priceSource[x.price_source] || x.price_source : null, 'd-price')),

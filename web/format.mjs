@@ -40,6 +40,12 @@ export function datetime(iso, tz) {
   return `${p.year}-${p.month}-${p.day} ${p.hour}:${p.minute}`;
 }
 
+// 14:05, with the date in front unless ref is on the same day: the end of a session next to its start, or a time compared to now
+export function timeNear(iso, ref, tz) {
+  const t = datetime(iso, tz);
+  return t.slice(0, 10) === dateOnly(ref, tz) ? t.slice(11) : t;
+}
+
 export const dateOnly = (iso, tz) => datetime(iso, tz).slice(0, 10);
 
 // a card is valid until the end of this day: the stored instant is the exclusive start of the next one

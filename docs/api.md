@@ -2,7 +2,7 @@
 
 JSON over HTTP under `/api/v1`. The API has no authentication of its own, so put it behind your reverse proxy (see [SECURITY.md](../SECURITY.md)).
 Everything the UI can do is available here. Errors are `{"error": "message"}` with a 4xx/5xx status. Times are RFC 3339 in UTC;
-`from`/`to` accept a date (`2026-11-01`, interpreted in the configured time zone, `to` includes the whole day) or an RFC 3339 time.
+`from`/`to` accept a date (`2026-11-01`, interpreted in the configured time zone, `to` includes the whole day) or an RFC 3339 time. A session belongs to the day it started, also in statements and monthly totals.
 
 ## All sessions of a card in a period
 
@@ -51,7 +51,7 @@ A session without a price has `amount_cents: null`. A fixed price is the one val
 
 | | |
 |---|---|
-| `GET /people`, `POST /people` | `{name, note, email, monthly_email, monthly_limit_wh, record_only}`; with `record_only`, statements have no bank details, QR code or payment status, for example as proof for an employer |
+| `GET /people`, `POST /people` | `{name, note, email, monthly_email, monthly_limit_wh, record_only, statement_details}`; with `record_only`, statements have no bank details, QR code or payment status, for example as proof for an employer; `statement_details` (up to 300 characters and 5 lines) is shown below the name on new statements |
 | `PATCH /people/{id}` | Same fields plus `active`, `archived`. Archiving answers 409 while the person has unbilled or running sessions |
 | `DELETE /people/{id}` | Only for a person without any session or statement (`deletable` in `GET /people`), otherwise 409. Their cards, prices and the start hooks and charging links that use the cards go too |
 | `GET /cards`, `POST /cards` | `{uid, label, person_id, valid_until, assign_earlier}`; `valid_until` as a date (`2026-01-31`) is valid through that whole local day, stored as the next local midnight; `assign_earlier` also gives the person the earlier unassigned sessions of this card |
@@ -110,9 +110,9 @@ Tibber's `total` covers energy and taxes. If it doesn't include your grid fees, 
 
 | | |
 |---|---|
-| `GET /statements`, `GET /statements/{id}` | List, or one statement with its frozen lines |
+| `GET /statements`, `GET /statements/{id}` | List, or one statement with its frozen lines. `person_name` and `person_details` are the ones from when it was created |
 | `POST /statements/preview` | `{person_id, end_date}`: what `POST /statements` would take right now: it runs the same code and rolls it back. The `hash` covers the lines that are taken; `excluded_review` counts those left out |
-| `POST /statements` | Same body: bills all unbilled sessions up to and including `end_date` |
+| `POST /statements` | Same body: bills all unbilled sessions that started up to and including `end_date`, even if they ended the next day |
 | `POST /statements/{id}/paid`, `/unpaid`, `/cancel` | Cancelling frees the sessions again |
 | `POST /statements/{id}/email` | Queue the statement email to the person |
 | `GET /statements/{id}/pdf` | The statement as a PDF (A4, `application/pdf`, shown inline). It includes a QR code for the bank transfer if `payment-qr` has one |
