@@ -1230,6 +1230,10 @@ def run(pw, kind, tag, vp):
             sel.select_option("20000")
             o.wait_for_timeout(6000)  # the choice survives the refresh of the page
             expect(sel).to_have_value("20000")
+            sel.focus()  # opened and closed without a change: the page goes on refreshing
+            o.wait_for_timeout(6000)
+            with o.expect_request("**/charge/status**", timeout=6000):
+                sel.blur()
             oshot("stop-after")
             sw = o.evaluate("document.documentElement.scrollWidth")
             assert sw <= vp["width"], f"link page: scrollWidth {sw} > {vp['width']}"

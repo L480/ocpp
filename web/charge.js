@@ -10,7 +10,7 @@ const REFUSED = {
 };
 const SLACK = 10e3; // for the messages on their way
 
-let token, state, waiting = null, timer, dead = false, picked = null, pickedStop = null; // picked, pickedStop: the current and the energy to stop at for the next start
+let token, state, waiting = null, timer, polls = 0, dead = false, picked = null, pickedStop = null; // picked, pickedStop: the current and the energy to stop at for the next start
 
 class Invalid extends Error {}
 
@@ -66,14 +66,15 @@ function draw(lost) {
 async function poll() {
   clearTimeout(timer);
   if (dead || document.visibilityState !== 'visible') return;
-  const t = ui.begin();
+  const t = ui.begin(), n = ++polls;
+  const later = () => { if (n === polls && !dead) timer = setTimeout(poll, 2000); }; // a list is open: keep trying, unless a newer poll does
   let lost = false;
   try {
     const r = await call('GET', 'status' + (picked != null && !state?.session ? '?max_current=' + picked : '')); // the price list follows the current that is picked
-    if (!ui.ok(t)) return;
+    if (!ui.ok(t)) return later();
     if (r.ok) state = r.body; else lost = true;
   } catch (e) {
-    if (!ui.ok(t)) return;
+    if (!ui.ok(t)) return later();
     if (e instanceof Invalid) return invalid();
     lost = true;
   }
