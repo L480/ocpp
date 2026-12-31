@@ -92,6 +92,8 @@ input:is([type=date],[type=time],[type=datetime-local]){-webkit-appearance:none;
 input::-webkit-date-and-time-value{text-align:start}
 input[type=checkbox]{margin:0;flex:none;width:20px;height:20px}
 textarea{height:auto;font-family:var(--mono);font-size:.85rem;min-height:140px;resize:vertical}
+.selects{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--sm)}
+.selects.one{grid-template-columns:minmax(0,1fr)}
 .check{display:flex;min-height:var(--control);gap:var(--sm);align-items:center;font-size:.95rem}
 /* Each field shares label, control and hint tracks with its neighbours. */
 .form{--cols:2;display:grid;grid-template-columns:repeat(var(--cols),minmax(0,1fr));column-gap:var(--md)}

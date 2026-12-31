@@ -15,9 +15,21 @@ export function currentSelect(rule, onchange, id = 'current') {
   return sel;
 }
 
+// The select of the energy after which a charge stops; onchange gets Wh, null for no limit. Like currentSelect it lets go of the focus.
+export function stopAfterSelect(charged, chosen, onchange, id = 'stop-after') {
+  const { options, selected } = F.stopAfterOptions({ charged, chosen });
+  const sel = h('select', { 'data-testid': id, 'aria-label': 'Stop after', onchange: () => { sel.blur(); onchange(sel.value === '' ? null : Number(sel.value)); } },
+    options.map((o) => h('option', { value: o.value, text: o.text })));
+  sel.value = selected;
+  return sel;
+}
+
+// the selects of a charge side by side, one alone takes the whole width
+export const selects = (...fields) => { const l = fields.flat().filter(Boolean); return l.length ? h('div', { class: 'selects' + (l.length < 2 ? ' one' : '') }, l) : null; };
+
 // cp: name, online, seen, session; c: the connector (status, since)
 // opt: owner(session), idle, title, chip (false: none), start(), stop(session), details(session), waiting (text on the disabled button),
-// ended (a session that is over but still shown),
+// ended (a session that is over but still shown), stopAfter(wh) sets or removes (null) the energy a running charge stops at,
 // change(body) sends a change of the running current ({max_current} or {ignore_schedule: true}); pick() the current that a
 // start would use; schedule (idle: the text of a closed schedule), startText, now() starts at once and ignores the schedule
 export function chargerPanel(cp, c, opt) {
@@ -26,7 +38,8 @@ export function chargerPanel(cp, c, opt) {
   const cur = x && x.current;
   const asleep = F.pausedBySchedule(cur);
   const start = () => (cp.online && opt.start ? h('div', { class: 'row end' }, h('button', { class: 'btn start', 'data-testid': 'start', disabled: !!opt.waiting, text: opt.waiting || opt.startText || 'Start charging', onclick: opt.start })) : null);
-  const begin = () => [opt.pick, opt.schedule && h('div', { class: 'sub', 'data-testid': 'schedule', text: opt.schedule }), start(),
+  const out = !x && c?.status === 'Unavailable' && cp.online;
+  const begin = () => out ? [] : [opt.pick, opt.schedule && h('div', { class: 'sub', 'data-testid': 'schedule', text: opt.schedule }), start(),
     opt.schedule && opt.now && cp.online ? h('div', { class: 'row end' }, h('button', { class: 'btn ghost', 'data-testid': 'start-now', disabled: !!opt.waiting, text: 'Charge now', onclick: opt.now })) : null];
   if (!x && opt.ended) {
     body.push(h('div', { class: 'row between readings', 'data-testid': 'ended' },
@@ -36,23 +49,25 @@ export function chargerPanel(cp, c, opt) {
     body.push(h('div', { class: 'row between readings' },
       h('div', {}, measured(kwh(x.energy_wh), 'live-kwh'), h('div', { class: 'sub' }, opt.owner(x))),
       h('div', { class: 'r' }, measured(x.power_w != null ? (x.power_w / 1000).toFixed(1) + ' kW' : '– kW', 'live-kw'), h('div', { class: 'sub', text: 'for ' + F.duration(F.powerSeconds(x, c, Date.now())) + ' h' }))));
-    if (cur && (opt.change || cur.state === 'not_supported')) {
-      if (opt.change) body.push(asleep
-        ? h('div', { class: 'row between', 'data-testid': 'paused' }, h('span', { text: 'Paused until ' + cur.schedule.from }),
-          cur.schedule.enforced ? null : h('button', { class: 'btn small', 'data-testid': 'charge-now', text: 'Charge now', onclick: () => opt.change({ ignore_schedule: true }) }))
-        : field('Maximum current', currentSelect({ highest: cur.highest, default: cur.default, chosen: cur.chosen }, (v) => opt.change({ max_current: v }))));
-      const note = cur.state === 'rejected' ? 'The charger rejected this current.'
-        : cur.state === 'not_supported' ? 'This charger does not support current limits.'
-        : cur.schedule && !cur.ignore_schedule && !asleep && cur.limit > 0 && cur.changes_at ? 'Pauses at ' + cur.schedule.to : null;
-      if (note) body.push(h('div', { class: 'sub', 'data-testid': 'current-note', text: note }));
-    }
+    const pick = cur && opt.change && !asleep ? field('Maximum current', currentSelect({ highest: cur.highest, default: cur.default, chosen: cur.chosen }, (v) => opt.change({ max_current: v }))) : null;
+    const stop = opt.stopAfter ? field('Stop after', stopAfterSelect(x.energy_wh, x.stop_after_wh ?? null, opt.stopAfter)) : null;
+    if (cur && opt.change && asleep) body.push(h('div', { class: 'row between', 'data-testid': 'paused' }, h('span', { text: 'Paused until ' + cur.schedule.from }),
+      cur.schedule.enforced ? null : h('button', { class: 'btn small', 'data-testid': 'charge-now', text: 'Charge now', onclick: () => opt.change({ ignore_schedule: true }) })));
+    body.push(selects(pick, stop));
+    const note = !cur || !(opt.change || cur.state === 'not_supported') ? null
+      : cur.state === 'rejected' ? 'The charger rejected this current.'
+      : cur.state === 'not_supported' ? 'This charger does not support current limits.'
+      : cur.state === 'mismatch' ? `The charger accepted ${cur.limit} A but reports ${cur.reported} A.`
+      : cur.schedule && !cur.ignore_schedule && !asleep && cur.limit > 0 && cur.changes_at ? 'Pauses at ' + cur.schedule.to : null;
+    if (note) body.push(h('div', { class: 'sub', 'data-testid': 'current-note', text: note }));
+    if (cp.out_of_service) body.push(h('div', { class: 'sub', 'data-testid': 'out-note', text: 'Out of service after this session' }));
     body.push(h('div', { class: 'row end' },
       opt.details ? h('a', { class: 'btn ghost', href: opt.details(x), text: 'Details' }) : null,
       h('button', { class: 'btn danger', 'data-testid': 'stop', disabled: !cp.online || !!opt.waiting, text: opt.waiting || 'Stop charging', onclick: () => opt.stop(x) })));
   } else {
     const status = c?.status || 'Unknown';
     body.push(h('div', { class: 'idle' }, !cp.online ? 'Charger is offline' : opt.title ||
-      ({ Available: 'Ready to charge', Preparing: 'Car plugged in', Finishing: 'Charge finished' }[status] || status),
+      ({ Available: 'Ready to charge', Preparing: 'Car plugged in', Finishing: 'Charge finished', Unavailable: 'Out of service' }[status] || status),
       h('div', { class: 'sub' }, opt.idle)), begin());
   }
   return h('div', { class: 'card panel', 'data-testid': opt.id },

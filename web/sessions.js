@@ -182,6 +182,7 @@ export async function detail(root, id) {
             x.late_energy_wh ? fact('Energy after billing', h('span', { 'data-testid': 'd-late', text: `${F.signedKwh(x.late_energy_wh)} kWh since the statement was created. If you cancel it, check the end reading.` })) : null,
             ...Object.entries(x.reported || {}).map(([k, v]) => fact('Reported by the charger', h('span', { 'data-testid': 'd-reported-' + k, text: reportedText(k, v) }))),
             running && x.current && x.current.limit != null ? fact('Maximum current', h('span', { 'data-testid': 'd-current', text: x.current.limit === 0 ? 'Paused' : x.current.limit + ' A' })) : null,
+            x.stop_after_wh != null ? fact('Stop after', h('span', { 'data-testid': 'd-stop-after', text: kwh(x.stop_after_wh) })) : null,
             x.stop_reason ? fact('Ended by', F.stopReason[x.stop_reason] || x.stop_reason) : null,
             x.gap_before_wh ? fact('Gap before', `${kwh(x.gap_before_wh)} used since the previous session`) : null)),
       phases ? h('div', { class: 'card', 'data-testid': 'phases' }, h('h2', { text: 'Phases' }), h('div', { class: 'list' }, phases.map((r) => h('div', { class: 'item', 'data-testid': 'phase-' + r.phase },

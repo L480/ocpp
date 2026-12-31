@@ -2,15 +2,15 @@
 // browser as a header.
 import { app, h, $, F, field, chip, empty, measured, swap, toast, money, ui } from './lib.js';
 import { logo } from './icons.js';
-import { chargerPanel, currentSelect } from './panel.js';
+import { chargerPanel, currentSelect, stopAfterSelect, selects } from './panel.js';
 
 const REFUSED = {
-  busy: 'The charger is in use.', card_refused: 'This card cannot charge right now.', rejected: 'The charger rejected the request.', invalid: 'This current is not allowed.',
+  busy: 'The charger is in use.', card_refused: 'This card cannot charge right now.', rejected: 'The charger rejected the request.', invalid: 'This value is not allowed.',
   offline: 'The charger does not answer.', wait: 'One moment, the charger is still processing the last request.', not_running: 'The car is not charging.',
 };
 const SLACK = 10e3; // for the messages on their way
 
-let token, state, waiting = null, timer, dead = false, picked = null; // picked: the current for the next start
+let token, state, waiting = null, timer, dead = false, picked = null, pickedStop = null; // picked, pickedStop: the current and the energy to stop at for the next start
 
 class Invalid extends Error {}
 
@@ -39,22 +39,25 @@ function draw(lost) {
   const who = [s.person, s.card].filter(Boolean).join(' · ');
   const cur = s.current;
   const cannot = s.refused && `This card cannot charge: ${s.refused}.`;
-  const closed = !s.session && !s.busy && !cannot && F.pausedBySchedule(cur);
+  const out = s.status === 'Unavailable';
+  const closed = !s.session && !s.busy && !cannot && !out && F.pausedBySchedule(cur);
   fill(chargerPanel({ name: s.charger, online: s.online && !lost, session: s.session && { ...s.session, current: cur } }, c, {
     id: 'charge',
     owner: (x) => [x.amount_cents != null ? h('div', { class: 'cost' }, measured(money(x.amount_cents), 'cost')) : null, who, x === s.ended && cannot ? h('div', { text: cannot }) : null],
     title: s.busy ? 'In use' : waiting && 'Starting',
     chip: lost ? chip('no connection', 'gray') : s.busy ? chip('in use', 'gray') : starting ? false : s.ended || s.status === 'Finishing' ? chip('finished', 'gray') : null,
     ended: waiting ? null : s.ended,
-    idle: s.busy ? 'Another card is charging.' : cannot || (waiting ? 'Waiting for the car.' : s.status === 'Available' ? 'Plug in the car, then start.' : who),
+    idle: s.busy ? 'Another card is charging.' : out && !s.session ? 'This charger is out of service.' : cannot || (waiting ? 'Waiting for the car.' : s.status === 'Available' ? 'Plug in the car, then start.' : who),
     waiting: waiting && (starting ? 'Starting' : 'Stopping'),
-    pick: !s.session && cur && !s.busy && !cannot && !waiting
-      ? field('Maximum current', currentSelect({ highest: cur.highest, default: cur.default, chosen: picked }, (v) => { picked = v; }, 'pick-current')) : null,
+    pick: !s.session && !s.busy && !cannot && !waiting && !out
+      ? selects(cur && field('Maximum current', currentSelect({ highest: cur.highest, default: cur.default, chosen: picked }, (v) => { picked = v; }, 'pick-current')),
+        field('Stop after', stopAfterSelect(0, pickedStop, (v) => { pickedStop = v; }, 'pick-stop-after'))) : null,
+    stopAfter: (v) => stopAfter(v),
     schedule: closed ? 'Scheduled from ' + F.scheduleText(cur.schedule) : null,
     startText: closed ? 'Start at ' + cur.schedule.from : null,
     now: closed && !cur.schedule.enforced ? () => command('start', s.wait_s * 1000 + SLACK, { ...choice(), ignore_schedule: true }) : null,
     change: cur ? (b) => change(b) : null,
-    start: s.busy || cannot ? null : () => command('start', s.wait_s * 1000 + SLACK, choice()),
+    start: s.busy || cannot || out ? null : () => command('start', s.wait_s * 1000 + SLACK, choice()),
     stop: () => command('stop', 2 * SLACK),
   }));
 }
@@ -105,7 +108,23 @@ async function command(what, wait, body) {
   poll();
 }
 
-const choice = () => (picked == null ? undefined : { max_current: picked });
+const choice = () => (picked == null && pickedStop == null ? undefined : { ...(picked != null && { max_current: picked }), ...(pickedStop != null && { stop_after_wh: pickedStop }) });
+
+// stop after of the running charge: only stored by the backend, so the answer comes with the call
+async function stopAfter(v) {
+  const link = token;
+  try {
+    const r = await call('POST', 'stop-after', { stop_after_wh: v });
+    if (link !== token) return;
+    if (r.ok) toast('Stop after changed');
+    else toast(REFUSED[r.body.result] || 'Something went wrong. Try again.', 'err');
+  } catch (e) {
+    if (link !== token) return;
+    if (e instanceof Invalid) return invalid();
+    toast('No connection. Try again.', 'err');
+  }
+  poll();
+}
 
 // a change of the running current: no waiting for the charger, the answer comes with the call
 async function change(body) {
@@ -126,7 +145,7 @@ async function change(body) {
 function open() {
   ui.newRoute();
   token = location.hash.slice(1);
-  state = waiting = picked = null;
+  state = waiting = picked = pickedStop = null;
   dead = false;
   if (/^[\w-]{43}$/.test(token)) poll(); else invalid();
 }
