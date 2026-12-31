@@ -180,21 +180,8 @@ func Render(in Input) ([]byte, error) {
 	if len(st.Items) > 0 {
 		period = day(st.Items[0].StartedAt) + " to " + st.PeriodEnd
 	}
-	status := "Open"
-	switch {
-	case cancelled:
-		status = "Cancelled"
-		if st.CancelledAt != nil {
-			status += " on " + day(*st.CancelledAt)
-		}
-	case st.PaidAt != nil:
-		status = "Paid on " + day(*st.PaidAt)
-	}
-	facts := [][2]string{{"Person", st.PersonName}, {"Period", period}, {"Created on", day(st.CreatedAt)}}
-	if !st.RecordOnly || cancelled { // open or paid is between the two, not for whoever gets the record
-		facts = append(facts, [2]string{"Status", status})
-	}
-	for _, kv := range facts {
+	// no payment status: it is only for whoever manages the payments
+	for _, kv := range [][2]string{{"Person", st.PersonName}, {"Period", period}, {"Created on", day(st.CreatedAt)}} {
 		p.SetFont("Fira", "", 10)
 		muted()
 		p.CellFormat(28, 5.5, kv[0], "", 0, "L", false, 0, "")

@@ -112,9 +112,13 @@ func TestScheduledRunAttachesToo(t *testing.T) {
 	}
 }
 
-func TestPDFShowsThePaidStateOfTheTimeOfSending(t *testing.T) {
+func TestRetryOfAPaidStatementAsksForNoPayment(t *testing.T) {
 	e := newEnv(t)
 	st, _ := e.openStatement()
+	without := e.svc.mustPDF(st)
+	if _, err := e.st.SetPayment(bg, store.Payment{Name: "Anna Beispiel", IBAN: "DE89370400440532013000"}); err != nil {
+		t.Fatal(err)
+	}
 	e.attach(true)
 	e.smt.Configure(func(s *smtptest.Server) { s.OnData = func() string { return "451 busy" } })
 	d, _ := e.svc.EmailStatement(bg, st.ID)
@@ -122,7 +126,9 @@ func TestPDFShowsThePaidStateOfTheTimeOfSending(t *testing.T) {
 	if got, _ := e.st.GetDelivery(bg, d.ID); got.State != "pending" {
 		t.Fatalf("%+v", got)
 	}
-	open := e.svc.mustPDF(st)
+	if bytes.Equal(e.svc.mustPDF(st), without) {
+		t.Fatal("no payment details on the open statement")
+	}
 	if err := e.st.SetPaid(bg, st.ID, true); err != nil {
 		t.Fatal(err)
 	}
@@ -133,8 +139,8 @@ func TestPDFShowsThePaidStateOfTheTimeOfSending(t *testing.T) {
 		t.Fatalf("%+v", got)
 	}
 	_, pdf, _ := e.lastMessage()
-	if bytes.Equal(pdf, open) {
-		t.Fatal("the retry sent the PDF of the open statement")
+	if !bytes.Equal(pdf, without) {
+		t.Fatal("the PDF of the paid statement has payment details or a status")
 	}
 }
 
