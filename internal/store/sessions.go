@@ -47,6 +47,8 @@ type Session struct {
 	// only filled where a session is shown live (charger view, overview, detail), never part of a fact or a hash
 	Current *Current `json:"current,omitempty"`
 	Phases  []Phase  `json:"phases,omitempty"`
+	// the energy after which the backend stops the session; filled with them, not a fact either
+	StopAfterWh *int64 `json:"stop_after_wh,omitempty"`
 }
 
 type SessionFilter struct {

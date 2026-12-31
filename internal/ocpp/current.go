@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"math"
 	"strconv"
 	"strings"
 	"sync"
@@ -89,6 +90,11 @@ type curEntry struct {
 	state    string
 	rejKey   string // the content that was refused, and how often in a row
 	rejN     int
+
+	at       time.Time // when the charger accepted the profile; the check of the limit starts from there
+	checks   int       // answers since then that were higher than wanted
+	done     bool      // the limit was checked and is fine
+	reported *float64  // what the charger says it applies
 }
 
 // curState is what one connection knows about the profiles it sent; mu serialises everything that talks to the charger about them.
@@ -98,6 +104,8 @@ type curState struct {
 	m       map[int64]*curEntry
 	noSmart atomic.Bool // the charger answered that it does not know the command
 	single  atomic.Bool // the charger refused a profile with several periods once
+
+	noComposite atomic.Bool // the charger does not know GetCompositeSchedule
 }
 
 func (s *curState) entry(id int64) *curEntry {
@@ -133,6 +141,30 @@ func (s *curState) state(id int64) string {
 	return "pending"
 }
 
+func (s *curState) get(id int64) curEntry {
+	s.stMu.Lock()
+	defer s.stMu.Unlock()
+	if e := s.m[id]; e != nil {
+		return *e
+	}
+	return curEntry{}
+}
+
+// defState is the state of the charger's maximum: wanted is the value of max_a.
+func (s *curState) defState(wanted string) string {
+	if s.noSmart.Load() {
+		return "not_supported"
+	}
+	e := s.get(defaultKey)
+	switch {
+	case e.accepted && e.key == wanted:
+		return "applied"
+	case e.state == "rejected" && e.rejKey == wanted:
+		return "rejected"
+	}
+	return "pending"
+}
+
 func (s *curState) forget(keep map[int64]bool) {
 	s.stMu.Lock()
 	defer s.stMu.Unlock()
@@ -152,6 +184,33 @@ func (s *Server) CurrentState(cp string, session int64) string {
 		return "pending"
 	}
 	return c.cs.state(session)
+}
+
+// CurrentReported is what the charger says it applies for a session, nil = unknown.
+func (s *Server) CurrentReported(cp string, session int64) *int64 {
+	c := s.conn(cp)
+	if c == nil {
+		return nil
+	}
+	if r := c.cs.get(session).reported; r != nil {
+		v := int64(math.Round(*r))
+		return &v
+	}
+	return nil
+}
+
+// DefaultState is what the charger has of its maximum: "" without one, else pending, applied, rejected or not_supported. Offline is pending.
+func (s *Server) DefaultState(cp string, keys []store.ConfigKey, max *int64) string {
+	switch c := s.conn(cp); {
+	case max == nil:
+		return ""
+	case !smartSupported(keys):
+		return "not_supported"
+	case c == nil:
+		return "pending"
+	default:
+		return c.cs.defState(strconv.FormatInt(*max, 10))
+	}
 }
 
 func segKey(segs []store.Segment) string {
@@ -193,6 +252,11 @@ func (c *conn) setProfile(ctx context.Context, j store.CurrentJob, segs []store.
 		"chargingProfileId": j.Connector, "transactionId": j.SessionID, "stackLevel": max(cfgInt(keys, "ChargeProfileMaxStackLevel", 0), 0),
 		"chargingProfilePurpose": "TxProfile", "chargingProfileKind": "Absolute",
 		"chargingSchedule": map[string]any{"startSchedule": ocppTime(start), "chargingRateUnit": "A", "chargingSchedulePeriod": periods}}}
+	return c.callProfile(ctx, req)
+}
+
+// callProfile sends SetChargingProfile and sorts the answer.
+func (c *conn) callProfile(ctx context.Context, req map[string]any) (outcome, error) {
 	var r statusResp
 	err := c.Call(ctx, "SetChargingProfile", req, &r)
 	var ce *CallError
@@ -232,10 +296,10 @@ func (c *conn) sendProfile(ctx context.Context, j store.CurrentJob, segs []store
 	return o, segs, err
 }
 
-// clearProfile removes the profile of a session that has no limit any more.
-func (c *conn) clearProfile(ctx context.Context, j store.CurrentJob) (outcome, error) {
+// clearID removes the profile with this id; a charger that does not know the command is marked as without Smart Charging.
+func (c *conn) clearID(ctx context.Context, id int) (outcome, error) {
 	var r statusResp
-	err := c.Call(ctx, "ClearChargingProfile", map[string]any{"id": j.Connector}, &r)
+	err := c.Call(ctx, "ClearChargingProfile", map[string]any{"id": id}, &r)
 	var ce *CallError
 	switch {
 	case errors.As(err, &ce) && (ce.Code == "NotImplemented" || ce.Code == "NotSupported"):
@@ -247,7 +311,66 @@ func (c *conn) clearProfile(ctx context.Context, j store.CurrentJob) (outcome, e
 	case !eq(r.Status, "Accepted") && !eq(r.Status, "Unknown"):
 		return oRejected, nil
 	}
+	return oApplied, nil
+}
+
+// clearProfile removes the profile of a session that has no limit any more.
+func (c *conn) clearProfile(ctx context.Context, j store.CurrentJob) (outcome, error) {
+	if o, err := c.clearID(ctx, j.Connector); o != oApplied {
+		return o, err
+	}
 	return oApplied, c.srv.St.SetSent(ctx, j.SessionID, false)
+}
+
+// defaultKey is the key of the charger's maximum among the profile entries; sessions start at 1.
+const defaultKey = 0
+
+// defaultProfileID is the id of the TxDefaultProfile; the TxProfiles use the connector number.
+const defaultProfileID = 1000
+
+// reconcileDefault keeps the charger's maximum as TxDefaultProfile on the charger, so a session that starts while the backend is down has it.
+func (c *conn) reconcileDefault(ctx context.Context, cp store.ChargePoint) {
+	st := c.srv.St
+	if !smartSupported(cp.Config) || c.cs.noSmart.Load() {
+		return
+	}
+	e := c.cs.entry(defaultKey)
+	if cp.MaxCurrent == nil {
+		if cp.DefaultSent && !(e.rejKey == clearKey && e.rejN >= 3) {
+			o, err := c.clearID(ctx, defaultProfileID)
+			if o == oApplied {
+				err = st.SetDefaultSent(ctx, cp.ID, false)
+			}
+			if err != nil && o == oApplied {
+				log.Printf("ocpp: %s maximum current: %v", c.id, err)
+			}
+			c.noteOutcome(defaultKey, o, clearKey, "")
+		}
+		c.cs.set(defaultKey, func(e *curEntry) { e.accepted, e.key, e.state = false, "", "" })
+		return
+	}
+	key := strconv.FormatInt(*cp.MaxCurrent, 10)
+	if e.accepted && e.key == key || e.state == "rejected" && e.rejKey == key && e.rejN >= 3 {
+		return
+	}
+	if !cp.DefaultSent {
+		if err := st.SetDefaultSent(ctx, cp.ID, true); err != nil {
+			log.Printf("ocpp: %s maximum current: %v", c.id, err)
+			return
+		}
+	}
+	start := st.Now().Add(-time.Minute).Truncate(time.Second)
+	o, err := c.callProfile(ctx, map[string]any{"connectorId": 0, "csChargingProfiles": map[string]any{
+		"chargingProfileId": defaultProfileID, "stackLevel": 0, "chargingProfilePurpose": "TxDefaultProfile", "chargingProfileKind": "Absolute",
+		"chargingSchedule": map[string]any{"startSchedule": ocppTime(start), "chargingRateUnit": "A",
+			"chargingSchedulePeriod": []map[string]any{{"startPeriod": 0, "limit": *cp.MaxCurrent}}}}})
+	if o == oUnsupported {
+		c.cs.noSmart.Store(true)
+	}
+	if err != nil {
+		log.Printf("ocpp: %s maximum current: %v", c.id, err)
+	}
+	c.noteOutcome(defaultKey, o, key, key)
 }
 
 func (c *conn) reconcile(wait bool) {
@@ -276,7 +399,8 @@ func (c *conn) reconcileLocked() {
 	if c.cs.single.Load() {
 		n = 1
 	}
-	keep := map[int64]bool{}
+	c.reconcileDefault(ctx, cp)
+	keep := map[int64]bool{defaultKey: true}
 	for _, j := range jobs {
 		keep[j.SessionID] = true
 		if ctx.Err() != nil {
@@ -300,7 +424,12 @@ func (c *conn) reconcileLocked() {
 		default:
 			key := segKey(segs)
 			if e.accepted && e.key == key {
-				c.cs.set(j.SessionID, func(e *curEntry) { e.state = "applied" })
+				c.cs.set(j.SessionID, func(e *curEntry) {
+					if e.state != "mismatch" {
+						e.state = "applied"
+					}
+				})
+				c.verifyLimit(ctx, j, segs[0].Amps)
 				continue
 			}
 			if e.state == "rejected" && e.rejKey == key && e.rejN >= 3 {
@@ -321,6 +450,7 @@ func (c *conn) noteOutcome(id int64, o outcome, wanted, sent string) {
 		switch o {
 		case oApplied:
 			e.accepted, e.key, e.state, e.rejN, e.rejKey = true, sent, "applied", 0, ""
+			e.at, e.checks, e.done, e.reported = c.srv.St.Now(), 0, false, nil
 		case oRejected:
 			e.accepted, e.state = false, "rejected"
 			if e.rejKey == wanted {
@@ -472,6 +602,11 @@ func (s *Server) prepareChoice(ctx context.Context, cp, uid string, ch store.Cur
 	if _, err := r.Apply(ch); err != nil {
 		return err
 	}
+	if ch.StopAfter.V != nil {
+		if err := store.CheckStopAfter(*ch.StopAfter.V); err != nil {
+			return err
+		}
+	}
 	if ch.Chosen.V != nil {
 		c, err := s.St.GetCP(ctx, cp)
 		if err != nil {
@@ -524,10 +659,17 @@ func (c *conn) adoptChoice(ctx context.Context, connector int, uid string, sessi
 		return nil
 	}
 	ignore := p.ch.IgnoreSchedule != nil && *p.ch.IgnoreSchedule
-	if p.ch.Chosen.V == nil && !ignore {
+	if p.ch.Chosen.V == nil && !ignore && p.ch.StopAfter.V == nil {
 		return nil
 	}
-	if err := s.St.SaveCurrent(ctx, session, p.ch.Chosen.V, ignore); err != nil {
+	var err error
+	if p.ch.StopAfter.V != nil {
+		err = s.St.SaveStopAfter(ctx, session, p.ch.StopAfter.V)
+	}
+	if err == nil && (p.ch.Chosen.V != nil || ignore) {
+		err = s.St.SaveCurrent(ctx, session, p.ch.Chosen.V, ignore)
+	}
+	if err != nil {
 		s.mu.Lock()
 		if s.pending == nil {
 			s.pending = map[connKey]*pendingStart{}

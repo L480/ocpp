@@ -5,6 +5,7 @@
 // Control port: /plug?uid=  /plug?quiet=1 (a car the charger does not report)  /unplug  /tap?uid=  /offline  /online  /refuse-start?on=1|0  /state
 // (/refuse-start: RemoteStartTransaction answers Rejected and starts nothing)
 // /refuse-profile?on=1|0 (SetChargingProfile answers Rejected)
+// /ignore-profile?on=1|0 (profiles are accepted but the charger keeps charging at 32 A and reports that)
 //
 // Smart Charging like a Vestel EVC04: TxProfile in current (A) with real-time schedules, at most 5 periods and stack level 3.
 // The power is capped at limit x 230 V x 3 phases; a limit of 0 suspends the charge (SuspendedEVSE).
@@ -72,7 +73,11 @@ type wb struct {
 	pending  string // card accepted before the car was plugged in
 	refuse   bool   // RemoteStartTransaction answers Rejected
 	refuseP  bool   // SetChargingProfile answers Rejected
+	ignoreP  bool   // profiles are accepted and not applied
 	profs    map[int]*profile
+	defs     map[int]*profile // TxDefaultProfiles: they outlive sessions and resets
+	unavail  bool             // out of service
+	unavailA bool             // out of service when the running session ends
 	sess     *session
 	meter    int64
 	offset   time.Duration // accelerated time drift while charging
@@ -120,20 +125,34 @@ const (
 	maxInstall = 5
 )
 
-// limitNow is the current of the profile with the highest stack level; the caller holds mu.
-func (w *wb) limitNow() (int64, bool) {
-	var best *profile
-	for _, p := range w.profs {
-		if best == nil || p.stack > best.stack || p.stack == best.stack && p.id < best.id {
-			best = p
+// topCurrent is what the charger gives without any profile.
+const topCurrent = 32
+
+func best(m map[int]*profile) *profile {
+	var b *profile
+	for _, p := range m {
+		if b == nil || p.stack > b.stack || p.stack == b.stack && p.id < b.id {
+			b = p
 		}
 	}
-	if best == nil {
+	return b
+}
+
+// limitNow is the current of the profile with the highest stack level, a TxProfile before the default; the caller holds mu.
+func (w *wb) limitNow() (int64, bool) {
+	if w.ignoreP {
+		return topCurrent, true
+	}
+	b := best(w.profs)
+	if b == nil {
+		b = best(w.defs)
+	}
+	if b == nil {
 		return 0, false
 	}
-	el := time.Since(best.start).Seconds()
-	lim := best.periods[0].limit
-	for _, p := range best.periods {
+	el := time.Since(b.start).Seconds()
+	lim := b.periods[0].limit
+	for _, p := range b.periods {
 		if p.start <= el {
 			lim = p.limit
 		}
@@ -170,12 +189,16 @@ func (w *wb) setProfile(m map[string]any) string {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	cs, _ := m["csChargingProfiles"].(map[string]any)
-	if w.refuseP || cs == nil || fmt.Sprint(cs["chargingProfilePurpose"]) != "TxProfile" {
+	if w.refuseP || cs == nil {
 		return "Rejected"
 	}
 	num := func(v any) int64 { f, _ := v.(float64); return int64(f) }
 	tx, stack, id := num(cs["transactionId"]), int(num(cs["stackLevel"])), int(num(cs["chargingProfileId"]))
-	if w.sess == nil || w.sess.ending || tx == 0 || tx != w.sess.txID || stack > maxStack {
+	def := fmt.Sprint(cs["chargingProfilePurpose"]) == "TxDefaultProfile"
+	switch {
+	case def && num(m["connectorId"]) > 1, stack > maxStack:
+		return "Rejected"
+	case !def && (fmt.Sprint(cs["chargingProfilePurpose"]) != "TxProfile" || w.sess == nil || w.sess.ending || tx == 0 || tx != w.sess.txID):
 		return "Rejected"
 	}
 	sch, _ := cs["chargingSchedule"].(map[string]any)
@@ -199,13 +222,17 @@ func (w *wb) setProfile(m map[string]any) string {
 		}
 		p.periods = append(p.periods, period{float64(num(pm["startPeriod"])), int64(l)})
 	}
-	if _, ok := w.profs[id]; !ok && len(w.profs) >= maxInstall {
+	into := &w.profs
+	if def {
+		into = &w.defs
+	}
+	if _, ok := (*into)[id]; !ok && len(w.profs)+len(w.defs) >= maxInstall {
 		return "Rejected"
 	}
-	if w.profs == nil {
-		w.profs = map[int]*profile{}
+	if *into == nil {
+		*into = map[int]*profile{}
 	}
-	w.profs[id] = p
+	(*into)[id] = p
 	return "Accepted"
 }
 
@@ -213,10 +240,12 @@ func (w *wb) clearProfile(m map[string]any) string {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	n := 0
-	for id := range w.profs {
-		if v, ok := m["id"]; !ok || int(v.(float64)) == id {
-			delete(w.profs, id)
-			n++
+	for _, set := range []map[int]*profile{w.profs, w.defs} {
+		for id := range set {
+			if v, ok := m["id"]; !ok || int(v.(float64)) == id {
+				delete(set, id)
+				n++
+			}
 		}
 	}
 	if n == 0 {
@@ -303,6 +332,9 @@ func (w *wb) isOnline() bool { w.mu.Lock(); defer w.mu.Unlock(); return w.ws != 
 
 func (w *wb) setStatus(s string) {
 	w.mu.Lock()
+	if w.unavail {
+		s = "Unavailable"
+	}
 	w.status = s
 	w.mu.Unlock()
 	if w.isOnline() {
@@ -502,7 +534,7 @@ func (w *wb) handle(action string, p json.RawMessage) any {
 		return map[string]string{"status": "Accepted"}
 	case "RemoteStartTransaction":
 		w.mu.Lock()
-		refuse := w.refuse
+		refuse := w.refuse || w.unavail
 		w.mu.Unlock()
 		if refuse {
 			return map[string]string{"status": "Rejected"}
@@ -528,8 +560,10 @@ func (w *wb) handle(action string, p json.RawMessage) any {
 		return map[string]string{"status": st}
 	case "UnlockConnector":
 		return map[string]string{"status": "Unlocked"}
+	case "GetCompositeSchedule":
+		return w.composite(m)
 	case "ChangeAvailability":
-		return map[string]string{"status": "Accepted"}
+		return w.changeAvailability(m)
 	case "Reset":
 		go func() { // power cycle: a running session continues afterwards
 			time.Sleep(300 * time.Millisecond)
@@ -551,6 +585,47 @@ func (w *wb) handle(action string, p json.RawMessage) any {
 		return map[string]string{"status": "Accepted"}
 	}
 	return map[string]string{"status": "NotSupported"}
+}
+
+// composite answers with one period: the limit that applies now.
+func (w *wb) composite(m map[string]any) any {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	lim, ok := w.limitNow()
+	if !ok {
+		lim = topCurrent
+	}
+	now := ts(time.Now())
+	return map[string]any{"status": "Accepted", "connectorId": m["connectorId"], "scheduleStart": now, "chargingSchedule": map[string]any{
+		"duration": 60, "startSchedule": now, "chargingRateUnit": "A", "chargingSchedulePeriod": []any{map[string]any{"startPeriod": 0, "limit": lim}}}}
+}
+
+// changeAvailability takes the charger out of service at once, or after the session that runs; a connector of its own is not simulated.
+func (w *wb) changeAvailability(m map[string]any) any {
+	w.mu.Lock()
+	if fmt.Sprint(m["type"]) == "Operative" {
+		was := w.unavail
+		w.unavail, w.unavailA = false, false
+		plugged := w.plugged
+		w.mu.Unlock()
+		if was {
+			if plugged {
+				go w.setStatus("Preparing")
+			} else {
+				go w.setStatus("Available")
+			}
+		}
+		return map[string]string{"status": "Accepted"}
+	}
+	if w.sess != nil {
+		w.unavailA = true
+		w.mu.Unlock()
+		return map[string]string{"status": "Scheduled"}
+	}
+	w.unavail = true
+	w.mu.Unlock()
+	go w.setStatus("Unavailable")
+	return map[string]string{"status": "Accepted"}
 }
 
 func (w *wb) sendLocalList(m map[string]any) any {
@@ -612,9 +687,9 @@ func (w *wb) authorize(uid string) bool {
 
 func (w *wb) tap(uid string) string {
 	w.mu.Lock()
-	cur := w.sess
+	cur, out := w.sess, w.unavail
 	w.mu.Unlock()
-	if !w.authorize(uid) {
+	if out || !w.authorize(uid) {
 		return "rejected"
 	}
 	if cur != nil {
@@ -752,6 +827,9 @@ func (w *wb) stop(reason, uid string) {
 	w.sess = nil
 	w.profs = nil // a profile of a transaction ends with it
 	plugged := w.plugged
+	if w.unavailA {
+		w.unavail, w.unavailA = true, false
+	}
 	w.mu.Unlock()
 	w.enqueue(queued{action: "StopTransaction", payload: func() any {
 		w.mu.Lock()
@@ -807,7 +885,7 @@ func (w *wb) state() map[string]any {
 		limit = l
 	}
 	return map[string]any{"limit_a": limit, "online": w.ws != nil, "status": w.status, "plugged": w.plugged, "charging": w.sess != nil, "transaction_id": tx,
-		"meter_wh": w.meter, "queued": len(w.queue), "list_version": w.listVer, "list_size": len(w.list), "cache_size": len(w.cache)}
+		"unavailable": w.unavail, "meter_wh": w.meter, "queued": len(w.queue), "list_version": w.listVer, "list_size": len(w.list), "cache_size": len(w.cache)}
 }
 
 func (w *wb) control(addr string) {
@@ -857,6 +935,13 @@ func (w *wb) control(addr string) {
 		w.mu.Lock()
 		w.refuseP = r.URL.Query().Get("on") == "1"
 		w.mu.Unlock()
+		reply(rw, w.state())
+	})
+	mux.HandleFunc("/ignore-profile", func(rw http.ResponseWriter, r *http.Request) {
+		w.mu.Lock()
+		w.ignoreP = r.URL.Query().Get("on") == "1"
+		w.mu.Unlock()
+		go w.refreshStatus()
 		reply(rw, w.state())
 	})
 	mux.HandleFunc("/state", func(rw http.ResponseWriter, r *http.Request) { reply(rw, w.state()) })

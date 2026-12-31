@@ -6,7 +6,7 @@ import (
 )
 
 // schemaVersion lives in PRAGMA user_version. There are no migrations: a database of another version is refused.
-const schemaVersion = 4
+const schemaVersion = 5
 
 func createSchema(db *sql.DB) error {
 	var v int
@@ -78,6 +78,9 @@ CREATE TABLE charge_points(
   list_status TEXT NOT NULL DEFAULT 'pending',
   offline_notified INTEGER NOT NULL DEFAULT 0,
   max_a INTEGER,
+  -- default_sent: the charger may hold the TxDefaultProfile of max_a; out_of_service: what was last asked of it
+  default_sent INTEGER NOT NULL DEFAULT 0,
+  out_of_service INTEGER NOT NULL DEFAULT 0,
   created_at TEXT NOT NULL);
 CREATE TABLE connectors(
   cp_id TEXT NOT NULL REFERENCES charge_points(id),
@@ -334,5 +337,6 @@ CREATE TABLE session_current(
   session_id INTEGER PRIMARY KEY REFERENCES sessions(id),
   chosen_a INTEGER,
   ignore_schedule INTEGER NOT NULL DEFAULT 0,
-  sent INTEGER NOT NULL DEFAULT 0);
+  sent INTEGER NOT NULL DEFAULT 0,
+  stop_after_wh INTEGER);
 `
