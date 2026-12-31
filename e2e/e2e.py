@@ -967,9 +967,11 @@ def run(pw, kind, tag, vp):
             octx.close()
             wb("/unplug")
 
+    import datetime, zoneinfo
+    began = datetime.datetime.now(zoneinfo.ZoneInfo("Europe/Berlin"))  # once, so that a new minute does not change what is expected
+
     def berlin(hours):
-        import datetime, zoneinfo
-        return (datetime.datetime.now(zoneinfo.ZoneInfo("Europe/Berlin")) + datetime.timedelta(hours=hours)).strftime("%H:%M")
+        return (began + datetime.timedelta(hours=hours)).strftime("%H:%M")
 
     @step(f"{kind}: the current is chosen on a card, at the start, while charging and behind a link")
     def current():
