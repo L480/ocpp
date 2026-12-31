@@ -72,7 +72,7 @@ func (h Schedule) checkDays() error {
 	seen := map[string]bool{}
 	for _, d := range h.Days {
 		if !slices.Contains(DayNames, d) {
-			return Bad("Unknown day %q, use mon, tue, wed, thu, fri, sat or sun", d)
+			return Bad("Unknown day %q. Use mon, tue, wed, thu, fri, sat or sun", d)
 		}
 		if seen[d] {
 			return Bad("The day %s is listed twice", d)

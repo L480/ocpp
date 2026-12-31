@@ -2,7 +2,6 @@ package notify
 
 import (
 	"context"
-	"fmt"
 
 	"github.com/L480/plugkeeper/internal/email"
 	"github.com/L480/plugkeeper/internal/payment"
@@ -43,7 +42,7 @@ func (s *Service) StatementPDF(ctx context.Context, st store.Statement) ([]byte,
 	}
 	b, err := pdf.Render(pdf.Input{Statement: st, Currency: s.St.Currency(ctx), Loc: s.St.Loc, Chargers: chargers, Pay: s.PayBlock(ctx, st)})
 	if err != nil {
-		return nil, fmt.Errorf("the PDF could not be created: %w", err)
+		return nil, err
 	}
 	return b, nil
 }

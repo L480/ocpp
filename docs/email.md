@@ -55,12 +55,12 @@ Check the delivery log under *Billing → Sent emails*, then *Retry* or *Dismiss
 
 ## PDF
 
-*Attach the statement as PDF* in the schedule card adds the statement as a PDF to every statement email, scheduled or manual, and the test email gets a sample.
-The PDF is made when the email is sent, so a retry shows the paid state of that moment. If it cannot be made, the email fails with that reason and is never sent without it.
+*Attach the statement as a PDF* in the schedule card adds the statement as a PDF to every statement email, scheduled or manual, and the test email gets a sample.
+The PDF is generated when the email is sent, so retries show the current payment status. If that fails, the delivery log shows the reason and the email is not sent.
 The log shows *with PDF*. The same PDF is under *Download PDF* on a statement.
 
 An open statement in euros also shows a QR code for the bank transfer (EPC standard, used by most banking apps in the euro area) when *Settings → Prices → Payment* has an account holder and an IBAN.
-The code holds the amount and the reference *Statement 2026-001*. Paid and cancelled statements, other currencies and amounts that are zero or above 999,999,999.99 have none.
+The code holds the amount and the reference *Statement 2026-001*. There is no QR code on paid or cancelled statements, on statements in other currencies or if there is no amount due.
 
 ## BCC
 

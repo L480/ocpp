@@ -78,7 +78,7 @@ export async function detail(root, id) {
         h('div', { class: 'pay-body' },
           h('img', { class: 'qr', 'data-testid': 'st-qr', src: `/api/v1/statements/${id}/payment-qr`, alt: 'QR code for the bank transfer', width: 176, height: 176 }),
           h('dl', { class: 'bank' }, [['Account holder', s.payment.holder], ['IBAN', s.payment.iban], ['Reference', s.payment.reference], ['Amount', s.payment.amount]].map(([k, v]) => h('div', {}, h('dt', { text: k }), h('dd', { class: k === 'IBAN' ? 'mono' : '', text: v })))),
-        ), h('p', { class: 'sub', text: 'Scan the code with your banking app to fill in the transfer.' })) : null,
+        ), h('p', { class: 'sub', text: 'Scan the code with your banking app to pre-fill the transfer details.' })) : null,
       h('div', { class: 'card' },
         linesTable(s.items, { wh: s.total_wh, cents: s.total_cents }),
         s.status !== 'cancelled' ? h('div', { class: 'row separate' }, h('button', { class: 'btn small danger', 'data-testid': 'st-cancel', text: 'Cancel statement', onclick: async () => {

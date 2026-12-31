@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { createGuard } from '../web/guard.mjs';
-import { amount, ct, currentRule, currentOptions, pausedBySchedule, phaseRows, scheduleText, daysText, nextStartText, formDiff, sessionPatch, signedKwh, isLocalMidnight, chargerURL, statusText, powerSeconds, chargingSeconds, stopAfterOptions } from '../web/format.mjs';
+import { amount, ct, currentRule, currentOptions, pausedBySchedule, phaseRows, scheduleText, daysText, nextStartText, startText, formDiff, sessionPatch, signedKwh, isLocalMidnight, chargerURL, statusText, powerSeconds, chargingSeconds, stopAfterOptions } from '../web/format.mjs';
 
 test('a redraw of a page the user left is dropped', () => {
   const g = createGuard();
@@ -325,4 +325,8 @@ test('the next start shows the weekday only when it is more than a day away', ()
   assert.equal(nextStartText('2026-11-26T10:30:00Z', now, 'Europe/Berlin'), '11:30'); // 22 h ahead
   assert.equal(nextStartText('2026-11-30T09:00:00Z', now, 'Europe/Berlin'), 'Mon 10:00');
   assert.equal(nextStartText('2026-11-26T12:00:00Z', now, 'Europe/Berlin'), 'Thu 13:00'); // exactly 24 h
+  const schedule = { from: '22:00', to: '06:00' };
+  assert.equal(startText({ schedule, changes_at: '2026-11-25T21:00:00Z' }, now, 'Europe/Berlin'), 'Start at 22:00');
+  assert.equal(startText({ schedule, changes_at: '2026-11-30T09:00:00Z' }, now, 'Europe/Berlin'), 'Start Mon 10:00');
+  assert.equal(startText({ schedule }, now, 'Europe/Berlin'), 'Start at 22:00');
 });

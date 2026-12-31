@@ -54,7 +54,7 @@ function draw(lost) {
         field('Stop after', stopAfterSelect(0, pickedStop, (v) => { pickedStop = v; }, 'pick-stop-after', s.stop_after_costs))) : null,
     stopAfter: (v) => stopAfter(v),
     schedule: closed ? (cur.schedule.days ? 'Scheduled ' : 'Scheduled from ') + F.scheduleText(cur.schedule) : null,
-    startText: closed ? 'Start at ' + (cur.changes_at ? F.nextStartText(cur.changes_at, Date.now(), app.tz) : cur.schedule.from) : null,
+    startText: closed ? F.startText(cur, Date.now(), app.tz) : null,
     now: closed && !cur.schedule.enforced ? () => command('start', s.wait_s * 1000 + SLACK, { ...choice(), ignore_schedule: true }) : null,
     change: cur ? (b) => change(b) : null,
     start: s.busy || cannot || out ? null : () => command('start', s.wait_s * 1000 + SLACK, choice()),

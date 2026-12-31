@@ -196,7 +196,7 @@ func Render(in Input) ([]byte, error) {
 			several = true
 		}
 	}
-	cols := []col{{"Date", 18, "L"}, {"Time", 20, "L"}, {"Card", 0, "L"}, {"Meter start", 19, "R"}, {"Meter end", 19, "R"}, {"Energy", 18, "R"}, {"Price", 25, "R"}, {"Amount", 18, "R"}}
+	cols := []col{{"Date", 18, "L"}, {"Time", 20, "L"}, {"Card", 0, "L"}, {"Start (kWh)", 19, "R"}, {"End (kWh)", 19, "R"}, {"Energy", 18, "R"}, {"Price", 25, "R"}, {"Amount", 18, "R"}}
 	if several {
 		cols = append(cols[:3], append([]col{{"Charger", 0, "L"}}, cols[3:]...)...)
 	}
@@ -298,7 +298,7 @@ func Render(in Input) ([]byte, error) {
 
 	p.SetFont("Fira", "", 8.5)
 	muted()
-	p.MultiCell(0, 4.2, "Energy measured by the charger's built-in meter.", "", "L", false)
+	p.MultiCell(0, 4.2, "Energy measured by the charger's built-in meter. Start and end are its readings.", "", "L", false)
 	for _, c := range in.Chargers {
 		var parts []string
 		for _, v := range []string{c.Vendor, c.Model} {
@@ -344,7 +344,7 @@ func payBlock(p *fpdf.Fpdf, pay *Pay, room func(float64) bool, page func(), ink,
 	p.SetFont("Fira", "", 8)
 	muted()
 	p.SetXY(left, y+6+5.5*4+1)
-	p.CellFormat(120, 4, "Scan the code with your banking app to fill in the transfer.", "", 1, "L", false, 0, "")
+	p.CellFormat(120, 4, "Scan the code with your banking app to pre-fill the transfer details.", "", 1, "L", false, 0, "")
 	n := len(pay.Matrix) + 8
 	mod := size / float64(n)
 	x0, y0 := pageW-right-size, y

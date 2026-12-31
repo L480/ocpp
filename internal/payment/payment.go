@@ -76,7 +76,7 @@ var bicRe = regexp.MustCompile(`^[A-Z]{6}[A-Z0-9]{2}([A-Z0-9]{3})?$`)
 func NormalizeBIC(s string) (string, error) {
 	s = strings.ToUpper(strings.ReplaceAll(s, " ", ""))
 	if s != "" && !bicRe.MatchString(s) {
-		return "", errors.New("The BIC has 8 or 11 letters and digits")
+		return "", errors.New("The BIC must be 8 or 11 characters long")
 	}
 	return s, nil
 }
@@ -86,11 +86,11 @@ func CheckName(s string) (string, error) {
 	s = strings.TrimSpace(s)
 	n := utf8.RuneCountInString(s)
 	if n < 1 || n > 70 {
-		return "", errors.New("The account holder needs 1 to 70 characters")
+		return "", errors.New("The account holder's name must be 1 to 70 characters long")
 	}
 	for _, r := range s {
 		if r < 0x20 || r == 0x7f {
-			return "", errors.New("The account holder must not contain control characters")
+			return "", errors.New("The account holder's name must not contain control characters")
 		}
 	}
 	return s, nil

@@ -71,7 +71,7 @@ async function currentDialog(c, reload) {
     field('Maximum current', max, 'The card can never draw more, not even through its charging link.'),
     h('div', { class: 'form' }, field('Schedule from', from), field('Until', to)),
     h('p', { class: 'sub', text: 'Outside this time the car waits. Leave both empty to charge at any time.' }),
-    h('div', { class: 'field' }, h('span', { text: 'Days' }), days, h('small', { class: 'sub', text: 'A night belongs to the day it starts on.' })),
+    h('div', { class: 'field' }, h('span', { text: 'Days' }), days, h('small', { class: 'sub', text: 'For overnight charging, select the day charging starts.' })),
     h('label', { class: 'check' }, enforced, 'Always follow the schedule, without “Charge now”')), 'Save', async () => {
     if (!!from.value !== !!to.value) throw new Error('Set both times or leave both empty');
     if (from.value && !on.size) throw new Error('Choose at least one day');

@@ -80,7 +80,7 @@ export async function render(root) {
       !smtp.configured ? h('div', { class: 'banner bad', 'data-testid': 'smtp-missing' }, h('span', { text: 'Email is not configured. Set ' + smtp.missing.join(', ') + ' in the container environment.' })) : null,
       h('p', { class: 'sub', text: smtp.configured ? `Sending from ${smtp.from} via ${smtp.host}:${smtp.port} (${smtp.security}).` : 'People with “Monthly email” turned on get their statement automatically.' }),
       h('label', { class: 'check' }, on, 'Send statements automatically'),
-      h('label', { class: 'check' }, attach, 'Attach the statement as PDF'),
+      h('label', { class: 'check' }, attach, 'Attach the statement as a PDF'),
       h('div', { class: 'form' }, field('Day of month', day, 'Bills everything up to the end of the previous month.'), field('Time (' + app.tz + ')', time), field('BCC', bcc, 'Up to 10 addresses that receive a copy of every statement email.')),
       set.next_run ? h('p', { 'data-testid': 'next-run' }, 'Next run: ', h('b', { text: dt(set.next_run) })) : h('p', { class: 'sub', text: 'Automatic sending is off.' }),
       h('div', { class: 'row end' }, h('button', { class: 'btn', text: 'Dry run', 'data-testid': 'dry-run', onclick: dryRun }), h('button', { class: 'btn primary', text: 'Save', 'data-testid': 'sch-save', onclick: saveSettings })), dry];

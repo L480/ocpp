@@ -41,11 +41,11 @@ function drawPayment(box) {
   const draw = () => redraw(box, 'prices-payment', true, () => get('/payment'), (p) => h('div', { class: 'card', 'data-testid': 'payment' },
     h('h2', { text: 'Payment' }),
     p.iban ? h('dl', { class: 'bank', 'data-testid': 'payment-facts' }, [['Account holder', p.name], ['IBAN', groups(p.iban)], p.bic ? ['BIC', p.bic] : null].filter(Boolean).map(([k, v]) => h('div', {}, h('dt', { text: k }), h('dd', { class: k === 'IBAN' ? 'mono' : '', text: v }))))
-      : h('p', { class: 'sub', text: 'Add your bank details and open statements get a QR code that fills in the bank transfer, on the statement page and in its PDF.' }),
+      : h('p', { class: 'sub', text: 'Add your bank details to show a payment QR code on open statements and their PDFs.' }),
     app.currency.code !== 'EUR' ? h('p', { class: 'sub', 'data-testid': 'payment-euro', text: 'The QR code only works with euros.' }) : null,
     h('div', { class: 'row end' },
       p.iban ? h('button', { class: 'btn danger', 'data-testid': 'payment-remove', text: 'Remove', onclick: async () => {
-        if (await confirmBox('Remove the bank details?', 'Statements get no QR code until you add them again.', 'Remove', true, async () => { await put('/payment', { name: '', iban: '', bic: '' }); toast('Removed'); })) draw();
+        if (await confirmBox('Remove the bank details?', 'Statements won’t show a QR code until you add your bank details again.', 'Remove', true, async () => { await put('/payment', { name: '', iban: '', bic: '' }); toast('Removed'); })) draw();
       } }) : null,
       h('button', { class: 'btn', 'data-testid': 'payment-edit', text: p.iban ? 'Change' : 'Add bank details', onclick: () => paymentDialog(p, draw) }))));
   return draw();

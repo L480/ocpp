@@ -262,6 +262,12 @@ export function daysText(days) {
 
 export const scheduleText = (s) => [daysText(s.days), `${s.from} to ${s.to}`].filter(Boolean).join(' ');
 
+// The start button while the schedule is closed: "Start at 22:00" or, more than a day ahead, "Start Fri 22:00".
+export function startText(cur, now, tz) {
+  const t = cur.changes_at ? nextStartText(cur.changes_at, now, tz) : cur.schedule.from;
+  return (/^\d/.test(t) ? 'Start at ' : 'Start ') + t;
+}
+
 // The next start of a schedule from changes_at: the time, with the weekday when it is not within the next 24 hours.
 export function nextStartText(iso, now, tz) {
   const time = datetime(iso, tz).slice(11);
