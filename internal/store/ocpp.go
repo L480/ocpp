@@ -433,7 +433,11 @@ func (s *Store) StartSession(ctx context.Context, in StartIn) (StartOut, error) 
 	err := s.tx(ctx, func(tx *sql.Tx) error {
 		now := s.Now()
 		start, bad := normTS(in.TS, in.HasTS, now)
-		a, err := s.authorize(ctx, tx, in.UID, now)
+		at := now
+		if !bad && start.Before(now) {
+			at = start // a replayed start is judged as of its time: the card may have expired since
+		}
+		a, err := s.authorize(ctx, tx, in.UID, at)
 		if err != nil {
 			return err
 		}

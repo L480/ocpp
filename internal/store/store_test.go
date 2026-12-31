@@ -820,3 +820,18 @@ func TestSweepWaitsAfterReconnect(t *testing.T) {
 		t.Fatalf("not swept after 10 minutes, state %s", e.session(a.ID).State)
 	}
 }
+
+// a start that is replayed after the card expired was authorized when it happened
+func TestReplayedStartIsAuthorizedAtItsTime(t *testing.T) {
+	e := newEnv(t)
+	c := e.card("AB12", e.person("Anna"))
+	e.must(e.UpdateCard(ctx, c, CardPatch{ValidUntil: Opt[string]{true, ptr("2026-03-09")}}))
+	e.now = time.Date(2026, 3, 10, 12, 0, 0, 0, time.UTC)
+	o := e.start("AB12", 0, time.Date(2026, 3, 9, 10, 0, 0, 0, time.UTC))
+	if o.Auth.Status != "Accepted" || e.count(`SELECT count(*) FROM events WHERE type='card.rejected'`) != 0 {
+		t.Fatalf("%+v", o.Auth)
+	}
+	if o = e.start("AB12", 5, e.now.Add(-time.Minute)); o.Auth.Status != "Expired" {
+		t.Fatalf("a start after the expiry: %+v", o.Auth)
+	}
+}
