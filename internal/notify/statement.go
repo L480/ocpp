@@ -48,12 +48,12 @@ func (s *Service) Schedule(ctx context.Context) Schedule { return s.emailSetting
 // SaveSchedule stores the schedule. Turning it on or moving it never runs a past month: the latest
 // run time that has already passed counts as done. Saving it unchanged keeps a missed run due.
 func (s *Service) SaveSchedule(ctx context.Context, sc Schedule) error {
-	return s.SaveEmailSettings(ctx, nil, &sc)
+	return s.SaveEmailSettings(ctx, nil, &sc, nil)
 }
 
 // SaveEmailSettings validates everything first and stores BCC and schedule in one transaction: a rejected part
 // leaves the other unsaved too.
-func (s *Service) SaveEmailSettings(ctx context.Context, bcc *[]string, sc *Schedule) error {
+func (s *Service) SaveEmailSettings(ctx context.Context, bcc *[]string, sc *Schedule, attach *bool) error {
 	kv := map[string]string{}
 	if bcc != nil {
 		l, err := CleanAddresses(*bcc, "")
@@ -61,6 +61,9 @@ func (s *Service) SaveEmailSettings(ctx context.Context, bcc *[]string, sc *Sche
 			return err
 		}
 		kv["email.bcc"] = asJSON(l)
+	}
+	if attach != nil {
+		kv["email.attach_pdf"] = fmt.Sprint(*attach)
 	}
 	if sc != nil {
 		if err := sc.Validate(); err != nil {
@@ -131,7 +134,7 @@ func (s *Service) runMonth(ctx context.Context, at time.Time, m EmailSettings) e
 
 func (s *Service) statementDelivery(m EmailSettings, st store.Statement, to, trigger string) store.Delivery {
 	sid, pid := st.ID, st.PersonID
-	d := store.Delivery{RenderedPaid: st.Status == "paid", Purpose: "statement", Type: "email", Trigger: trigger, StatementID: &sid, PersonID: &pid, Recipient: to}
+	d := store.Delivery{RenderedPaid: st.Status == "paid", Purpose: "statement", Type: "email", Trigger: trigger, StatementID: &sid, PersonID: &pid, Recipient: to, AttachPDF: m.AttachPDF}
 	bcc, _ := CleanAddresses(m.BCC, to)
 	d.BCC = bcc
 	subj, body, err := s.renderEmail(m.Subject, m.Body, email.DefaultSubject, email.DefaultBody, email.StatementContext(st, to, s.St.Loc, st.Skipped))
@@ -196,7 +199,7 @@ func (s *Service) SendTest(ctx context.Context, to string, subject, body *string
 	if err != nil {
 		return store.Delivery{}, store.Bad("%v", err)
 	}
-	id, err := s.St.QueueDelivery(ctx, store.Delivery{Purpose: "test", Type: "email", Trigger: "test", Recipient: addrs[0], Subject: "[Test] " + subj, Body: html})
+	id, err := s.St.QueueDelivery(ctx, store.Delivery{Purpose: "test", Type: "email", Trigger: "test", Recipient: addrs[0], Subject: "[Test] " + subj, Body: html, AttachPDF: m.AttachPDF})
 	if err != nil {
 		return store.Delivery{}, err
 	}

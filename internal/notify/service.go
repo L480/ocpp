@@ -145,7 +145,15 @@ func (s *Service) deliver(ctx context.Context, d store.Delivery) store.Result {
 	if strings.TrimSpace(d.Subject) == "" || strings.TrimSpace(d.Body) == "" {
 		return store.Result{Outcome: "failed", Err: "the message was never rendered"} // never send an empty email
 	}
-	warn, err := s.SMTP.Send(ctx, email.Message{To: d.Recipient, BCC: d.BCC, Subject: d.Subject, HTML: d.Body, Text: email.PlainText(d.Body), ID: d.ExtID})
+	msg := email.Message{To: d.Recipient, BCC: d.BCC, Subject: d.Subject, HTML: d.Body, Text: email.PlainText(d.Body), ID: d.ExtID}
+	if d.AttachPDF {
+		b, name, err := s.pdfOf(ctx, d)
+		if err != nil { // never send the statement without what was promised
+			return store.Result{Outcome: "failed", Err: "The PDF could not be created: " + err.Error()}
+		}
+		msg.Attachments = []email.Attachment{{Name: name, Type: "application/pdf", Data: b}}
+	}
+	warn, err := s.SMTP.Send(ctx, msg)
 	if err == nil {
 		return store.Result{Outcome: "sent", Warning: warn}
 	}

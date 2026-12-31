@@ -230,6 +230,8 @@ See [docs/api.md](docs/api.md) for the full API.
 Set `SMTP_HOST` and `SMTP_FROM` (plus `SMTP_USERNAME`/`SMTP_PASSWORD`), turn on *Monthly email* for a person and pick a day under *Settings → Email → Schedule*.
 The statement arrives as an HTML table, which you can customize with a Jinja2 template. Failed emails show up on the overview and in the metrics. See [docs/email.md](docs/email.md) for details.
 
+- **Statements as PDF**: download them or attach them to the monthly email, with a QR code that fills in the bank transfer (euros).
+
 ## Security
 
 - The UI and API have **no login**, and `docker-compose.yml` exposes them to your entire network. To make them reachable from outside, put them behind your own access layer (SSO proxy, VPN) and publish the port as `127.0.0.1:8080:8080`, because Docker bypasses host firewalls like ufw. Anyone who can reach them can also send email through your SMTP account.

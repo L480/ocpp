@@ -39,9 +39,10 @@ type Delivery struct {
 	LastError     string     `json:"last_error"`
 	HTTPStatus    int        `json:"http_status,omitempty"`
 	Warning       string     `json:"warning,omitempty"`
+	AttachPDF     bool       `json:"attach_pdf"`
 }
 
-const delCols = `id,ext_id,purpose,type,trigger,channel_id,channel_name,event_id,event_type,statement_id,person_id,period,recipient,bcc,subject,body,content_type,state,attempts,next_attempt_at,created_at,sent_at,last_error,http_status,warning`
+const delCols = `id,ext_id,purpose,type,trigger,channel_id,channel_name,event_id,event_type,statement_id,person_id,period,recipient,bcc,subject,body,content_type,state,attempts,next_attempt_at,created_at,sent_at,last_error,http_status,warning,attach_pdf`
 
 func scanDelivery(r interface{ Scan(...any) error }) (Delivery, error) {
 	var d Delivery
@@ -49,7 +50,7 @@ func scanDelivery(r interface{ Scan(...any) error }) (Delivery, error) {
 	var bcc, next, cr string
 	var sent sql.NullString
 	err := r.Scan(&d.ID, &d.ExtID, &d.Purpose, &d.Type, &d.Trigger, &ch, &d.ChannelName, &d.EventID, &d.EventType, &st, &pe, &d.Period, &d.Recipient, &bcc, &d.Subject, &d.Body,
-		&d.ContentType, &d.State, &d.Attempts, &next, &cr, &sent, &d.LastError, &d.HTTPStatus, &d.Warning)
+		&d.ContentType, &d.State, &d.Attempts, &next, &cr, &sent, &d.LastError, &d.HTTPStatus, &d.Warning, &d.AttachPDF)
 	d.ChannelID, d.StatementID, d.PersonID = nullInt(ch), nullInt(st), nullInt(pe)
 	d.NextAttemptAt, d.CreatedAt, d.SentAt = pt(next), pt(cr), ptp(sent)
 	_ = json.Unmarshal([]byte(bcc), &d.BCC)
@@ -91,9 +92,9 @@ func (s *Store) InsertDelivery(ctx context.Context, q *sql.Tx, d Delivery) (int6
 		state = "failed"
 	}
 	d.ExtID = newUUID()
-	r, err := q.ExecContext(ctx, `INSERT INTO deliveries(ext_id,purpose,type,trigger,channel_id,channel_name,event_id,event_type,statement_id,person_id,period,recipient,bcc,subject,body,content_type,state,last_error,next_attempt_at,created_at)
-		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-		d.ExtID, d.Purpose, d.Type, d.Trigger, d.ChannelID, d.ChannelName, d.EventID, d.EventType, d.StatementID, d.PersonID, d.Period, d.Recipient, string(bcc), d.Subject, d.Body, d.ContentType, state, d.LastError, ts(now), ts(now))
+	r, err := q.ExecContext(ctx, `INSERT INTO deliveries(ext_id,purpose,type,trigger,channel_id,channel_name,event_id,event_type,statement_id,person_id,period,recipient,bcc,subject,body,content_type,state,last_error,next_attempt_at,created_at,attach_pdf)
+		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		d.ExtID, d.Purpose, d.Type, d.Trigger, d.ChannelID, d.ChannelName, d.EventID, d.EventType, d.StatementID, d.PersonID, d.Period, d.Recipient, string(bcc), d.Subject, d.Body, d.ContentType, state, d.LastError, ts(now), ts(now), d.AttachPDF)
 	if err != nil {
 		return 0, err
 	}
@@ -544,6 +545,12 @@ func (s *Store) GetSetting(ctx context.Context, key string) (string, bool) {
 	var v string
 	err := s.r.QueryRowContext(ctx, `SELECT value FROM settings WHERE key=?`, key).Scan(&v)
 	return v, err == nil
+}
+
+// Flag reads a setting that holds true.
+func (s *Store) Flag(ctx context.Context, key string) bool {
+	v, _ := s.GetSetting(ctx, key)
+	return v == "true"
 }
 
 func (s *Store) SetSettings(ctx context.Context, kv map[string]string, auditAs string) error {

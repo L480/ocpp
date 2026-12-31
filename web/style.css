@@ -95,6 +95,9 @@ textarea{height:auto;font-family:var(--mono);font-size:.85rem;min-height:140px;r
 .selects{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--sm)}
 .selects.one{grid-template-columns:minmax(0,1fr)}
 @media(width < 640px){.selects{grid-template-columns:minmax(0,1fr)}}
+.qr{background:#fff;border-radius:8px;width:176px;height:176px}
+.pay-body{display:flex;flex-wrap:wrap;gap:var(--lg);align-items:center}
+.bank{display:grid;gap:var(--sm);margin:0}.bank>div{display:grid;gap:0}.bank dt{font-size:.8125rem;color:var(--muted)}.bank dd{margin:0;font-weight:500;overflow-wrap:anywhere}
 .days{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:2px}
 .days button{min-width:0;min-height:44px;padding:0;border:1px solid var(--control-line);border-radius:8px;background:var(--card);font-size:.875rem;font-weight:500}
 .days button[aria-pressed=true]{background:var(--primary);border-color:var(--primary);color:var(--on-primary)}

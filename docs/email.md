@@ -53,6 +53,15 @@ a permanent one (`5xx`, bad credentials, refused recipient) stops at once with a
 If the server stops while an email is being sent, that email is shown as *unknown* and **not** sent again automatically, because it may already have arrived.
 Check the delivery log under *Billing → Sent emails*, then *Retry* or *Dismiss*.
 
+## PDF
+
+*Attach the statement as PDF* in the schedule card adds the statement as a PDF to every statement email, scheduled or manual, and the test email gets a sample.
+The PDF is made when the email is sent, so a retry shows the paid state of that moment. If it cannot be made, the email fails with that reason and is never sent without it.
+The log shows *with PDF*. The same PDF is under *Download PDF* on a statement.
+
+An open statement in euros also shows a QR code for the bank transfer (EPC standard, used by most banking apps in the euro area) when *Settings → Prices → Payment* has an account holder and an IBAN.
+The code holds the amount and the reference *Statement 2026-001*. Paid and cancelled statements, other currencies and amounts that are zero or above 999,999,999.99 have none.
+
 ## BCC
 
 *BCC* in the schedule card takes up to 10 addresses that get a copy of every statement email (scheduled and manual), never of test emails.

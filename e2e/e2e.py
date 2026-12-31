@@ -343,6 +343,45 @@ def run(pw, kind, tag, vp):
         # the sessions are free again
         assert api("GET", f"/sessions?card={uid}&billed=0")["totals"]["count"] >= 1
 
+    @step(f"{kind}: bank details, QR code and PDF of a statement")
+    def payment():
+        go("settings/prices")
+        pg.get_by_test_id("payment-edit").click()
+        pg.get_by_test_id("pay-name").fill("Anna Beispiel")
+        pg.get_by_test_id("pay-iban").fill("DE89 3704 0044 0532 0130 01")  # wrong check digits
+        pg.get_by_test_id("dlg-ok").click()
+        expect(pg.get_by_test_id("dialog")).to_contain_text("IBAN")
+        pg.get_by_test_id("pay-iban").fill("DE89 3704 0044 0532 0130 00")
+        pg.get_by_test_id("pay-bic").fill("cobadeffxxx")
+        pg.get_by_test_id("dlg-ok").click()
+        expect(pg.get_by_test_id("payment-facts")).to_contain_text("DE89 3704 0044 0532 0130 00")
+        shot("payment-card")
+        assert api("GET", "/payment")["iban"] == "DE89370400440532013000"
+        st = api("POST", "/statements", {"person_id": [p for p in api("GET", "/people") if p["name"] == name][0]["id"], "end_date": today()})
+        go(f"billing/{st['id']}")
+        expect(pg.get_by_test_id("st-qr")).to_be_visible()
+        pg.wait_for_function("(() => { const i = document.querySelector('[data-testid=st-qr]'); return i && i.complete && i.naturalWidth > 0; })()")
+        shot("statement-qr")
+        svg = urllib.request.urlopen(BASE + f"/api/v1/statements/{st['id']}/payment-qr", timeout=15).read()
+        assert svg.startswith(b"<svg ") and b"#000" in svg, svg[:40]
+        with pg.expect_download() as d:
+            pg.get_by_test_id("st-pdf").click()
+        assert d.value.suggested_filename == f"statement-{st['number']}.pdf", d.value.suggested_filename
+        assert open(d.value.path(), "rb").read(5) == b"%PDF-"
+        pg.get_by_test_id("st-paid").click()
+        expect(pg.get_by_test_id("st-qr")).to_have_count(0)
+        pg.get_by_test_id("st-unpaid").click()
+        expect(pg.get_by_test_id("st-qr")).to_be_visible()
+        api("POST", f"/statements/{st['id']}/cancel")
+        go(f"billing/{st['id']}")
+        expect(pg.get_by_test_id("st-qr")).to_have_count(0)
+        # everything else in this run goes without bank details
+        go("settings/prices")
+        pg.get_by_test_id("payment-remove").click()
+        pg.get_by_test_id("dlg-ok").click()
+        expect(pg.get_by_test_id("payment-edit")).to_contain_text("Add bank details")
+        assert api("GET", "/payment")["iban"] == ""
+
     @step(f"{kind}: sessions CSV download in the browser")
     def sessions_csv():
         go("sessions")
@@ -413,6 +452,29 @@ def run(pw, kind, tag, vp):
             expect(pg.get_by_test_id("log-row").first).to_contain_text("sent")
             api("POST", f"/statements/{st['id']}/cancel")
             api("PUT", "/email/settings", {"schedule": {"enabled": False, "day": 1, "time": "08:00"}, "bcc": []})
+
+        @step(f"{kind}: the statement email carries the PDF when switched on")
+        def attach_pdf():
+            http("DELETE", args.smtp + "/messages")
+            go("settings/email")
+            pg.get_by_test_id("sch-pdf").check()
+            pg.get_by_test_id("sch-save").click()
+            until(lambda: api("GET", "/email/settings")["attach_pdf"], "switch saved")
+            st = api("POST", "/statements", {"person_id": [p for p in api("GET", "/people") if p["name"] == name][0]["id"], "end_date": today()})
+            go(f"billing/{st['id']}")
+            pg.get_by_test_id("st-email").click()
+            pg.get_by_test_id("dlg-ok").click()
+            m = until(lambda: [x for x in http("GET", args.smtp + "/messages") if "[Test]" not in x["subject"]], "statement email with PDF")
+            import email as mailpkg, email.policy
+            msg = mailpkg.message_from_string(m[0]["raw"], policy=email.policy.default)
+            assert msg.get_content_type() == "multipart/mixed", msg.get_content_type()
+            parts = [x for x in msg.iter_attachments()]
+            assert len(parts) == 1 and parts[0].get_filename() == f"statement-{st['number']}.pdf", [x.get_filename() for x in parts]
+            assert parts[0].get_content()[:5] == b"%PDF-", parts[0].get_content()[:5]
+            go("billing/email")
+            expect(pg.get_by_test_id("log-row").first).to_contain_text("with PDF")
+            api("POST", f"/statements/{st['id']}/cancel")
+            api("PUT", "/email/settings", {"attach_pdf": False})
 
     @step(f"{kind}: webhook channel receives a signed event")
     def webhook():
@@ -1472,12 +1534,13 @@ def run(pw, kind, tag, vp):
             assert sw <= vp["width"], f"{r or 'overview'}: scrollWidth {sw} > {vp['width']}"
         assert not errors, errors
 
-    for f in (setup, person, remote, unknown, block, price, statement, sessions_csv):
+    for f in (setup, person, remote, unknown, block, price, statement, payment, sessions_csv):
         f()
     if args.smtp:
         email()
         keep_text()
         emailing()
+        attach_pdf()
     webhook()
     review()
     ignore_restore()

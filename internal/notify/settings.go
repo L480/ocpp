@@ -18,6 +18,8 @@ type EmailSettings struct {
 	Body     string
 	Schedule Schedule
 	LastRun  string
+	// AttachPDF puts the statement as a PDF into its email
+	AttachPDF bool
 }
 
 func LoadEmailSettings(ctx context.Context, st *store.Store) EmailSettings {
@@ -34,6 +36,7 @@ func LoadEmailSettings(ctx context.Context, st *store.Store) EmailSettings {
 	if v, ok := st.GetSetting(ctx, "email.schedule"); ok {
 		_ = json.Unmarshal([]byte(v), &m.Schedule)
 	}
+	m.AttachPDF = st.Flag(ctx, "email.attach_pdf")
 	m.LastRun, _ = st.GetSetting(ctx, "email.last_run")
 	return m
 }

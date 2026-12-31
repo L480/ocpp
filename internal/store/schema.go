@@ -319,6 +319,7 @@ CREATE TABLE deliveries(
   last_error TEXT NOT NULL DEFAULT '',
   http_status INTEGER NOT NULL DEFAULT 0,
   warning TEXT NOT NULL DEFAULT '',
+  attach_pdf INTEGER NOT NULL DEFAULT 0, -- the statement's PDF goes with the email, made when it is sent
   stale INTEGER NOT NULL DEFAULT 0); -- the statement's payment state changed while it was being sent: a failed attempt renders again
 CREATE UNIQUE INDEX deliveries_scheduled_uq ON deliveries(person_id,period) WHERE purpose='statement' AND trigger='scheduled';
 CREATE INDEX deliveries_due ON deliveries(state,next_attempt_at);

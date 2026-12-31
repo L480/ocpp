@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"crypto/tls"
 	"crypto/x509"
+	"encoding/base64"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -118,6 +119,14 @@ type Message struct {
 	HTML    string
 	Text    string
 	ID      string // Message-ID without the domain; the same for every attempt of one delivery
+
+	Attachments []Attachment
+}
+
+// Attachment is a file sent with the message.
+type Attachment struct {
+	Name, Type string
+	Data       []byte
 }
 
 func rid() string {
@@ -152,6 +161,10 @@ func (c Config) Build(m Message, now time.Time) ([]byte, error) {
 		_ = q.Close()
 	}
 	_ = mp.Close()
+	ctype, content := `multipart/alternative; boundary="`+mp.Boundary()+`"`, body.String()
+	if len(m.Attachments) > 0 {
+		ctype, content = mixed(m.Attachments, ctype, content)
+	}
 	var out strings.Builder
 	w := func(k, v string) { out.WriteString(k + ": " + v + "\r\n") }
 	w("From", c.From.String())
@@ -165,10 +178,36 @@ func (c Config) Build(m Message, now time.Time) ([]byte, error) {
 	w("Message-ID", "<"+id+"@"+domain+">")
 	w("MIME-Version", "1.0")
 	w("Auto-Submitted", "auto-generated")
-	w("Content-Type", `multipart/alternative; boundary="`+mp.Boundary()+`"`)
+	w("Content-Type", ctype)
 	out.WriteString("\r\n")
-	out.WriteString(strings.ReplaceAll(strings.ReplaceAll(body.String(), "\r\n", "\n"), "\n", "\r\n"))
+	out.WriteString(strings.ReplaceAll(strings.ReplaceAll(content, "\r\n", "\n"), "\n", "\r\n"))
 	return []byte(out.String()), nil
+}
+
+// mixed wraps the text of the message and the files in multipart/mixed; files are base64 in lines of 76 characters.
+func mixed(files []Attachment, altType, alt string) (string, string) {
+	var body strings.Builder
+	mp := multipart.NewWriter(&body)
+	h := textproto.MIMEHeader{}
+	h.Set("Content-Type", altType)
+	w, _ := mp.CreatePart(h)
+	_, _ = w.Write([]byte(alt))
+	for _, f := range files {
+		name := strings.NewReplacer(`"`, "", "\\", "", "\r", "", "\n", "").Replace(f.Name)
+		h := textproto.MIMEHeader{}
+		h.Set("Content-Type", f.Type+`; name="`+mime.QEncoding.Encode("utf-8", name)+`"`)
+		h.Set("Content-Disposition", `attachment; filename="`+mime.QEncoding.Encode("utf-8", name)+`"`)
+		h.Set("Content-Transfer-Encoding", "base64")
+		w, _ := mp.CreatePart(h)
+		enc := base64.StdEncoding.EncodeToString(f.Data)
+		for len(enc) > 76 {
+			_, _ = w.Write([]byte(enc[:76] + "\r\n"))
+			enc = enc[76:]
+		}
+		_, _ = w.Write([]byte(enc + "\r\n"))
+	}
+	_ = mp.Close()
+	return `multipart/mixed; boundary="` + mp.Boundary() + `"`, body.String()
 }
 
 func (c Config) dial(ctx context.Context) (*smtp.Client, net.Conn, error) {

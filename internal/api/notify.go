@@ -69,7 +69,7 @@ func (s *Server) emailSettings(r *http.Request) (any, error) {
 		return nil, err
 	}
 	m := notify.LoadEmailSettings(r.Context(), s.St)
-	out := map[string]any{"smtp": n.SMTP.Public(), "bcc": m.BCC, "schedule": m.Schedule, "last_run": m.LastRun}
+	out := map[string]any{"smtp": n.SMTP.Public(), "bcc": m.BCC, "schedule": m.Schedule, "attach_pdf": m.AttachPDF, "last_run": m.LastRun}
 	if m.Schedule.Enabled {
 		out["next_run"] = m.Schedule.Next(s.St.Now(), s.St.Loc)
 	}
@@ -82,13 +82,14 @@ func (s *Server) putEmailSettings(r *http.Request) (any, error) {
 		return nil, err
 	}
 	var b struct {
-		BCC      *[]string        `json:"bcc"`
-		Schedule *notify.Schedule `json:"schedule"`
+		BCC       *[]string        `json:"bcc"`
+		Schedule  *notify.Schedule `json:"schedule"`
+		AttachPDF *bool            `json:"attach_pdf"`
 	}
 	if err := decode(r, &b); err != nil {
 		return nil, err
 	}
-	if err := n.SaveEmailSettings(r.Context(), b.BCC, b.Schedule); err != nil {
+	if err := n.SaveEmailSettings(r.Context(), b.BCC, b.Schedule, b.AttachPDF); err != nil {
 		return nil, err
 	}
 	return s.emailSettings(r)

@@ -13,14 +13,14 @@ import (
 func TestEmailSettingsAreStoredTogether(t *testing.T) {
 	e := newEnv(t)
 	bcc := []string{"audit@example.org"}
-	err := e.svc.SaveEmailSettings(bg, &bcc, &Schedule{Enabled: true, Day: 31, Time: "08:00"})
+	err := e.svc.SaveEmailSettings(bg, &bcc, &Schedule{Enabled: true, Day: 31, Time: "08:00"}, nil)
 	if err == nil {
 		t.Fatal("invalid schedule accepted")
 	}
 	if m := e.svc.emailSettings(bg); len(m.BCC) != 0 || m.Schedule.Enabled {
 		t.Fatalf("a rejected request stored %+v", m)
 	}
-	e.must(e.svc.SaveEmailSettings(bg, &bcc, &Schedule{Enabled: true, Day: 5, Time: "08:00"}))
+	e.must(e.svc.SaveEmailSettings(bg, &bcc, &Schedule{Enabled: true, Day: 5, Time: "08:00"}, nil))
 	if m := e.svc.emailSettings(bg); len(m.BCC) != 1 || m.Schedule.Day != 5 {
 		t.Fatalf("%+v", m)
 	}

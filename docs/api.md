@@ -115,6 +115,9 @@ Tibber's `total` covers energy and taxes. If it doesn't include your grid fees, 
 | `POST /statements` | Same body: bills all unbilled sessions up to and including `end_date` |
 | `POST /statements/{id}/paid`, `/unpaid`, `/cancel` | Cancelling frees the sessions again |
 | `POST /statements/{id}/email` | Queue the statement email to the person |
+| `GET /statements/{id}/pdf` | The statement as a PDF (A4, `application/pdf`, shown inline). An open statement in euros with saved bank details has a QR code for the bank transfer |
+| `GET /statements/{id}/payment-qr` | That QR code as SVG. 404 when the statement is paid, cancelled, not in euros or free, or when no bank details are saved |
+| `GET/PUT /payment` | Bank details `{name, iban, bic}`: the account holder (1 to 70 characters), the IBAN (spaces and lower case are fine, the check digits are verified) and an optional BIC. Sending all three empty removes them |
 
 `POST /statements` takes `{person_id, end_date, hash}`; with the hash of the preview it answers 409 only if the lines are not the ones of that preview. Sessions that need a review or have no price are left out and reported.
 
@@ -250,7 +253,7 @@ See [email.md](email.md) and [notifications.md](notifications.md).
 
 | | |
 |---|---|
-| `GET/PUT /email/settings` | Schedule (`enabled`, `day` 1–28, `time` `HH:MM`) and `bcc` |
+| `GET/PUT /email/settings` | Schedule (`enabled`, `day` 1–28, `time` `HH:MM`), `bcc` and `attach_pdf` (attach the statement as PDF, default `false`) |
 | `GET /email/dry-run` | What the next scheduled run would send |
 | `GET/PUT /email/template`, `POST /email/template/reset` | Subject and body (Jinja2) |
 | `POST /email/preview`, `POST /email/test` | Render with sample data, send a test email |

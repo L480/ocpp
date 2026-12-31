@@ -64,10 +64,11 @@ export async function render(root) {
     const day = h('select', { 'data-testid': 'sch-day' }, Array.from({ length: 28 }, (_, i) => h('option', { value: i + 1, text: String(i + 1), selected: sc.day === i + 1 })));
     const time = h('input', { type: 'time', value: sc.time, 'data-testid': 'sch-time' });
     const bcc = h('input', { value: (set.bcc || []).join(', '), placeholder: 'optional, comma separated', 'data-testid': 'bcc', inputmode: 'email' });
+    const attach = h('input', { type: 'checkbox', checked: set.attach_pdf, 'data-testid': 'sch-pdf' });
     const dry = h('div', { 'data-testid': 'dry' });
     const smtp = set.smtp;
     const saveSettings = async () => {
-      if (await act(() => put('/email/settings', { bcc: bcc.value.split(',').map((x) => x.trim()).filter(Boolean), schedule: { enabled: on.checked, day: Number(day.value), time: time.value } }), 'Saved')) drawSchedule();
+      if (await act(() => put('/email/settings', { bcc: bcc.value.split(',').map((x) => x.trim()).filter(Boolean), schedule: { enabled: on.checked, day: Number(day.value), time: time.value }, attach_pdf: attach.checked }), 'Saved')) drawSchedule();
     };
     const dryRun = async () => {
       const r = await act(() => get('/email/dry-run'));
@@ -79,6 +80,7 @@ export async function render(root) {
       !smtp.configured ? h('div', { class: 'banner bad', 'data-testid': 'smtp-missing' }, h('span', { text: 'Email is not configured. Set ' + smtp.missing.join(', ') + ' in the container environment.' })) : null,
       h('p', { class: 'sub', text: smtp.configured ? `Sending from ${smtp.from} via ${smtp.host}:${smtp.port} (${smtp.security}).` : 'People with “Monthly email” turned on get their statement automatically.' }),
       h('label', { class: 'check' }, on, 'Send statements automatically'),
+      h('label', { class: 'check' }, attach, 'Attach the statement as PDF'),
       h('div', { class: 'form' }, field('Day of month', day, 'Bills everything up to the end of the previous month.'), field('Time (' + app.tz + ')', time), field('BCC', bcc, 'Up to 10 addresses that receive a copy of every statement email.')),
       set.next_run ? h('p', { 'data-testid': 'next-run' }, 'Next run: ', h('b', { text: dt(set.next_run) })) : h('p', { class: 'sub', text: 'Automatic sending is off.' }),
       h('div', { class: 'row end' }, h('button', { class: 'btn', text: 'Dry run', 'data-testid': 'dry-run', onclick: dryRun }), h('button', { class: 'btn primary', text: 'Save', 'data-testid': 'sch-save', onclick: saveSettings })), dry];
@@ -115,7 +117,7 @@ export function deliveryList(items, reload, base) {
   return h('div', { class: 'list', 'data-testid': 'log' }, items.map((d) => h('div', { class: 'item', 'data-testid': 'log-row' },
     h('span', { class: 't', text: d.type === 'webhook' ? (d.channel_name || 'Webhook') + ' · ' + (d.event_type || 'test') : `${d.recipient} · ${d.subject}` }), h('span', { class: 'r' }, stateChip(d.state)),
     h('span', { class: 's' }, dt(d.sent_at || d.created_at), d.trigger !== 'event' ? d.trigger : null, d.attempts > 1 ? `${d.attempts} attempts` : null,
-      d.bcc && d.bcc.length ? 'BCC ' + d.bcc.length : null, d.http_status ? 'HTTP ' + d.http_status : null,
+      d.bcc && d.bcc.length ? 'BCC ' + d.bcc.length : null, d.attach_pdf ? 'with PDF' : null, d.http_status ? 'HTTP ' + d.http_status : null,
       d.last_error && d.state !== 'sent' ? h('span', { class: 'err', text: d.last_error }) : null, d.warning ? h('span', { class: 'row sub' }, icon('warn', 16), d.warning) : null,
       d.state === 'unknown' ? h('span', { class: 'sub', text: 'The server stopped while sending. It may or may not have arrived.' }) : null,
       h('span', { class: 'row' },
