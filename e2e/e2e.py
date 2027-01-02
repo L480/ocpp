@@ -981,6 +981,7 @@ def run(pw, kind, tag, vp):
             o.goto(url)
             expect(o.get_by_test_id("start")).to_be_visible()
             expect(o.get_by_test_id("charge")).to_contain_text("Ready to charge")
+            expect(o.get_by_test_id("who")).to_have_text(f"{name} · Phone {tag}")
             # the price is there before the start, the rest of the choices only on request
             expect(o.get_by_test_id("price")).to_have_text(re.compile(r"^\d+\.\d\d ct/kWh( right now)?$"))
             expect(o.get_by_test_id("advanced")).to_contain_text("Advanced settings")
@@ -990,6 +991,7 @@ def run(pw, kind, tag, vp):
             oshot("idle")
             wb("/plug")
             expect(o.get_by_test_id("charge")).to_contain_text("Car plugged in")
+            expect(o.get_by_test_id("who")).to_have_text(f"{name} · Phone {tag}")
             held = []  # the start is held back until both are checked, or a quick charger is faster
             o.route("**/charge/start", lambda r: held.append(r))
             o.get_by_test_id("start").click()
